@@ -97,7 +97,7 @@ export class Particles {
     geo.setAttribute('iVel', new THREE.InterleavedBufferAttribute(this.ib, 4, 12));
     geo.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
-      ...FX_BLEND, depthTest: true, side: THREE.DoubleSide,
+      ...FX_BLEND, depthTest: false, side: THREE.DoubleSide,   // 깊이 검사를 하면 발판·땅에 닿는 연기와 불꽃이 칼로 자른 듯 잘린다
       uniforms: { uAtlas: { value: atlas }, uGlowPass: U.uGlowPass },
       vertexShader: /* glsl */`
         attribute vec4 iPos, iSize, iCol, iVel;
@@ -110,11 +110,7 @@ export class Particles {
           if (L > 0.002) { vec2 d = vv / L; ax = d * (iSize.x + L); ay = vec2(-d.y, d.x) * iSize.y; }
           else { float cs = cos(iPos.w), sn = sin(iPos.w); ax = vec2(cs, sn) * iSize.x; ay = vec2(-sn, cs) * iSize.y; }
           vec4 p = c; p.xy += ax * q.x + ay * q.y;
-          vec4 clip = projectionMatrix * p;
-          // 깊이는 입자 중심 기준으로, 카메라 쪽으로 살짝 당긴다 → 바닥에 걸려 잘리지 않음
-          vec4 cc = projectionMatrix * vec4(c.xy, c.z + 0.35 + 0.5 * iSize.x, 1.0);
-          clip.z = cc.z / cc.w * clip.w;
-          gl_Position = clip;
+          gl_Position = projectionMatrix * p;
           float tile = floor(iSize.z + 0.5);
           vec2 cell = vec2(mod(tile, ${COLS}.0), floor(tile / ${COLS}.0));
           vec2 uv = q * 0.5 + 0.5;

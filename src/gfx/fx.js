@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { U, FX_BLEND, GLOW_LAYER, GLSL_ENV, envUniforms, rgb, clamp01, lerp, rand, ease, TAU, V, WHITE } from './common.js';
 import { Particles, Ribbons, makeAtlas, T } from './particles.js';
 
-const NOISE_U = () => ({ uTime: U.uTime, uNoise: U.uNoise });
+const NOISE_U = () => ({ uTime: U.uTime, uNoise: U.uNoise, uGlowPass: U.uGlowPass });
 const HEAD = 'uniform float uTime; uniform sampler2D uNoise; varying vec2 vUv;\n#define TAU 6.2831853\n';
 const VQ = 'varying vec2 vUv; void main(){ vUv = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
 const QUAD = (() => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); return g; })();
@@ -66,6 +66,20 @@ const SH = {
       c = c * b * (0.6 + 0.65 * w) + uCol * (f * b * 0.7 + g * 0.5);
       gl_FragColor = vec4(c * uA, b * max(uSolid, 0.55) * uA);
     }` },
+  // 폭발 덩어리: 하얗게 달아오른 속 → 제 색 → 짙은 색으로 식고, 구멍이 뚫리듯 타들어 가며 사라진다
+  burst: { u: { uCol: WHITE, uLight: WHITE, uDark: WHITE, uA: 1, uP: 0, uSeed: 0 }, f: HEAD + /* glsl */`
+    uniform vec3 uCol, uLight, uDark; uniform float uA, uP, uSeed, uGlowPass;
+    void main() {
+      float r = length(vUv), a = atan(vUv.y, vUv.x) / TAU, e = 1.0 - pow(1.0 - uP, 3.0); vec2 q = vUv * (0.46 - 0.18 * e) + uSeed;
+      float n1 = texture2D(uNoise, q).r, n2 = texture2D(uNoise, vec2(a * 2.0 + uSeed, r * 0.42 - e * 0.5)).g, n3 = texture2D(uNoise, q * 2.4 + uP * 0.08).r, n4 = texture2D(uNoise, q * 5.6 - uP * 0.12).r;
+      float n = clamp((n1 * 0.4 + n2 * 0.2 + n3 * 0.25 + n4 * 0.15 - 0.29) / 0.42, 0.0, 1.0);
+      float R = mix(0.26, 0.7, e) + (n - 0.5) * 0.36, body = smoothstep(0.0, 0.045, R - r);
+      float th = smoothstep(0.32, 1.0, uP) * 1.12, ero = smoothstep(th - 0.1, th, n + 0.002), rim = ero * (1.0 - smoothstep(th, th + 0.2, n)) * step(0.02, th);
+      float heat = 1.22 - uP * 1.7 - (r / max(R, 0.05)) * 0.62 + (n - 0.5) * 0.95;
+      vec3 c = mix(uDark, uCol, smoothstep(-0.12, 0.16, heat)); c = mix(c, uLight, smoothstep(0.42, 0.6, heat)); c = mix(c, vec3(1.0), smoothstep(0.84, 1.0, heat));
+      c *= 1.0 + (texture2D(uNoise, q + vec2(-0.018, 0.024)).r - n1) * 1.5 * step(heat, 0.84); c = mix(c, uLight, rim * 0.75);
+      float al = body * ero * uA * smoothstep(1.0, 0.94, r); gl_FragColor = vec4(c * al * mix(1.0, clamp(heat * 0.9 + rim * 0.5, 0.06, 0.8), uGlowPass), al);
+    }` },
   decal: { u: { uCol: WHITE, uCol2: WHITE, uA: 1, uMode: 0, uP: 1, uSeed: 0 }, f: HEAD + /* glsl */`
     uniform vec3 uCol, uCol2; uniform float uA, uMode, uP, uSeed;
     float ln(float d, float w) { return smoothstep(w, w * 0.25, abs(d)); }
@@ -112,14 +126,14 @@ const BEAM_V = /* glsl */`
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }`;
 const BEAM_F = /* glsl */`
-  uniform vec3 uCol, uCore; uniform float uA, uHead, uTail, uFlow, uSolid, uRough, uSeed, uLen, uTime; uniform sampler2D uNoise; varying vec2 vP;
+  uniform vec3 uCol, uCore; uniform float uA, uHead, uTail, uFlow, uSolid, uRough, uSeed, uLen, uTime, uTip; uniform sampler2D uNoise; varying vec2 vP;
   void main() {
     float v = abs(vP.y), x = vP.x;
     float n1 = texture2D(uNoise, vec2(x * uLen * 0.16 - uTime * uFlow, vP.y * 0.13 + uSeed)).r;
     float n2 = texture2D(uNoise, vec2(x * uLen * 0.34 - uTime * uFlow * 1.8, vP.y * 0.22 + uSeed * 2.0)).g;
     float body = 1.0 - smoothstep(0.62 + (n1 - 0.5) * uRough, 1.0 + (n1 - 0.5) * uRough, v);
     float core = smoothstep(0.46, 0.04, v + (n2 - 0.5) * 0.5 * uRough), glow = (exp(-v * v * 1.7) - 0.02) * smoothstep(2.3, 1.7, v);
-    float h = smoothstep(uHead, uHead - 0.07, x + (n1 - 0.5) * 0.08) * smoothstep(uTail - 0.12, uTail + 0.04, x);
+    float h = smoothstep(uHead, uHead - 0.07, x + (n1 - 0.5) * 0.08) * smoothstep(uTail - 0.12, uTail + 0.04, x); if (uTip > 0.0) { float tx = (x - 1.0 + uTip) / uTip; h *= smoothstep(1.0, 0.72, tx * (0.9 + 0.35 * v * v) + (n1 - 0.5) * 0.9 * step(0.0, tx + 0.4)); }
     vec3 c = uCol * (body * (0.45 + 0.75 * n2) + glow * 0.34); c = mix(c, uCore, core * 0.85);
     gl_FragColor = vec4(c * h * uA, body * max(uSolid, 0.6) * h * uA);
   }`;
@@ -162,7 +176,7 @@ export class FX {
   _beamMesh() {
     if (!this._beamGeo) { const n = 28, p = [], ix = []; for (let i = 0; i <= n; i++) p.push(i / n, -1, 0, i / n, 1, 0); for (let i = 0; i < n; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); } const g = this._beamGeo = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); }
     const u = { ...NOISE_U(), uFrom: { value: V(0, 0, 0) }, uTo: { value: V(0, 1, 0) }, uCol: { value: V(1, 1, 1) }, uCore: { value: V(1, 1, 1) } };
-    for (const [k, v] of Object.entries({ uWidth: 0.2, uWave: 0, uWaveF: 14, uPhase: 0, uA: 1, uHead: 1, uTail: 0, uFlow: 2, uSolid: 0, uRough: 0.6, uSeed: 0, uLen: 3, uFlat: 0 })) u[k] = { value: v };
+    for (const [k, v] of Object.entries({ uWidth: 0.2, uWave: 0, uWaveF: 14, uPhase: 0, uA: 1, uHead: 1, uTail: 0, uFlow: 2, uSolid: 0, uRough: 0.6, uSeed: 0, uLen: 3, uFlat: 0, uTip: 0 })) u[k] = { value: v };
     const m = new THREE.Mesh(this._beamGeo, new THREE.ShaderMaterial({ ...FX_BLEND, depthTest: false, side: THREE.DoubleSide, uniforms: u, vertexShader: BEAM_V, fragmentShader: BEAM_F }));
     m.frustumCulled = false; m.renderOrder = 21; m.layers.enable(GLOW_LAYER); this.root.add(m); return m;
   }
@@ -226,7 +240,7 @@ export class FX {
   // 충격파 고리. ground=true면 바닥에 눕힘
   ring(o) {
     const c = rgb(o.color), s1 = o.size || 2;
-    return this._use('ring', o.dur || 0.45, (m, u) => { u.uCol.value.copy(c); u.uSeed.value = Math.random(); u.uNz.value = o.noise == null ? 0.1 : o.noise; u.uHot.value = o.hot == null ? 0.9 : o.hot; u.uFill.value = o.fill || 0; },
+    return this._use('ring', o.dur || 0.45, (m, u) => { u.uCol.value.copy(c); u.uSeed.value = Math.random(); u.uNz.value = o.noise == null ? 0.1 : o.noise; u.uHot.value = o.hot == null ? 0.6 : o.hot; u.uFill.value = o.fill || 0; },
       (m, u, p) => { m.position.copy(this._at(o)); if (o.ground) m.rotation.set(-Math.PI / 2, 0, 0); else { this._face(m, o.roll || 0); if (o.tilt) m.rotateX(o.tilt); }
         const e = o.inward ? 1 - p : ease.outCubic(p); m.scale.set(s1, s1 * (o.squash || 1), 1); u.uR.value = lerp(o.r0 || 0.08, 0.97, e); u.uW.value = Math.max(0.03, (o.width || 0.3) * (o.inward ? 1 : 1 - p * 0.75)); u.uA.value = (o.alpha == null ? 1 : o.alpha) * (o.inward ? smoothIn(p) : Math.pow(1 - p, 1.9)); },
       { delay: o.delay, order: o.ground ? 4 : null });
@@ -238,6 +252,13 @@ export class FX {
       (m, u, p) => { m.position.copy(this._at(o)); this._face(m, roll); const s = o.size || 2; if (pow) { const e = p < 0.35 ? ease.outBack(p / 0.35) : 1 - ease.inCubic((p - 0.35) / 0.65) * 0.55; m.scale.setScalar(s); u.uS.value = Math.max(0.01, e); u.uA.value = p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4; } else { m.scale.setScalar(s * (0.6 + 0.4 * ease.outQuad(p))); u.uA.value = (o.alpha == null ? 1 : o.alpha) * (p < 0.15 ? p / 0.15 : Math.pow(1 - (p - 0.15) / 0.85, 1.5)); } },
       { delay: o.delay, order: pow ? 23 : 21 });
   }
+  // 폭발 덩어리. dark/light = 식은 색/달궈진 색
+  burst(o) {
+    const c = rgb(o.color), l = rgb(o.light == null ? 0xffffff : o.light), d = rgb(o.dark == null ? 0x222222 : o.dark), roll = rand(0, TAU);
+    return this._use('burst', o.dur || 0.6, (m, u) => { u.uCol.value.copy(c); u.uLight.value.copy(l); u.uDark.value.copy(d); u.uSeed.value = Math.random(); },
+      (m, u, p) => { const a = this._at(o); m.position.set(a.x, a.y + (o.rise || 0) * p, a.z); this._face(m, roll); m.scale.setScalar(o.size || 1.6); u.uP.value = p; u.uA.value = o.alpha == null ? 1 : o.alpha; },
+      { delay: o.delay, order: 18 });
+  }
   // 초승달 참격. angle(라디안)=기울기, flip=반대 방향
   slash(o) {
     const c = rgb(o.color);
@@ -248,7 +269,7 @@ export class FX {
   // 광선. from→to. grow(뻗는 시간), hold(유지), fade(사라짐)
   beam(o) {
     const c = rgb(o.color), k = rgb(o.core == null ? 0xffffff : o.core), g = o.grow == null ? 0.12 : o.grow, h = o.hold == null ? 0.25 : o.hold, f = o.fade == null ? 0.18 : o.fade, D = g + h + f;
-    return this._use('beam', D, (m, u) => { u.uCol.value.copy(c); u.uCore.value.copy(k); u.uSeed.value = Math.random(); u.uFlow.value = o.flow == null ? 2.4 : o.flow; u.uSolid.value = o.solid || 0; u.uRough.value = o.rough == null ? 0.6 : o.rough; u.uWave.value = o.wave || 0; u.uWaveF.value = o.waveF || 14; u.uPhase.value = o.phase || 0; u.uFlat.value = o.flat ? 1 : 0; },
+    return this._use('beam', D, (m, u) => { u.uCol.value.copy(c); u.uCore.value.copy(k); u.uSeed.value = Math.random(); u.uFlow.value = o.flow == null ? 2.4 : o.flow; u.uSolid.value = o.solid || 0; u.uRough.value = o.rough == null ? 0.6 : o.rough; u.uWave.value = o.wave || 0; u.uWaveF.value = o.waveF || 14; u.uPhase.value = o.phase || 0; u.uFlat.value = o.flat ? 1 : 0; u.uTip.value = o.tip || 0; },
       (m, u, p) => { const t = p * D; u.uFrom.value.copy(typeof o.from === 'function' ? o.from() : o.from); u.uTo.value.copy(typeof o.to === 'function' ? o.to() : o.to); u.uLen.value = u.uFrom.value.distanceTo(u.uTo.value); const q = t > g + h ? (t - g - h) / f : 0; u.uHead.value = lerp(0, 1.12, clamp01(t / Math.max(0.001, g))); u.uTail.value = o.chase ? lerp(-0.1, 1.15, q) : -0.2; u.uWidth.value = (o.width || 0.22) * (0.92 + 0.08 * Math.sin(t * 60)) * (o.chase ? 1 : 1 - q * 0.85) * Math.min(1, 0.4 + t / g); u.uA.value = (o.alpha == null ? 1 : o.alpha) * (o.chase ? 1 : 1 - q * q); },
       { delay: o.delay });
   }
