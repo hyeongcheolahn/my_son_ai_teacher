@@ -1,0 +1,219 @@
+// 포켓몬 표현. 공식 그림을 무대에 세우되, 셰이더로 조명·숨쉬기·피격·디졸브·오라를 입힌다.
+// 위치/자세는 home(제자리) + m(움직임 값)으로 매 프레임 다시 계산하므로, 연출이 겹쳐도 자리가 어긋나지 않는다.
+import * as THREE from 'three';
+import { U, FX_BLEND, GLOW_LAYER, rgb, clamp01, ease, TAU, V } from './common.js';
+import { DEX, FACES_RIGHT, artUrl } from '../data/dex.js';
+import { TYPE_COLORS } from '../creatures.js';
+import { buildFallback } from './fallback.js';
+
+// ---- 그림 불러오기(최근 14장만 유지해 폰 메모리를 아낀다) ----------------------------
+const cache = new Map(); const KEEP = 14;
+const loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
+export function loadArt(id) {
+  if (cache.has(id)) { const v = cache.get(id); cache.delete(id); cache.set(id, v); return v.p; }
+  const url = artUrl(id), e = { users: 0, tex: null };
+  e.p = !url ? Promise.reject(new Error('도감 번호 없음')) : new Promise((res, rej) => loader.load(url, (t) => {
+    // 색을 원본 그대로 쓰고(색공간 변환 없음), 알파를 미리 곱해 가장자리에 흰 테가 안 생기게 한다
+    t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = true; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+    t.userData = { box: contentBox(t.image) }; e.tex = t; res(t);
+  }, undefined, rej));
+  e.p.catch(() => cache.delete(id));
+  cache.set(id, e);
+  for (const [k, v] of cache) { if (cache.size <= KEEP) break; if (v.users <= 0 && v.tex && k !== id) { v.tex.dispose(); cache.delete(k); } }
+  return e.p;
+}
+const hold = (id, d) => { const e = cache.get(id); if (e) e.users += d; };
+
+// 그림에서 실제로 그려진 영역(투명 여백 제외) → 발을 바닥에 딱 붙이고 화면 밖으로 안 잘리게 한다
+function contentBox(img) {
+  const full = { x0: 0, y0: 0, x1: 1, y1: 1 };
+  try {
+    const n = 96, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, n, n);
+    const d = g.getImageData(0, 0, n, n).data; let x0 = n, y0 = n, x1 = -1, y1 = -1;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (d[(y * n + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return full; const p = 0.012;
+    return { x0: Math.max(0, x0 / n - p), y0: Math.max(0, y0 / n - p), x1: Math.min(1, (x1 + 1) / n + p), y1: Math.min(1, (y1 + 1) / n + p) };
+  } catch { return full; }
+}
+
+// ---- 셰이더 ----------------------------------------------------------------
+const PLANE = (() => { const g = new THREE.PlaneGeometry(1, 1, 8, 14); g.translate(0, 0.5, 0); return g; })();
+// 숨쉬기·흔들림·찌그러짐은 정점에서 처리(발은 바닥에 고정, 위로 갈수록 크게 움직임)
+const BODY_V = /* glsl */`
+  uniform vec2 uSize, uSquash; uniform vec4 uBox; uniform float uTime, uPhase, uBreath, uLean, uFlip;
+  varying vec2 vUv; varying float vH; varying vec3 vW;
+  vec2 bodyPos(vec3 p) {
+    float h = p.y, br = sin(uTime * 2.6 + uPhase) * uBreath; vec2 q = vec2(p.x * uSize.x * (1.0 - br * 0.018) * uSquash.x, h * uSize.y * (1.0 + br * 0.028) * uSquash.y);
+    q.x += (sin(uTime * 1.6 + uPhase) * 0.024 * uBreath + uLean) * uSize.y * h * h;
+    q.x += sin(uTime * 2.3 + h * 4.0 + p.x * 3.0 + uPhase) * 0.007 * uSize.x * uBreath * smoothstep(0.25, 1.0, h); return q;
+  }
+  vec2 artUv(vec3 p) { float x = mix(p.x + 0.5, 0.5 - p.x, uFlip); return vec2(mix(uBox.x, uBox.z, x), mix(uBox.w, uBox.y, p.y)); }
+`;
+const BODY_F = /* glsl */`
+  uniform sampler2D map, uNoise; uniform float uTime, uAlpha, uFlash, uDissolve, uCrystal, uRimK, uStatus, uTint, uFlip, uGlowPass, uAspect; uniform vec2 uRimDir;
+  uniform vec3 uFlashCol, uRim, uDisCol, uCrysCol, uStatusCol, uTintCol; uniform vec4 uFxPos[3]; uniform vec3 uFxCol[3];
+  varying vec2 vUv; varying float vH; varying vec3 vW;
+  float A(vec2 uv) { vec2 k = step(vec2(0.0), uv) * step(uv, vec2(1.0)); return texture2D(map, uv).a * k.x * k.y; }
+  void main() {
+    vec4 t = texture2D(map, vUv); vec4 nz = texture2D(uNoise, vUv * vec2(0.8, 0.8) + 0.07);
+    float cut = uDissolve * 1.35 - 0.15 + (vH - 0.5) * 0.35 * step(0.001, uDissolve), keep = uDissolve <= 0.0 ? 1.0 : smoothstep(cut, cut + 0.03, nz.g);
+    float a = t.a * keep; if (a < 0.02) discard;
+    vec3 c = t.rgb / max(t.a, 0.004);
+    c *= mix(0.78, 1.03, smoothstep(0.0, 0.42, vH));                                   // 발밑 그늘
+    vec2 rd = vec2(uRimDir.x * mix(1.0, -1.0, uFlip), uRimDir.y);
+    float rim = (1.0 - A(vUv + rd * 0.014)) * 0.6 + (1.0 - A(vUv + rd * 0.030)) * 0.4; c += uRim * rim * uRimK;  // 햇빛 쪽 테두리
+    vec3 fx = vec3(0.0);
+    for (int i = 0; i < 3; i++) { vec3 d = uFxPos[i].xyz - vW; float r = uFxPos[i].w, at = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0); at *= at; vec2 q = normalize((viewMatrix * vec4(d, 0.0)).xy + 1e-4); q.x *= mix(1.0, -1.0, uFlip); fx += uFxCol[i] * at * (0.24 + 1.05 * (1.0 - A(vUv + q * 0.024))); }
+    c = c * (1.0 + fx * 0.55) + fx * 0.26;                                             // 이펙트 빛을 받음
+    c = mix(c, uTintCol * dot(c, vec3(0.35, 0.5, 0.15)), uTint);
+    float sn = texture2D(uNoise, vec2(vUv.x * 1.1, vUv.y * 0.8 - uTime * 0.35)).g; c = mix(c, c * 0.5 + uStatusCol * (0.25 + 0.95 * sn), uStatus);
+    vec3 e = vec3(0.0);
+    if (uCrystal > 0.0) {                                                              // 테라스탈: 깎인 보석면
+      vec4 v = texture2D(uNoise, vUv * vec2(0.42 * uAspect, 0.42) + 0.13); float ph = v.a * 6.2831, gl = pow(0.5 + 0.5 * sin(uTime * 1.5 + ph * 3.0 + vUv.x * 5.0 - vUv.y * 4.0), 9.0), ed = smoothstep(0.17, 0.0, v.b);
+      vec3 k = mix(c, uCrysCol * (0.5 + 0.85 * v.a) + 0.12, 0.4) + vec3(1.0) * (gl * 0.62 + ed * 0.3); e += (uCrysCol * 0.35 + 0.5) * (gl * 0.7 + ed * 0.25) * uCrystal; c = mix(c, k, uCrystal);
+    }
+    c = mix(c, uFlashCol, uFlash); e += uFlashCol * uFlash * 0.55;
+    float burn = uDissolve <= 0.0 ? 0.0 : smoothstep(cut + 0.17, cut + 0.02, nz.g); c = mix(c, uDisCol + 0.25, burn); e += uDisCol * burn;
+    gl_FragColor = vec4(mix(c, e, uGlowPass) * a * uAlpha, a * uAlpha);
+  }`;
+
+const ghosts = [];
+export class Creature {
+  constructor(root, def, home, side) {
+    this.def = def; this.home = home.clone(); this.side = side; this.loaded = false; this.dead = false; this.artId = def.formArt != null ? def.formArt : def.id;
+    this.H = 2; this.W = 2; this.phase = Math.random() * TAU; this.t = 0; this.hover = def.type === 'flying' || def.type === 'ghost' ? 0.22 : 0; this.big = !!(def.isLegendary || def.formArt != null || (def.scale || 1) > 1.4);
+    this.b = { x: 0, y: 0, z: 0, sx: 1, sy: 1, lean: 0, rot: 0, alpha: 0, flash: 0, dissolve: 0, status: 0, tint: 0, scale: 1, shadow: 1, breath: 1 };
+    this.m = { ...this.b }; this.poses = []; this.jit = 0;
+    this.group = new THREE.Group(); this.group.position.copy(home); root.add(this.group);
+    this.auraA = 0; this.auraBase = 0; this._initSprite();
+    this.ready = this._load();
+  }
+
+  _initSprite() {
+    const f = (v) => ({ value: v }), c = (x) => ({ value: rgb(x) }), flip = 0;
+    const shared = this.su = { map: f(null), uSize: f(new THREE.Vector2(2, 2)), uSquash: f(new THREE.Vector2(1, 1)), uBox: f(new THREE.Vector4(0, 0, 1, 1)), uTime: U.uTime, uPhase: f(this.phase), uBreath: f(1), uLean: f(0), uFlip: f(flip), uNoise: U.uNoise };
+    const type = TYPE_COLORS[this.def.type] || '#ffffff';
+    this.u = { ...shared, uAlpha: f(1), uFlash: f(0), uDissolve: f(0), uCrystal: f(0), uRimK: f(0.42), uStatus: f(0), uTint: f(0), uGlowPass: U.uGlowPass, uAspect: f(1), uRimDir: f(new THREE.Vector2(0.6, 0.8)), uFlashCol: c('#ffffff'), uRim: c('#ffffff'), uDisCol: c(type), uCrysCol: c(type), uStatusCol: c(type), uTintCol: c('#8a90b8'), uFxPos: U.uFxPos, uFxCol: U.uFxCol };
+    const over = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide };
+    this.body = new THREE.Mesh(PLANE, new THREE.ShaderMaterial({ ...over, depthWrite: true, uniforms: this.u, vertexShader: BODY_V + 'void main(){ vUv = artUv(position); vH = position.y; vec4 w = modelMatrix * vec4(bodyPos(position), 0.0, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: BODY_F }));
+    this.body.renderOrder = 6; this.body.layers.enable(GLOW_LAYER);
+    // 바닥에 드리운 실루엣 그림자: 발에서 멀수록 흐려진다
+    this.shU = { ...shared, uK: f(0.4), uDir: f(new THREE.Vector2(0.45, -0.3)), uLift: f(0) };
+    this.shadow = new THREE.Mesh(PLANE, new THREE.ShaderMaterial({ ...over, depthWrite: false, uniforms: this.shU, vertexShader: BODY_V + 'uniform vec2 uDir; uniform float uLift; void main(){ vUv = artUv(position); vH = position.y; vec2 q = bodyPos(position); vec3 o = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vec3 r = normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz); float s = length((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz); vec3 w = o + r * q.x * s + vec3(uDir.x, 0.0, uDir.y) * q.y * s; w.y = o.y - uLift + 0.012; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }',
+      fragmentShader: 'uniform sampler2D map; uniform float uK; varying vec2 vUv; varying float vH; void main(){ float a = textureLod(map, vUv, 2.2 + vH * 2.6).a * uK * (1.0 - vH * 0.55); gl_FragColor = vec4(0.0, 0.0, 0.02 * a, a); }' }));
+    this.shadow.renderOrder = 4; this.shadow.frustumCulled = false;
+    // 오라: 실루엣을 흐리게 번지게 하고 노이즈로 위로 타오르게
+    this.auU = { ...shared, uA: f(0), uCol: c(type), uCol2: c(type), uReach: f(0.2), uSep: f(0.34), uGlowPass: U.uGlowPass };
+    this.aura = new THREE.Mesh(PLANE, new THREE.ShaderMaterial({ ...FX_BLEND, depthTest: false, side: THREE.DoubleSide, uniforms: this.auU, vertexShader: BODY_V + 'varying vec2 vQ; void main(){ vec3 p = position; vQ = vec2(p.x * 1.6, p.y * 1.75 - 0.2); vec3 q = vec3(vQ, 0.0); vH = vQ.y; vec4 w = modelMatrix * vec4(bodyPos(q), -0.06, 1.0); gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: /* glsl */`
+        uniform sampler2D map, uNoise; uniform vec4 uBox; uniform float uTime, uA, uReach, uFlip, uSep, uGlowPass; uniform vec3 uCol, uCol2; varying vec2 vQ;
+        float A(vec2 q, float l) { if (q.y < -0.15 || q.y > 1.15 || abs(q.x) > 0.65) return 0.0; vec2 s = vec2(mix(q.x + 0.5, 0.5 - q.x, uFlip), q.y); float e = smoothstep(-0.06, 0.03, s.x) * smoothstep(1.06, 0.97, s.x) * smoothstep(-0.06, 0.02, s.y) * smoothstep(1.08, 0.98, s.y); return textureLod(map, clamp(vec2(mix(uBox.x, uBox.z, s.x), mix(uBox.w, uBox.y, s.y)), 0.0, 1.0), l).a * e; }
+        void main() {
+          float n = texture2D(uNoise, vec2(vQ.x * 0.7, vQ.y * 0.45 - uTime * 0.42)).r, n2 = texture2D(uNoise, vec2(vQ.x * 1.6 + 0.3, vQ.y * 0.9 - uTime * 0.85)).g, a = 0.0, w = 0.0;
+          for (int i = 0; i < 6; i++) { float k = float(i) / 5.0; vec2 o = vec2((n - 0.5) * 0.2 * k, -k * uReach * (0.3 + 1.2 * n2)); a = max(a, A(vQ + o, 3.4 + k) * (1.0 - k * 0.7)); }
+          for (int i = 0; i < 6; i++) { float g = float(i) * 1.0472; w += A(vQ + vec2(cos(g), sin(g)) * 0.075, 4.6); } w /= 6.0;
+          float e = smoothstep(0.1, 0.72, a); vec3 c = mix(uCol2, uCol, e) * e * (0.7 + 0.5 * n2) + uCol2 * w * 0.5 + vec3(1.0) * smoothstep(0.7, 1.0, a) * 0.07 * min(uA, 1.0); vec2 f = smoothstep(vec2(0.0), vec2(0.12), vec2(0.8 - abs(vQ.x), 1.55 - vQ.y));
+          float ff = f.x * f.y * smoothstep(-0.2, -0.05, vQ.y); gl_FragColor = vec4(c * uA * ff, w * uSep * ff * (1.0 - uGlowPass));
+        }` }));
+    this.aura.renderOrder = 5; this.aura.layers.enable(GLOW_LAYER); this.aura.frustumCulled = false; this.aura.visible = false;
+    this.group.add(this.shadow, this.aura, this.body);
+  }
+
+  async _load() {
+    if (!(this.def.formArt != null || DEX[this.def.id])) return this._fallback();
+    try { const t = await loadArt(this.artId); if (this.dead) return false; hold(this.artId, 1); this.held = this.artId; this._apply(t, this.def); this.loaded = true; return true; } catch { return this.dead ? false : this._fallback(); }
+  }
+  _apply(t, def) {
+    const b = t.userData.box, w = b.x1 - b.x0, h = b.y1 - b.y0; const far = this.side === 'enemy' ? 1.18 : 1; let k = 2.5 * (def.scale || 1) * far; const mw = (this.big ? 3.1 : 2.75) * far, mh = (this.big ? 3.55 : 3.1) * far; k *= Math.min(1, mw / (k * w), mh / (k * h));
+    this.W = k * w; this.H = k * h; this.su.map.value = t; this.su.uSize.value.set(this.W, this.H); this.su.uBox.value.set(b.x0, 1 - b.y0, b.x1, 1 - b.y1); this.u.uAspect.value = 1; this.su.uFlip.value = FACES_RIGHT.has(def.formArt != null ? def.formArt : def.id) === (this.side === 'enemy') ? 0 : 1;
+    if (def.tera) this._tera(def); else if (this.crown) { this.group.remove(this.crown); this.crown = null; this.u.uCrystal.value = 0; }
+  }
+  _fallback() { // 도형 모델(그림 실패 시)
+    const g = buildFallback(this.def); this.proc = g; this.H = 2.1 * (this.def.scale || 1); this.W = 2 * (this.def.scale || 1); this.body.visible = this.shadow.visible = this.aura.visible = false; this.group.add(g); this.loaded = true; return true;
+  }
+  // 진화 연출 중 그림만 바꿔 끼우기
+  async prepare(def) { const id = def.formArt != null ? def.formArt : def.id; const t = await loadArt(id); return { t, def, id }; }
+  wear(p) { if (!this.proc) this._apply(p.t, p.def); }
+
+  // 테라스탈 왕관(결정)
+  _tera(def) {
+    const color = TYPE_COLORS[def.teraType || def.type] || '#7fe3ff'; this.u.uCrystal.value = 1; this.u.uCrysCol.value.copy(rgb(color)); if (this.crown) this.group.remove(this.crown);
+    const gem = () => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.75, roughness: 0.12, metalness: 0.45, flatShading: true }), crown = new THREE.Group();
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 6, 6), gem()); band.rotation.x = -1.15; crown.add(band);
+    for (const [x, y, z, s, h] of [[0, 0.34, -0.02, 0.17, 1.8], [-0.24, 0.22, 0.02, 0.11, 1.6], [0.24, 0.22, 0.02, 0.11, 1.6], [-0.4, 0.1, 0.05, 0.075, 1.4], [0.4, 0.1, 0.05, 0.075, 1.4]]) { const g = new THREE.Mesh(new THREE.OctahedronGeometry(s), gem()); g.scale.set(1, h, 0.65); g.position.set(x, y, z); crown.add(g); }
+    const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.07, 6), gem()); hex.rotation.x = Math.PI / 2; hex.position.set(0, 0.0, 0.36); crown.add(hex);
+    crown.traverse((o) => { o.layers.enable(GLOW_LAYER); o.renderOrder = 7; }); this.crown = crown; this.group.add(crown);
+  }
+
+  setAura(color, amount, reach = 0.2, color2) { this.auU.uCol.value.copy(rgb(color)); this.auU.uCol2.value.copy(rgb(color2 == null ? color : color2)); this.auraA = amount; this.auU.uReach.value = reach; }
+  setLight(rim, sunDir) { this.u.uRim.value.copy(rim); this.u.uRimDir.value.set(sunDir.x, Math.max(0.35, sunDir.y)).normalize(); this.shU.uDir.value.set(-Math.sign(sunDir.x || 1) * 0.42, -0.26); }
+
+  // 움직임 더하기: fn(m, p)가 이번 프레임 자세 m에 값을 더한다. 끝나면 저절로 원래 자세로 돌아온다.
+  pose(dur, fn, o = {}) { const q = { t: -(o.delay || 0), dur, fn, e: o.ease || ease.lin, done: o.done, dead: false }; this.poses.push(q); return q; }
+  _pose(dt) {
+    const m = Object.assign(this.m, this.b), list = this.poses; this.poses = [];
+    for (const q of list) { if (q.dead) continue; q.t += dt; if (q.t < 0) { this.poses.push(q); continue; } const p = q.dur > 0 ? Math.min(q.t / q.dur, 1) : 1; q.fn(m, q.e(p), p); if (p < 1) this.poses.push(q); else if (q.done) q.done(); }
+  }
+
+  // 연출용 기준점(월드 좌표)
+  foot(v = V(0, 0, 0)) { return v.copy(this.home); }
+  center(v = V(0, 0, 0)) { return v.set(this.home.x + this.m.x, this.home.y + this.m.y + this.hover + this.H * 0.48, this.home.z + this.m.z + 0.05); }
+  top(v = V(0, 0, 0)) { return this.center(v).setY(this.home.y + this.m.y + this.hover + this.H); }
+  muzzle(target, v = V(0, 0, 0)) { const s = Math.sign(target.home.x - this.home.x) || 1; return v.set(this.home.x + this.m.x + s * this.W * 0.22, this.home.y + this.m.y + this.hover + this.H * 0.62, this.home.z + this.m.z + 0.15); }
+
+  update(dt, cam, real = dt) {
+    this.t += dt; this._pose(dt); this.jit = Math.max(0, this.jit - real * 0.9); const m = this.m, g = this.group, k = Math.max(0.001, m.scale), hv = this.hover ? this.hover + Math.sin(this.t * 1.9 + this.phase) * 0.09 * m.breath : 0;
+    g.position.set(this.home.x + m.x + (this.jit ? Math.sin(performance.now() * 0.09) * this.jit : 0), this.home.y + m.y + hv, this.home.z + m.z);
+    g.rotation.set(0, Math.atan2(cam.position.x - g.position.x, cam.position.z - g.position.z), m.rot); g.scale.setScalar(k); g.visible = this.loaded && m.alpha > 0.003;
+    if (this.proc) { this._procUpdate(dt); return; }
+    this.su.uSquash.value.set(m.sx, m.sy); this.su.uLean.value = m.lean; this.su.uBreath.value = m.breath;
+    const u = this.u; u.uAlpha.value = m.alpha; u.uFlash.value = clamp01(m.flash); u.uDissolve.value = m.dissolve; u.uStatus.value = clamp01(m.status); u.uTint.value = m.tint;
+    const lift = m.y + hv; this.shU.uLift.value = lift; this.shU.uK.value = 0.42 * m.alpha * m.shadow * (1 - m.dissolve) * Math.max(0.25, 1 - lift * 0.35);
+    const au = Math.max(this.auraA, this.auraBase) * m.alpha; this.aura.visible = m.alpha > 0.02; this.auU.uA.value = au; this.auU.uSep.value = 0.34 * m.alpha * (1 - clamp01(m.dissolve * 2));
+    if (this.crown) { this.crown.position.set(0, this.H * m.sy * 0.93 + 0.1 + Math.sin(this.t * 1.6) * 0.045, 0.08); this.crown.visible = m.flash < 0.6 && m.dissolve < 0.2; this.crown.scale.setScalar(clamp01(m.alpha) * Math.min(1.15, 0.45 + this.W * 0.22)); }
+  }
+  _procUpdate(dt) {
+    const u = this.proc.userData, m = this.m; this.proc.scale.set((this.def.scale || 1) * m.sx, (this.def.scale || 1) * m.sy * (1 + Math.sin(this.t * 2.6) * 0.02), this.def.scale || 1); this.proc.rotation.z = -m.lean * 0.6;
+    u.blink -= dt; if (u.blink <= 0) { u.nextBlink -= dt; if (u.nextBlink <= 0) { u.blink = 0.12; u.nextBlink = 2 + Math.random() * 3; } } const es = u.blink > 0 ? 0.1 : 1; for (const e of u.eyes) e.scale.y = e.scale.y * 0.6 + (e === u.eyes[0] || e === u.eyes[3] ? 1.25 : 1) * es * 0.4;
+    const a = clamp01(m.alpha * (1 - m.dissolve)); this.proc.traverse((o) => { if (o.isMesh && o.material) { o.material.transparent = a < 0.99; o.material.opacity = a; if (o.material.emissive && !o.material.userData.keep) o.material.emissive.setScalar(clamp01(m.flash) * 0.8); } });
+  }
+  // 잔상: 지금 자세의 실루엣을 그 자리에 남기고 서서히 지운다
+  afterimage(fx, color, dur = 0.28, alpha = 0.6) {
+    if (this.proc || !this.loaded) return; let m = ghosts.pop();
+    if (!m) { m = new THREE.Mesh(PLANE, new THREE.ShaderMaterial({ ...FX_BLEND, depthTest: false, side: THREE.DoubleSide, uniforms: { map: { value: null }, uSize: { value: new THREE.Vector2() }, uSquash: { value: new THREE.Vector2(1, 1) }, uBox: { value: new THREE.Vector4() }, uTime: { value: 0 }, uPhase: { value: 0 }, uBreath: { value: 0 }, uLean: { value: 0 }, uFlip: { value: 0 }, uCol: { value: V(1, 1, 1) }, uA: { value: 1 } }, vertexShader: BODY_V + 'void main(){ vUv = artUv(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(bodyPos(position), 0.0, 1.0); }', fragmentShader: 'uniform sampler2D map; uniform vec3 uCol; uniform float uA; varying vec2 vUv; void main(){ vec4 t = texture2D(map, vUv); gl_FragColor = vec4((t.rgb * 0.45 + uCol * t.a * 0.6) * uA, 0.0); }' })); m.renderOrder = 5; m.frustumCulled = false; m.layers.enable(GLOW_LAYER); }
+    const u = m.material.uniforms; for (const k of ['uSize', 'uSquash', 'uBox']) u[k].value.copy(this.su[k].value); u.map.value = this.su.map.value; u.uLean.value = this.su.uLean.value; u.uFlip.value = this.su.uFlip.value; u.uCol.value.copy(rgb(color));
+    m.position.copy(this.group.position); m.position.z -= 0.05; m.quaternion.copy(this.group.quaternion); m.scale.copy(this.group.scale); fx.root.add(m); const end = () => { fx.root.remove(m); if (ghosts.length < 8) ghosts.push(m); else m.material.dispose(); };
+    fx.tween(dur, (p) => { u.uA.value = alpha * (1 - p); }, end).cleanup = end;
+  }
+  dispose() {
+    this.dead = true; if (this.held != null) { hold(this.held, -1); this.held = null; } this.group.parent && this.group.parent.remove(this.group);
+    for (const o of [this.body, this.shadow, this.aura]) o.material.dispose();
+    const kill = (g) => g && g.traverse((o) => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); kill(this.crown); kill(this.proc);
+  }
+}
+
+// ---- 포켓볼(위아래가 열리는 공) ------------------------------------------------
+const BALL_F = /* glsl */`
+  uniform vec3 uTop, uAcc; uniform float uPat, uBtn, uUp; varying vec3 vL, vN, vW;
+  void main() {
+    vec3 n = normalize(vN), v = normalize(cameraPosition - vW), l = normalize(vec3(0.45, 0.85, 0.6)); float d = max(dot(n, l), 0.0);
+    vec3 c = uUp > 0.5 ? uTop : vec3(0.96, 0.97, 1.0);
+    if (uUp > 0.5) {
+      if (uPat > 0.5 && uPat < 1.5) c = mix(c, uAcc, smoothstep(0.02, 0.0, abs(abs(vL.x) - 0.5 - vL.y * 0.12) - 0.13) * step(0.12, vL.y));
+      else if (uPat > 1.5 && uPat < 2.5) { c = uAcc; c = mix(c, uTop, max(smoothstep(0.02, 0.0, abs(abs(vL.x) - 0.4) - 0.1), smoothstep(0.02, 0.0, abs(vL.y - 0.72) - 0.09) * step(abs(vL.x), 0.42))); }
+      else if (uPat > 2.5) { c = mix(c, uAcc, smoothstep(0.03, 0.0, length(vec2(abs(vL.x) - 0.56, vL.y - 0.5)) - 0.2)); float mz = min(abs(abs(vL.x) - 0.17), abs(vL.y - 0.62 + (0.17 - abs(vL.x)) * 0.9) + step(0.17, abs(vL.x)) * 9.0); c = mix(c, vec3(1.0), smoothstep(0.045, 0.02, mz) * step(0.4, vL.y) * step(vL.y, 0.7) * step(0.0, vL.z)); }
+    }
+    c = mix(c, vec3(0.09, 0.1, 0.14), smoothstep(0.085, 0.07, abs(vL.y)));
+    float b = length(vL.xy) + step(vL.z, 0.0) * 9.0; c = mix(c, vec3(0.09, 0.1, 0.14), smoothstep(0.29, 0.27, b)); c = mix(c, vec3(0.97), smoothstep(0.2, 0.18, b)); c = mix(c, mix(vec3(0.82, 0.85, 0.9), vec3(1.0, 0.35, 0.3), uBtn), smoothstep(0.12, 0.105, b));
+    c *= 0.5 + 0.62 * d + 0.12 * (n.y * 0.5 + 0.5); c += vec3(1.0) * pow(max(dot(reflect(-l, n), v), 0.0), 40.0) * 0.85 + vec3(0.6, 0.75, 1.0) * pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.35;
+    if (!gl_FrontFacing) c = vec3(0.9, 0.95, 1.0);
+    gl_FragColor = vec4(c, 1.0);
+  }`;
+export function makeBall(type) {
+  const id = (type && type.id) || 'poke', g = new THREE.Group(), R = 0.36, pat = { poke: 0, great: 1, ultra: 2, master: 3 }[id] || 0;
+  const btn = { value: 0 }, top = rgb(type && type.top != null ? type.top : 0xee3b3b), acc = rgb(type && type.accent != null ? type.accent : 0x888888);
+  const mat = (up) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uTop: { value: top }, uAcc: { value: acc }, uPat: { value: pat }, uBtn: btn, uUp: { value: up } }, vertexShader: `varying vec3 vL, vN, vW; void main(){ vL = position / ${R.toFixed(2)}; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, fragmentShader: BALL_F });
+  const hinge = new THREE.Group(); hinge.position.set(0, 0, -R); const t = new THREE.Mesh(new THREE.SphereGeometry(R, 28, 12, 0, TAU, 0, Math.PI / 2), mat(1)); t.position.z = R; hinge.add(t);
+  const b = new THREE.Mesh(new THREE.SphereGeometry(R, 28, 12, 0, TAU, Math.PI / 2, Math.PI / 2), mat(0)); g.add(hinge, b); g.traverse((o) => { o.renderOrder = 9; });
+  return { g, R, open: (k) => { hinge.rotation.x = -k * 1.9; }, button: btn, dispose: () => { for (const o of [t, b]) { o.geometry.dispose(); o.material.dispose(); } } };
+}

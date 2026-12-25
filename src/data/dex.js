@@ -31,6 +31,12 @@ export const DEX = {
   rayquaza: 384,
 };
 
+// 공식 그림은 거의 모두 왼쪽을 본다. 오른쪽을 보는 예외만 적어 두고, 서로 마주 보게 좌우를 뒤집을 때 쓴다.
+export const FACES_RIGHT = new Set([
+  'blastoise', 'pidgeot', 'spearow', 'sandslash', 'ninetales', 'persian', 'rapidash', 'goldeen', 'dratini', 'zacian',
+  'tyrunt', 'cyndaquil', 'xerneas', 'qwilfish', 'absol', 'trapinch', 10034, 10197, 10065, // 메가 리자몽·거다이맥스 거북왕·메가 나무킹
+]);
+
 // id(종 이름) 또는 폼 아트 번호(예: 10034 = 메가 리자몽 X) 둘 다 허용
 export function artUrl(idOrNum) {
   const n = typeof idOrNum === 'number' ? idOrNum : DEX[idOrNum];
