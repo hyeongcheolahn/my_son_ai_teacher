@@ -19,7 +19,7 @@ export class BattleHud {
   show(mode, delay = 0) {
     clearTimeout(this._modeT);
     if (delay > 0) { this._modeT = setTimeout(() => this.show(mode), delay); return; }
-    this.mode = mode; this.app.classList.toggle('cine', mode !== 'quiz'); this.app.classList.toggle('catching', mode === 'catch'); this.layout();
+    this.mode = mode; if (this.onMode) this.onMode(mode); this.app.classList.toggle('cine', mode !== 'quiz'); this.app.classList.toggle('catching', mode === 'catch'); this.layout();
   }
 
   // 상단바·문제창 크기를 재서 CSS와 3D 카메라에 알려 준다(전투가 항상 빈 곳 한가운데에 오게).

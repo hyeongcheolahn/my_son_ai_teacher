@@ -54,7 +54,7 @@ export function rain(fx, b, st) { (RAIN[b.ground[0]] || RAIN[8])(fx, b, st); }
 // ---- 가끔 일어나는 일 ------------------------------------------------------------
 // 돌풍: 풀과 나무가 눕고 잎·눈·모래가 화면을 가로지른다
 function gust(fx, st, tile, colors, o = {}) {
-  st.blow = 1; fx.emit({ n: 34, tile, add: o.add || 0, pos: V(-7.4, o.y || 1.9, -1.2), r: 2.7, vel: V(o.v || 5.4, 0.15, 0.3), velR: 1, flutter: o.flutter == null ? 6 : o.flutter, turb: 1.5, life: [2, 3], delay: [0.1, 1.5], size: o.size || [0.24, 0.21], colors, spin: [2, 8], alpha: o.alpha || 0.95, fadeOut: 0.15, stretch: o.stretch });
+  st.say('gust'); st.blow = 1; fx.emit({ n: 34, tile, add: o.add || 0, pos: V(-7.4, o.y || 1.9, -1.2), r: 2.7, vel: V(o.v || 5.4, 0.15, 0.3), velR: 1, flutter: o.flutter == null ? 6 : o.flutter, turb: 1.5, life: [2, 3], delay: [0.1, 1.5], size: o.size || [0.24, 0.21], colors, spin: [2, 8], alpha: o.alpha || 0.95, fadeOut: 0.15, stretch: o.stretch });
   fx.emit({ n: 12, tile: T.streak, add: 0.6, pos: V(-7, 2.2, -3), r: 2.6, vel: V(12, 0, 0), velR: 0.6, life: [0.9, 1.3], delay: [0, 1.6], size: [0.2, 0.12], aspect: 0.32, stretch: 0.1, alpha: 0.34, color: '#ffffff' });
 }
 function sand(fx, st, colors, haze) {
@@ -64,26 +64,27 @@ function sand(fx, st, colors, haze) {
 const emberWind = (fx, st) => gust(fx, st, T.ember, ['#ffb14a', '#ff6a1f'], { add: 1, size: [0.2, 0.08] });
 // 화산이 뿜는다
 function erupt(fx, st) {
-  const v = st.spot('vent'); if (!v) return emberWind(fx, st); fx.light(v, '#ff7a2a', 1.5, 10, 1.8, { env: (p) => Math.sin(Math.min(1, p) * Math.PI) });
+  const v = st.spot('vent'); if (!v) return emberWind(fx, st); st.say('erupt'); fx.light(v, '#ff7a2a', 1.5, 10, 1.8, { env: (p) => Math.sin(Math.min(1, p) * Math.PI) });
   fx.emit({ n: 54, tile: [T.ember, T.glow], pos: v, r: 0.6, vel: V(0, 4.6, 0), velR: 2.2, grav: 4.4, life: [1.3, 2.5], stagger: 1.2, size: [0.8, 0.22], color: '#ffd27a', color2: '#ff3a08' });
   fx.emit({ n: 9, tile: [T.smokeA, T.smokeB], add: 0, pos: v, r: 0.6, up: 1.9, drag: 0.4, life: [2, 3], stagger: 1.1, size: [1.1, 3.6], alpha: 0.6, color: '#8a4a3a', color2: '#2a1a24', spin: [0.1, 0.4], fadeOut: 0.6 });
 }
 // 먼 송전탑에 번개가 꽂힌다(한 번만, 깜빡이지 않음)
-function strike(fx, st) { const v = st.spot('mast') || V(rand(-3.5, 3.5), 0.2, -19); st.bolt = 1; fx.bolt(V(v.x + rand(-3, 3), 15, v.z - 1), v, { color: '#cbb6ff', width: 0.15, amp: 1.1, seg: 14, life: 0.42, restrike: 9, branches: 3 }); fx.light(v, '#cbb6ff', 1.6, 9, 0.8); fx.emit({ n: 16, tile: T.spark, add: 0.9, pos: v, out: [1.5, 5], grav: 5, stretch: 0.05, life: [0.4, 0.9], size: [0.34, 0.08], color: '#ffffff', color2: '#ffe75a' }); }
+function strike(fx, st) { const v = st.spot('mast') || V(rand(-3.5, 3.5), 0.2, -19); st.say('strike'); st.bolt = 1; fx.bolt(V(v.x + rand(-3, 3), 15, v.z - 1), v, { color: '#cbb6ff', width: 0.15, amp: 1.1, seg: 14, life: 0.42, restrike: 9, branches: 3 }); fx.light(v, '#cbb6ff', 1.6, 9, 0.8); fx.emit({ n: 16, tile: T.spark, add: 0.9, pos: v, out: [1.5, 5], grav: 5, stretch: 0.05, life: [0.4, 0.9], size: [0.34, 0.08], color: '#ffffff', color2: '#ffe75a' }); }
 // 별똥별
 function star(fx, st, n = 1, color = '#cfe0ff') {
+  st.say('star');
   for (let i = 0; i < n; i++) { const p = V(rand(-12, 1), fx.cam.position.y + rand(3.2, 4.8), -26), v = V(rand(11, 14), rand(-2.4, -1.6), 0), d = i * rand(0.25, 0.5); fx.emit({ n: 1, exact: true, tile: T.glow, add: 1, pos: p, vel: v, life: 1, delay: d, size: [0.62, 0.2], sizeVar: 0, color: '#ffffff', hot: 1, fadeOut: 0.4 }); fx.emit({ n: 44, tile: T.glow, add: 1, pos: p, posFn: (t, q) => q.addScaledVector(v, t * 0.9), life: [0.35, 0.6], delay: d, stagger: 0.9, size: [0.4, 0.04], sizeVar: 0.1, color, exact: true }); }
 }
-const steam = (fx) => { for (const x of [pick([-5.6, -4.8]), pick([4.6, 5.6])]) fx.emit({ n: 13, tile: [T.smokeA, T.smokeB], pos: V(x, 0.05, rand(-7, -5)), r: 0.12, vel: V(0.3, 2.6, 0), velR: 0.35, drag: 0.7, life: [1, 1.7], stagger: 1.3, size: [0.14, 0.85], add: 0.18, alpha: 0.42, color: '#f2f8fc', grow: 'fast', fadeOut: 0.7 }); };
-const swell = (fx, st) => { st.wave(V(-9, 0, -7), 2.2); fx.emit({ n: 30, tile: [T.glow, T.dot], add: 0.5, pos: V(-7, 0.4, -3), r: 2.4, vel: V(5, 1.4, 0.3), velR: 0.7, grav: 1.1, life: [1.1, 1.8], delay: [0, 1.2], size: [0.12, 0.08], color: '#f2fdff' }); st.blow = 0.8; };
-const bubbles = (fx) => { for (let i = 0; i < 4; i++) { const x = rand(-4.5, 4.5), z = rand(-6, -3.4), d = i * 0.45; fx.emit({ n: 1, exact: true, tile: T.bubble, add: 0.2, pos: V(x, 0.12, z), vel: V(0.1, 0.5, 0), life: 1.15, delay: d, size: [0.05, 0.42], color: '#c8ff7a', sizeVar: 0, fadeOut: 0.05 }); fx.ring({ pos: V(x + 0.11, 0.68, z), color: '#d8ff9a', size: 0.7, dur: 0.3, delay: d + 1.15, width: 0.2 }); } };
+const steam = (fx, st) => { st.say('steam'); for (const x of [pick([-5.6, -4.8]), pick([4.6, 5.6])]) fx.emit({ n: 13, tile: [T.smokeA, T.smokeB], pos: V(x, 0.05, rand(-7, -5)), r: 0.12, vel: V(0.3, 2.6, 0), velR: 0.35, drag: 0.7, life: [1, 1.7], stagger: 1.3, size: [0.14, 0.85], add: 0.18, alpha: 0.42, color: '#f2f8fc', grow: 'fast', fadeOut: 0.7 }); };
+const swell = (fx, st) => { st.say('swell'); st.wave(V(-9, 0, -7), 2.2); fx.emit({ n: 30, tile: [T.glow, T.dot], add: 0.5, pos: V(-7, 0.4, -3), r: 2.4, vel: V(5, 1.4, 0.3), velR: 0.7, grav: 1.1, life: [1.1, 1.8], delay: [0, 1.2], size: [0.12, 0.08], color: '#f2fdff' }); st.blow = 0.8; };
+const bubbles = (fx, st) => { st.say('bubbles'); for (let i = 0; i < 4; i++) { const x = rand(-4.5, 4.5), z = rand(-6, -3.4), d = i * 0.45; fx.emit({ n: 1, exact: true, tile: T.bubble, add: 0.2, pos: V(x, 0.12, z), vel: V(0.1, 0.5, 0), life: 1.15, delay: d, size: [0.05, 0.42], color: '#c8ff7a', sizeVar: 0, fadeOut: 0.05 }); fx.ring({ pos: V(x + 0.11, 0.68, z), color: '#d8ff9a', size: 0.7, dur: 0.3, delay: d + 1.15, width: 0.2 }); } };
 
 const L = { normal: ['#ffffff', '#ffe9a8', '#a8e46a'], grass: ['#8fe05a', '#c9f07a', '#5fc44a'], bug: ['#c6cf58', '#ffc44d', '#e8a03a'], fairy: ['#ffc6e6', '#ffffff', '#ffd9ee'], fighting: ['#ffc2d4', '#ffe1ea', '#ff9fbb'] };
 const DO = {
   normal: [(f, s) => gust(f, s, [T.petal, T.leaf], L.normal)], grass: [(f, s) => gust(f, s, T.leaf, L.grass)], bug: [(f, s) => gust(f, s, [T.leaf, T.glow], L.bug, { add: 0.2 })], fairy: [(f, s) => gust(f, s, T.petal, L.fairy), (f, s) => star(f, s, 2, '#ffd0f0')], fighting: [(f, s) => gust(f, s, T.petal, L.fighting)],
   fire: [erupt, emberWind], water: [swell], electric: [strike], ice: [(f, s) => gust(f, s, T.snow, ['#ffffff'], { v: 7, size: [0.2, 0.17], flutter: 2 }), (f, s) => star(f, s, 1)],
   psychic: [(f, s) => star(f, s, 3, '#ff9ee8')], dragon: [(f, s) => star(f, s, 2, '#ffd8a8'), (f, s) => gust(f, s, T.ember, ['#b9a0ff', '#ffcf8a'], { add: 0.8, size: [0.18, 0.08] })],
-  ground: [(f, s) => sand(f, s, ['#ffe9bd', '#f2cf94', '#d9a55c'], '#f6dcae')], rock: [(f, s) => sand(f, s, ['#ecd6bc', '#cfae8e', '#a98a6e'], '#dcc0a4'), (f) => pebbles(f, 6, ['#8f7e6a', '#a08c74'])],
+  ground: [(f, s) => sand(f, s, ['#ffe9bd', '#f2cf94', '#d9a55c'], '#f6dcae')], rock: [(f, s) => sand(f, s, ['#ecd6bc', '#cfae8e', '#a98a6e'], '#dcc0a4'), (f, s) => { s.say('pebbles'); pebbles(f, 6, ['#8f7e6a', '#a08c74']); }],
   flying: [(f, s) => gust(f, s, T.feather, ['#ffffff', '#dff0ff'], { v: 7, size: [0.3, 0.27] })], poison: [bubbles], ghost: [(f, s) => star(f, s, 1, '#c8b8ff'), (f, s) => gust(f, s, T.leaf, ['#5a4f90', '#7a6cb8'], { v: 4 })], dark: [(f, s) => gust(f, s, [T.leaf, T.ember], ['#8a4a5a', '#c86a5a'], { v: 4.4 }), (f, s) => star(f, s, 1, '#ff9a8a')], steel: [steam],
 };
 export const LEAFS = L;

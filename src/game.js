@@ -44,6 +44,7 @@ export class Game {
     this._ensureLevels();       // 기존 세이브 보유 포켓몬에 lv/xp 기본값 부여
     this.scene = new BattleScene($('scene'));
     this.hud = new BattleHud(this.scene);
+    this.scene.onCue = (kind, v) => sfx.cue(kind, v); this.hud.onMode = (m) => sfx.mood(m);   // 장면 → 소리
     this.scene.setQuality(gfxQuality());
     this.locked = true;
     this.q = null;
@@ -118,6 +119,12 @@ export class Game {
       const renderSound = () => { soundBtn.textContent = sfx.isMuted() ? '🔇 소리 꺼짐' : '🔊 소리 켜짐'; };
       renderSound();
       soundBtn.onclick = () => { const next = !sfx.isMuted(); sfx.setMuted(next); renderSound(); if (!next) sfx.tap(); };
+    }
+    const ambBtn = $('amb-toggle');
+    if (ambBtn) {
+      const renderAmb = () => { ambBtn.textContent = sfx.ambientOff() ? '🍃 배경 소리 꺼짐' : '🍃 배경 소리 켜짐'; };
+      renderAmb();
+      ambBtn.onclick = () => { sfx.setAmbientOff(!sfx.ambientOff()); renderAmb(); sfx.tap(); };
     }
     const gfxBtn = $('gfx-toggle');
     if (gfxBtn) {
@@ -278,7 +285,6 @@ export class Game {
     const t = this.transformFor(o);
     if (!o || !t) return;
     $('transform-btn').classList.add('hidden');
-    sfx.levelup();
     if (t.kind === 'evolve') {
       const next = C.evolveDef(o.subject, o.speciesId);
       o.speciesId = next.id; this.state.dexSeen[next.id] = true;
@@ -303,7 +309,7 @@ export class Game {
     this.locked = true;
     this.hud.show('battle');
     this.hud.setAlly(disp);
-    this.scene.evolveAlly(disp);
+    this.scene.evolveAlly(disp, () => sfx.levelup());
     setTimeout(() => {
       if (wasOpen && this.enemy === foe) { this.locked = false; this.hud.show('quiz'); }
       this.refreshTransformBtn();
@@ -1025,7 +1031,7 @@ export class Game {
     const success = Math.random() < chance;
     this.showMessage(`${ball.name} 던지기! (포획률 ${Math.round(chance * 100)}%)`, '#fff', 1100);
     this.scene.throwPokeball(
-      () => sfx.tap(),
+      (n) => sfx.wobble(n),
       (caught) => {
         if (this.enemy !== foe) return;
         if (caught) {
@@ -1169,12 +1175,12 @@ export class Game {
     if (!next) return;
     o.speciesId = next.id;
     this.state.dexSeen[next.id] = true;
-    sfx.levelup();
     this.showMessage(`✨ ${next.name}(으)로 진화!`, '#ffd23f', 1800);
-    if (uid === this.state.activeUid) {
+    if (uid !== this.state.activeUid) sfx.levelup();
+    else {
       this.hud.show('battle');
       this.hud.setAlly(next);
-      this.scene.evolveAlly(next);
+      this.scene.evolveAlly(next, () => sfx.levelup());
       $('ally-name').textContent = next.name;
     }
     storage.save(this.state);

@@ -192,7 +192,7 @@ const GROUND_F = GLSL_ENV + /* glsl */`
 
 export class Stage {
   constructor(scene3, atlas, pads) {
-    this.root = new THREE.Group(); scene3.add(this.root); this.key = null; this.sets = {}; this.geo = {}; this.atlas = atlas; this.density = 1; this.boltT = 3; this.bolt = 0;
+    this.root = new THREE.Group(); scene3.add(this.root); this.key = null; this.sets = {}; this.geo = {}; this.atlas = atlas; this.density = 1; this.boltT = 3; this.bolt = 0; this.say = () => {};
     const v3 = () => ({ value: V(0, 0, 0) }), f = (v) => ({ value: v });
     // 하늘
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(60, 28, 20), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, depthTest: false,

@@ -1,10 +1,17 @@
 // WebAudio 기반 초경량 효과음. 외부 파일 없이 합성한다.
+import * as Y from './synth.js';
+import { Ambience } from './ambience.js';
+
 let ctx = null;
-let muted = false;
-try { muted = localStorage.getItem('sfx_muted') === '1'; } catch {}
+let muted = false, ambOff = false;
+try { muted = localStorage.getItem('sfx_muted') === '1'; ambOff = localStorage.getItem('amb_off') === '1'; } catch {}
+const hidden = () => typeof document !== 'undefined' && document.hidden;
+// 전화가 오거나 다른 앱에 다녀오면 'interrupted'로 멈춰 있으므로, 돌고 있지 않으면 늘 다시 깨운다
+const wake = () => { if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') { try { const p = ctx.resume(); if (p && p.catch) p.catch(() => {}); } catch {} } };
 function ac() {
+  if (hidden()) return null;
   if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch {} }
-  if (ctx && ctx.state === 'suspended') ctx.resume();
+  wake();
   return ctx;
 }
 
@@ -29,8 +36,7 @@ export function playUrl(url) {
 export function stopUrl() { try { if (ttsEl) ttsEl.pause(); } catch {} }
 
 function unlockAudio() {
-  const a = ac();
-  if (a && a.state === 'suspended') a.resume();
+  ac();
   if (!silentEl) {
     silentEl = new Audio(SILENT_WAV);
     silentEl.loop = true;
@@ -38,8 +44,8 @@ function unlockAudio() {
     silentEl.setAttribute('playsinline', '');
   }
   silentEl.play().catch(() => {});
-  // mp3 재생 엘리먼트도 한 번 깨워 둔다(iOS 자동재생 제한 우회)
-  try { const t = ensureTtsEl(); const pr = t.play(); if (pr && pr.then) pr.then(() => t.pause()).catch(() => {}); } catch {}
+  // mp3 재생 엘리먼트도 깨워 둔다(iOS 자동재생 제한 우회). 이미 읽어 준 적이 있으면 건드리지 않는다(읽던 목소리가 끊긴다).
+  try { const t = ensureTtsEl(); if (!t.src) { const pr = t.play(); if (pr && pr.catch) pr.catch(() => {}); } } catch {}
   unlocked = true;
 }
 
@@ -48,6 +54,11 @@ if (typeof window !== 'undefined') {
   const onFirst = () => { unlockAudio(); };
   ['touchend', 'pointerdown', 'mousedown', 'keydown'].forEach((ev) =>
     window.addEventListener(ev, onFirst, { capture: true, passive: true }));
+  // 화면을 끄거나 다른 앱으로 가면 조용히, 돌아오면 다시
+  document.addEventListener('visibilitychange', () => {
+    if (hidden()) { try { if (ctx && ctx.state === 'running') ctx.suspend(); } catch {} if (silentEl) silentEl.pause(); }
+    else { wake(); if (silentEl) silentEl.play().catch(() => {}); }
+  });
 }
 
 function tone(freq, dur, type = 'sine', vol = 0.2, slideTo = null) {
@@ -66,31 +77,22 @@ function tone(freq, dur, type = 'sine', vol = 0.2, slideTo = null) {
 
 // ---- 전투 효과음 -----------------------------------------------------------
 // 잡음(쉭·콰광)과 음(삐융·지잉)을 겹쳐, 타입마다 다른 '기 모으는 소리'와 '맞는 소리'를 만든다.
-let bus = null, hiss = null;
+let bus = null, punch = null;
 function battleBus() {
   if (muted) return null;
   const a = ac(); if (!a) return null;
   if (!bus) {                                                    // 여러 소리가 겹쳐도 찢어지지 않게 압축기를 거친다
-    const c = a.createDynamicsCompressor(); c.threshold.value = -16; c.knee.value = 10; c.ratio.value = 10; c.attack.value = 0.002; c.release.value = 0.15;
-    bus = a.createGain(); bus.gain.value = 0.62; bus.connect(c); c.connect(a.destination);
-    hiss = a.createBuffer(1, a.sampleRate, a.sampleRate); const d = hiss.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const c = a.createDynamicsCompressor(); c.threshold.value = -16; c.knee.value = 10; c.ratio.value = 10; c.attack.value = 0.004; c.release.value = 0.16;
+    const last = a.createGain(); last.gain.value = 0.76; bus = a.createGain(); bus.gain.value = 0.62; bus.connect(c); c.connect(last).connect(a.destination);   // 묵직하되 목소리보다 지나치게 크지 않게
+    const rv = a.createConvolver(), wet = a.createGain(); rv.buffer = Y.room(a); wet.gain.value = 0.2; bus.connect(rv); rv.connect(wet).connect(c);       // 넓은 무대에서 울리는 느낌
+    // 몸통 소리를 살짝 찌그러뜨려 배음을 만든다 → 아주 낮은 소리를 못 내는 폰 스피커에서도 '쿵'이 들린다
+    const sh = a.createWaveShaper(), n = 1024, k = new Float32Array(n); for (let i = 0; i < n; i++) k[i] = Math.tanh((i / (n - 1) * 2 - 1) * 3.2) / Math.tanh(3.2); sh.curve = k; punch = a.createGain(); punch.connect(sh).connect(bus);
   }
   return a;
 }
-const env = (g, t, dur, vol, rise) => { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(rise, dur * 0.85)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); };
-// 바람·불·물 같은 잡음: 필터 주파수를 f0→f1로 움직인다
-function air(a, t, dur, { f0, f1 = f0, q = 0.8, type = 'bandpass', vol = 0.3, rise = 0.01 }) {
-  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); s.buffer = hiss; s.loop = true; f.type = type; f.Q.value = q;
-  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur); env(g, t, dur, vol, rise); s.connect(f).connect(g).connect(bus); s.start(t, Math.random() * 0.6); s.stop(t + dur + 0.03);
-}
-// 음 하나: f0→f1로 미끄러지고, vib(Hz)만큼 떨린다
-function note(a, t, dur, { f0, f1 = f0, type = 'sine', vol = 0.18, rise = 0.006, vib = 0, rate = 8 }) {
-  const o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-  if (vib) { const l = a.createOscillator(), k = a.createGain(); l.frequency.value = rate; k.gain.value = vib; l.connect(k).connect(o.frequency); l.start(t); l.stop(t + dur + 0.03); }
-  env(g, t, dur, vol, rise); o.connect(g).connect(bus); o.start(t); o.stop(t + dur + 0.03);
-}
-const many = (n, fn) => { for (let i = 0; i < n; i++) fn(i, i / Math.max(1, n - 1)); };
-const jit = (v, k = 0.3) => v * (1 + (Math.random() - 0.5) * k);
+const { many, jit, rnd } = Y;
+let dest = null;                                                 // 잠깐 다른 곳으로 보낼 때만 쓴다(보통은 bus)
+const air = (a, t, dur, o) => Y.air(a, dest || bus, t, dur, o), note = (a, t, dur, o) => Y.note(a, dest || bus, t, dur, o);
 
 // 기 모으기 → 날아가기 (d: 맞을 때까지의 초)
 const CAST = {
@@ -134,11 +136,46 @@ const HIT = {
   steel: (a, t) => many(5, (i) => note(a, t, 0.7 - i * 0.09, { f0: [415, 1123, 1987, 2741, 3891][i], type: 'triangle', vol: 0.15 - i * 0.015 })),
   fairy: (a, t) => many(8, (i) => note(a, t + i * 0.035, 0.35, { f0: [1568, 2093, 2637, 3136, 2349, 3520, 2794, 4186][i], type: 'triangle', vol: 0.1 })),
 };
-// 쾅! 하는 몸통 소리. 아이폰 스피커는 아주 낮은 소리를 못 내므로 200Hz 위쪽도 함께 울린다.
+// 쾅! 하는 몸통 소리: 딱(시작) + 쿵(몸통) + 콰앙(폭발) + 후두둑(파편)
 function boom(a, t, k) {
-  note(a, t, 0.3 + k * 0.22, { f0: 190, f1: 38, vol: 0.5 * k }); note(a, t, 0.16, { f0: 430, f1: 90, type: 'triangle', vol: 0.32 * k });
-  air(a, t, 0.05, { type: 'highpass', f0: 1600, f1: 900, vol: 0.42 * k }); air(a, t, 0.24 + k * 0.3, { type: 'lowpass', f0: 2400, f1: 110, vol: 0.55 * k });
+  air(a, t, 0.04, { type: 'highpass', f0: 2600, f1: 1100, vol: 0.55 * k, rise: 0.001 }); note(a, t, 0.1, { f0: 760, f1: 130, type: 'triangle', vol: 0.4 * k, rise: 0.001 });
+  Y.note(a, punch, t, 0.34 + k * 0.26, { f0: 270, f1: 46, fall: 0.12, vol: 0.62 * k, rise: 0.002 });
+  air(a, t, 0.26 + k * 0.36, { type: 'lowpass', f0: 2800, f1: 110, vol: 0.55 * k, rise: 0.004 });
+  if (k >= 0.95) many(Math.round(k * 6), () => air(a, t + rnd(0.09, 0.55), rnd(0.02, 0.06), { f0: rnd(500, 2200), q: 2, vol: rnd(0.05, 0.17) * k, rise: 0.002 }));
 }
+
+// 타입마다 다른 맞는 소리. '쿵'에 묻히지 않게 타입끼리 크기를 맞춘다(재 본 값으로 정함).
+const LOUD = { normal: 2.4, fire: 1.05, water: 1.3, grass: 2, electric: 1.3, ice: 1.15, psychic: 1, dragon: 1, bug: 2.3, rock: 1.75, ground: 1.2, flying: 2.8, poison: 1.6, fighting: 2.8, ghost: 0.9, dark: 1.3, steel: 0.9, fairy: 1.5 };
+function colorHit(a, t, type) { const k = HIT[type] ? type : 'normal', g = a.createGain(); g.gain.value = LOUD[k]; g.connect(bus); dest = g; try { HIT[k](a, t); } finally { dest = null; } }
+
+// ---- 장면 신호에 맞춘 소리(scene.onCue) --------------------------------------
+const CUE = {
+  whip: (a, t) => air(a, t, 0.42, { f0: 300, mid: 1500, f1: 520, q: 0.9, vol: 0.32, rise: 0.2 }),                         // 카메라가 휙 돈다
+  land: (a, t, v) => {                                                                                                  // 발판에 쿵 내려선다
+    if (v && v.big) { boom(a, t, 0.8); many(4, (i) => note(a, t, 2.2 - i * 0.3, { f0: [294, 440, 587, 880][i], type: 'triangle', vol: 0.09, rise: 0.004 })); return; }
+    Y.note(a, punch, t, 0.24, { f0: 210, f1: 62, fall: 0.09, vol: 0.34, rise: 0.002 }); air(a, t, 0.2, { type: 'lowpass', f0: 1500, f1: 200, vol: 0.3 }); many(3, (i) => note(a, t + 0.03 + i * 0.05, 0.4, { f0: [880, 1175, 1568][i], type: 'triangle', vol: 0.06 }));
+  },
+  legend: (a, t) => {                                                                                                   // 전설: 땅울림이 커지다가 빛기둥이 꽂힌다
+    air(a, t, 0.72, { type: 'lowpass', f0: 90, f1: 460, vol: 0.9, rise: 0.6 }); many(3, (i) => note(a, t, 0.74, { f0: [98, 147, 196][i], f1: [131, 196, 262][i], type: 'sawtooth', vol: 0.05, rise: 0.55, vib: 4, rate: 11 }));
+    many(6, (i) => note(a, t + 0.12 + i * 0.075, 0.3, { f0: 700 * Math.pow(1.19, i), type: 'triangle', vol: 0.05 })); boom(a, t + 0.62, 1);
+  },
+  flee: (a, t) => { many(4, (i) => { air(a, t + 0.16 + i * 0.2, 0.07, { type: 'lowpass', f0: 900, f1: 240, vol: 0.34 - i * 0.06 }); note(a, t + 0.16 + i * 0.2, 0.07, { f0: 260, f1: 150, type: 'triangle', vol: 0.2 - i * 0.035 }); }); air(a, t + 0.5, 0.55, { f0: 500, f1: 2300, q: 1.1, vol: 0.2, rise: 0.25 }); },
+  faint: (a, t) => { note(a, t, 0.7, { f0: 420, f1: 96, type: 'triangle', vol: 0.2, vib: 10, rate: 9 }); air(a, t + 0.4, 0.4, { type: 'lowpass', f0: 700, f1: 130, vol: 0.4 }); },
+  evolve: (a, t, v) => { const d = Math.max(0.6, Math.min(4, v || 2)); air(a, t, d, { f0: 260, f1: 3800, q: 1.2, vol: 0.2, rise: d * 0.8 }); many(Math.round(d * 6), (i, p) => note(a, t + p * d * 0.94, 0.3, { f0: 330 * Math.pow(2, p * 2 + (i % 3) * 0.25), type: 'triangle', vol: 0.05 + p * 0.04 })); },
+  burst: (a, t) => { boom(a, t, 0.75); many(6, (i) => note(a, t + i * 0.03, 0.9, { f0: [784, 988, 1175, 1568, 1976, 2349][i], type: 'triangle', vol: 0.07 })); },
+  ball: (a, t, v) => ({
+    hit: () => { note(a, t, 0.08, { f0: 900, f1: 420, type: 'triangle', vol: 0.3, rise: 0.002 }); air(a, t, 0.05, { type: 'highpass', f0: 2400, vol: 0.2, rise: 0.002 }); note(a, t + 0.16, 0.5, { f0: 1500, f1: 260, vol: 0.13, vib: 60, rate: 17, rise: 0.05 }); air(a, t + 0.16, 0.5, { f0: 2600, f1: 500, q: 1.5, vol: 0.2, rise: 0.06 }); },   // 딱! 하고 열려 빨아들인다
+    shut: () => { note(a, t, 0.06, { f0: 1350, f1: 760, type: 'square', vol: 0.13, rise: 0.002 }); note(a, t, 0.13, { f0: 330, f1: 170, type: 'triangle', vol: 0.5, rise: 0.002 }); },
+    bounce: () => { note(a, t, 0.14, { f0: 300, f1: 140, type: 'triangle', vol: 0.6, rise: 0.002 }); air(a, t, 0.05, { f0: 1200, q: 1, vol: 0.2, rise: 0.002 }); note(a, t + 0.2, 0.1, { f0: 320, f1: 160, type: 'triangle', vol: 0.26, rise: 0.002 }); },
+    click: () => { many(2, (i) => note(a, t + i * 0.045, 0.05, { f0: 1700 - i * 500, f1: 900, type: 'square', vol: 0.08, rise: 0.001 })); many(3, (i) => note(a, t + 0.1 + i * 0.07, 0.6, { f0: [1319, 1760, 2637][i], type: 'triangle', vol: 0.1 })); },
+    pop: () => boom(a, t, 0.7),
+  }[v] || (() => {}))(),
+};
+
+const amb = new Ambience();
+const talking = () => { try { return !!(ttsEl && ttsEl.src && !ttsEl.paused && !ttsEl.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); } catch { return false; } };
+let ambTimer = 0;
+const ambTick = () => { if (ctx && ctx.state === 'running' && !hidden()) amb.tick(ctx, !muted && !ambOff, talking()); };
 
 export const sfx = {
   // 공격 시작: sec초 뒤에 맞는다. ult: 필살기
@@ -148,17 +185,30 @@ export const sfx = {
   },
   // 맞는 순간. power 1이 보통, ult면 뒤이어 연쇄 폭발
   hit(type, power = 1, ult = false) {
-    const a = battleBus(); if (!a) return; const t = a.currentTime + 0.005, k = Math.max(0.65, Math.min(1.35, power)); boom(a, t, ult ? 1.35 : k); (HIT[type] || HIT.normal)(a, t);
-    if (ult) for (const [dt, v] of [[0.16, 0.6], [0.3, 0.75], [0.46, 0.6], [0.66, 0.5]]) { boom(a, t + dt, v); if (dt === 0.3) (HIT[type] || HIT.normal)(a, t + dt); }
+    const a = battleBus(); if (!a) return; const t = a.currentTime + 0.005, k = Math.max(0.65, Math.min(1.35, power)); amb.dip(a); boom(a, t, ult ? 1.35 : k); colorHit(a, t, type);
+    if (ult) for (const [dt, v] of [[0.16, 0.6], [0.3, 0.75], [0.46, 0.6], [0.66, 0.5]]) { boom(a, t + dt, v); if (dt === 0.3) colorHit(a, t + dt, type); }
+    if (ult) { air(a, t + 0.1, 1.9, { type: 'lowpass', f0: 420, f1: 70, vol: 0.5, rise: 0.3 }); }                                                  // 땅이 우르르 울리는 여운
   },
   // 필살기 컷인: 챙! 하고 번뜩이는 소리
   cutin() {
     const a = battleBus(); if (!a) return; const t = a.currentTime + 0.005; air(a, t, 0.32, { f0: 700, f1: 5200, q: 1.3, vol: 0.5, rise: 0.2 });
     many(3, (i) => note(a, t + 0.13, 0.55 - i * 0.1, { f0: [1175, 1760, 2637][i], type: 'triangle', vol: 0.14 })); note(a, t + 0.13, 0.3, { f0: 160, f1: 60, vol: 0.4 });
   },
+  // 장면에서 오는 신호: 장소가 바뀜 / 날씨 / 등장·도망·볼 등
+  cue(kind, v) {
+    if (kind === 'place') { amb.place(v); if (!ambTimer) ambTimer = setInterval(ambTick, 350); return; }
+    if (kind === 'nature') { if (ctx && ctx.state === 'running' && !muted && !ambOff) amb.nature(v); return; }
+    const f = CUE[kind], a = f && battleBus(); if (a) f(a, a.currentTime + 0.005, v);
+  },
+  // 'quiz' 문제 푸는 중(배경 소리를 작게) / 그 밖은 전투
+  mood(mode) { amb.mood(mode); },
+  // 볼이 흔들린다: 딸깍, 또르르
+  wobble(n = 1) { const a = battleBus(); if (!a) return; const t = a.currentTime + 0.005; many(2, (i) => note(a, t + i * 0.17, 0.09, { f0: 460 + n * 45 - i * 90, f1: 250, type: 'triangle', vol: 0.46 - i * 0.16, rise: 0.002 })); air(a, t, 0.04, { f0: 1700, q: 1.4, vol: 0.16, rise: 0.002 }); },
   unlock() { unlockAudio(); },
+  ambientOff() { return ambOff; },
+  setAmbientOff(b) { ambOff = !!b; try { localStorage.setItem('amb_off', b ? '1' : '0'); } catch {} ambTick(); },
   isMuted() { return muted; },
-  setMuted(b) { muted = !!b; try { localStorage.setItem('sfx_muted', b ? '1' : '0'); } catch {} },
+  setMuted(b) { muted = !!b; try { localStorage.setItem('sfx_muted', b ? '1' : '0'); } catch {} ambTick(); },
   tap() { tone(440, 0.06, 'square', 0.12); },
   correct() { tone(660, 0.1, 'triangle', 0.2); setTimeout(() => tone(880, 0.14, 'triangle', 0.2), 90); },
   wrong() { tone(200, 0.25, 'sawtooth', 0.15, 110); },
