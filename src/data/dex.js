@@ -32,9 +32,12 @@ export const DEX = {
 };
 
 // 공식 그림은 거의 모두 왼쪽을 본다. 오른쪽을 보는 예외만 적어 두고, 서로 마주 보게 좌우를 뒤집을 때 쓴다.
+// (371장을 모두 눈으로 확인해 고른 목록. 몸과 얼굴 방향이 다르면 얼굴을 기준으로 한다)
 export const FACES_RIGHT = new Set([
-  'blastoise', 'pidgeot', 'spearow', 'sandslash', 'ninetales', 'persian', 'rapidash', 'goldeen', 'dratini', 'zacian',
-  'tyrunt', 'cyndaquil', 'xerneas', 'qwilfish', 'absol', 'trapinch', 10034, 10197, 10065, // 메가 리자몽·거다이맥스 거북왕·메가 나무킹
+  'blastoise', 'ivysaur', 'pidgeot', 'sandslash', 'ninetales', 'persian', 'venonat', 'kadabra', 'drowzee', 'voltorb', 'rapidash', 'goldeen', 'dratini', 'zacian',
+  'tyrunt', 'pyroar', 'helioptile', 'sliggoo', 'xerneas', 'cyndaquil', 'quilava', 'marill', 'wooper', 'granbull', 'misdreavus', 'qwilfish', 'shuckle', 'corsola', 'miltank',
+  'blaziken', 'wurmple', 'cascoon', 'dustox', 'lombre', 'swalot', 'sealeo', 'absol', 'trapinch',
+  10034, 10196, 10197, 10065, // 메가 리자몽·거다이맥스 리자몽·거다이맥스 거북왕·메가 나무킹
 ]);
 
 // id(종 이름) 또는 폼 아트 번호(예: 10034 = 메가 리자몽 X) 둘 다 허용

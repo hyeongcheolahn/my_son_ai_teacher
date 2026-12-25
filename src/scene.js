@@ -60,7 +60,9 @@ export class BattleScene {
   }
 
   // 전투가 보일 영역(px). 문제창·상단바를 뺀 빈 곳의 가운데에 전투가 오게 한다.
-  setSafeArea(top, bottom) { this.area = { top, bottom }; if (!this.areaNow) this.areaNow = { top, bottom }; }
+  setSafeArea(top, bottom) { const A = this.area; if (A && A.top === top && A.bottom === bottom) return; this.area = { top, bottom }; if (!this.areaNow) this.areaNow = { top, bottom }; this._busy(0.9); }
+  // 포켓몬 몸 위의 화면 좌표(CSS px). 피해 숫자처럼 HTML로 띄우는 효과의 위치로 쓴다. up: 0 발 ~ 1 머리
+  screenPos(side, up = 0.78) { const c = side === 'ally' ? this.ally : this.enemy; if (!c || !c.loaded || c.dead) return null; c.center(_v).setY(c.home.y + c.hover + c.H * up).project(this.camera); return { x: (_v.x * 0.5 + 0.5) * this.w, y: (0.5 - _v.y * 0.5) * this.h }; }
 
   // ---- 시간·화면 효과 --------------------------------------------------------
   hitStop(sec) { this.stop = Math.max(this.stop, sec); }
