@@ -70,7 +70,7 @@ const BODY_F = /* glsl */`
     vec3 e = vec3(0.0);
     if (uCrystal > 0.0) {                                                              // 테라스탈: 깎인 보석면
       vec4 v = texture2D(uNoise, vUv * vec2(0.42 * uAspect, 0.42) + 0.13); float ph = v.a * 6.2831, gl = pow(0.5 + 0.5 * sin(uTime * 1.5 + ph * 3.0 + vUv.x * 5.0 - vUv.y * 4.0), 9.0), ed = smoothstep(0.17, 0.0, v.b);
-      vec3 k = mix(c, uCrysCol * (0.5 + 0.85 * v.a) + 0.12, 0.4) + vec3(1.0) * (gl * 0.62 + ed * 0.3); e += (uCrysCol * 0.35 + 0.5) * (gl * 0.7 + ed * 0.25) * uCrystal; c = mix(c, k, uCrystal);
+      vec3 ir = 0.62 + 0.38 * cos(6.2831 * (v.a * 1.3 + vUv.y * 0.9 - vUv.x * 0.6 + uTime * 0.07 + vec3(0.0, 0.33, 0.67))); vec3 k = mix(c, uCrysCol * (0.42 + 0.7 * v.a) + 0.08, 0.34); k = mix(k, k * 0.55 + ir * 0.62, 0.34 + 0.3 * ed) + ir * gl * 0.42; e += ir * (gl * 0.3 + ed * 0.1) * uCrystal; c = mix(c, k, uCrystal);
     }
     c = mix(c, uFlashCol, uFlash); e += uFlashCol * uFlash * 0.55;
     float burn = uDissolve <= 0.0 ? 0.0 : smoothstep(cut + 0.17, cut + 0.02, nz.g); c = mix(c, uDisCol + 0.25, burn); e += uDisCol * burn;
@@ -138,7 +138,8 @@ export class Creature {
   // 테라스탈 왕관(결정)
   _tera(def) {
     const color = TYPE_COLORS[def.teraType || def.type] || '#7fe3ff'; this.u.uCrystal.value = 1; this.u.uCrysCol.value.copy(rgb(color)); if (this.crown) this.group.remove(this.crown);
-    const gem = () => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.75, roughness: 0.12, metalness: 0.45, flatShading: true }), crown = new THREE.Group();
+    const cc = rgb(color), top = Math.max(cc.x, cc.y, cc.z), dull = 1 - (top - Math.min(cc.x, cc.y, cc.z)); cc.multiplyScalar(0.92 / Math.max(top, 0.01)).lerp(V(0.35, 0.8, 1), dull * 0.45); // 흐린 색 타입(노말 등)은 하늘빛 보석으로
+    const tone = new THREE.Color(cc.x, cc.y, cc.z), gem = () => new THREE.MeshStandardMaterial({ color: tone, emissive: tone, emissiveIntensity: 0.32, roughness: 0.12, metalness: 0.35, flatShading: true }), crown = new THREE.Group();
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.05, 6, 6), gem()); band.rotation.x = -1.15; crown.add(band);
     for (const [x, y, z, s, h] of [[0, 0.34, -0.02, 0.17, 1.8], [-0.24, 0.22, 0.02, 0.11, 1.6], [0.24, 0.22, 0.02, 0.11, 1.6], [-0.4, 0.1, 0.05, 0.075, 1.4], [0.4, 0.1, 0.05, 0.075, 1.4]]) { const g = new THREE.Mesh(new THREE.OctahedronGeometry(s), gem()); g.scale.set(1, h, 0.65); g.position.set(x, y, z); crown.add(g); }
     const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.07, 6), gem()); hex.rotation.x = Math.PI / 2; hex.position.set(0, 0.0, 0.36); crown.add(hex);

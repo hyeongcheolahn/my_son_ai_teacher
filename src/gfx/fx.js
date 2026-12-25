@@ -133,7 +133,7 @@ const BEAM_F = /* glsl */`
     float n2 = texture2D(uNoise, vec2(x * uLen * 0.34 - uTime * uFlow * 1.8, vP.y * 0.22 + uSeed * 2.0)).g;
     float body = 1.0 - smoothstep(0.62 + (n1 - 0.5) * uRough, 1.0 + (n1 - 0.5) * uRough, v);
     float core = smoothstep(0.46, 0.04, v + (n2 - 0.5) * 0.5 * uRough), glow = (exp(-v * v * 1.7) - 0.02) * smoothstep(2.3, 1.7, v);
-    float h = smoothstep(uHead, uHead - 0.07, x + (n1 - 0.5) * 0.08) * smoothstep(uTail - 0.12, uTail + 0.04, x); if (uTip > 0.0) { float tx = (x - 1.0 + uTip) / uTip; h *= smoothstep(1.0, 0.72, tx * (0.9 + 0.35 * v * v) + (n1 - 0.5) * 0.9 * step(0.0, tx + 0.4)); }
+    float h = smoothstep(uHead, uHead - 0.07, x + (n1 - 0.5) * 0.08) * smoothstep(uTail - 0.12, uTail + 0.04, x); if (uTip > 0.0) { float tx = (x - 1.0 + uTip) / uTip; h *= smoothstep(1.0, 0.7, tx * (1.5 + 0.4 * v * v) + (n1 - 0.5) * 0.9); }
     vec3 c = uCol * (body * (0.45 + 0.75 * n2) + glow * 0.34); c = mix(c, uCore, core * 0.85);
     gl_FragColor = vec4(c * h * uA, body * max(uSolid, 0.6) * h * uA);
   }`;

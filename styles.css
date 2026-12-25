@@ -82,6 +82,17 @@ body {
 .turns-badge.low { background: #ff5d6c; color: #fff; animation: turn-pulse .7s ease-in-out infinite; }
 @keyframes turn-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
 
+/* 시계·따라쓰기처럼 문제가 큰 화면: 체력바를 얇게 위로 붙이고, 포켓몬은 문제창 위로 고개를 내민다 */
+.tight .mon-panel { min-width: 0; width: 136px; padding: 4px 9px 6px 14px; border-radius: 12px 5px 12px 5px; }
+.tight .mon-panel span:first-child { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tight #enemy-panel span:first-child { padding-right: 40px; }
+.tight .hpbar { height: 11px; margin-top: 3px; }
+.tight .xprow, .tight .type-badge { display: none; }
+.tight #ally-panel { bottom: auto; top: calc(var(--top-h, 74px) + 6px); }
+.tight .turns-badge { position: absolute; right: 7px; top: 4px; margin: 0; font-size: 11px; padding: 1px 6px; }
+.tight #transform-btn { flex-direction: row; gap: 4px; right: 6px; bottom: calc(var(--quiz-h, 230px) + 6px); font-size: 12px; padding: 2px 10px 3px; }
+.tight #transform-btn .tf-ic { font-size: 15px; }
+
 /* 메시지 상자: 전투 중엔 화면 맨 아래, 문제를 풀 땐 문제창 바로 위(전투 장면과 문제를 가리지 않게) */
 #message-banner {
   position: absolute; left: 50%; bottom: calc(var(--quiz-h, 230px) + 8px); z-index: 8; pointer-events: none;
@@ -187,8 +198,9 @@ body {
   display: flex; flex-direction: column; align-items: center; font-size: 13px; line-height: 1.25; padding: 5px 12px 7px; border-radius: 18px;
   background: linear-gradient(180deg, #ffd24a, #ff8a3a); color: #5a2a00;
   box-shadow: 0 5px 0 #b85c12, 0 0 22px rgba(255,200,80,.7);
-  animation: tf-pulse 1s ease-in-out infinite;
+  animation: tf-in .3s .28s cubic-bezier(.2,1.5,.5,1) backwards, tf-pulse 1s ease-in-out infinite;
 }
+@keyframes tf-in { from { opacity: 0; transform: scale(.4); } }
 #transform-btn .tf-ic { font-size: 25px; line-height: 1.1; }
 #transform-btn:active { transform: translateY(3px); }
 @keyframes tf-pulse {
@@ -490,6 +502,28 @@ body {
   #profile-chip .avatar { font-size: 22px; }
   #profile-chip .tname { max-width: 56px; font-size: 13px; }
   #topbar .caught { font-size: 15px; }
+}
+
+/* 태블릿·컴퓨터: 멀리서도 보이게 체력바를 크게 */
+@media (min-width: 700px) and (min-height: 700px) {
+  .mon-panel { min-width: 250px; padding: 11px 18px 13px 23px; border-radius: 22px 8px 22px 8px; }
+  .mon-panel span:first-child { font-size: 24px; }
+  .hpbar { height: 20px; } .xpbar { height: 10px; } .xp-label { font-size: 13px; }
+  .type-badge, .turns-badge { font-size: 16px; margin-top: 9px; }
+  #transform-btn { font-size: 18px; } #transform-btn .tf-ic { font-size: 36px; }
+  .dmg { font-size: 72px; } .dmg.big { font-size: 96px; } .dmg.weak { font-size: 54px; }
+}
+/* 휴대폰을 가로로 눕혔을 때: 보기 4개를 한 줄로 놓아 전투 장면이 보이게 */
+@media (orientation: landscape) and (max-height: 480px) {
+  #topbar { padding: 4px 12px 8px; }
+  #quiz { padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
+  #question { font-size: 24px; margin-bottom: 8px; }
+  #choices { grid-template-columns: repeat(4, 1fr); max-width: 780px; }
+  .choice { font-size: 21px; padding: 10px; }
+  #choices.clock, .trace-wrap { flex-direction: row; justify-content: center; gap: 18px; }
+  .clock-canvas { width: 150px; height: 150px; } .clock-opts { max-width: 340px; }
+  .trace-pad { width: 190px; height: 190px; } .trace-btns { flex-direction: column; } .trace-hint { max-width: 180px; }
+  .cine #ally-panel { bottom: 12px; } #catch-btn { bottom: 12px; padding: 10px 28px; } .catching #message-banner { bottom: 76px; } .catching #ally-panel { bottom: 12px; }
 }
 
 /* 화면 움직임을 줄이도록 설정한 기기: 흔들림·미끄러짐 없이 짧게 나타났다 사라지기만 한다 */

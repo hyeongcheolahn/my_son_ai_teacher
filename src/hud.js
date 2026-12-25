@@ -26,8 +26,10 @@ export class BattleHud {
   layout() {
     const H = this.app.clientHeight, top = Math.round(this.top.offsetHeight), q = Math.round(this.quiz.offsetHeight); if (!H) return;
     this.app.style.setProperty('--top-h', top + 'px'); this.app.style.setProperty('--quiz-h', q + 'px');
+    this.app.classList.toggle('tight', this.mode === 'quiz' && H - q - top < 185);            // 시계·따라쓰기처럼 키 큰 문제: 체력바를 얇게
     const bottom = this.mode === 'quiz' ? H - q : this.mode === 'catch' ? H - 96 : H - 62;
-    this.scene.setSafeArea(top, Math.max(top + 150, bottom));
+    const foe = this.mode === 'quiz' ? $('enemy-panel') : null;
+    this.scene.setSafeArea(top, Math.max(top + 150, bottom), foe ? { x: foe.offsetLeft, y: foe.offsetTop + foe.offsetHeight } : null);
   }
 
   // ---- 체력바 ---------------------------------------------------------------

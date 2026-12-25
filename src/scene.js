@@ -2,7 +2,7 @@
 // 카메라·시간(히트스톱/슬로모션)·등장/공격/진화/포획 순서를 맡는다.
 import * as THREE from 'three';
 import { TYPE_COLORS } from './creatures.js';
-import { U, makeNoiseTexture, rgb, clamp01, lerp, rand, ease, V, TAU, calmMotion } from './gfx/common.js';
+import { U, makeNoiseTexture, rgb, mixRgb, clamp01, lerp, rand, ease, V, TAU, calmMotion } from './gfx/common.js';
 import { Stage, PAD_Y } from './gfx/stage.js';
 import { FX, T } from './gfx/fx.js';
 import { Creature, makeBall } from './gfx/creature.js';
@@ -60,7 +60,17 @@ export class BattleScene {
   }
 
   // 전투가 보일 영역(px). 문제창·상단바를 뺀 빈 곳의 가운데에 전투가 오게 한다.
-  setSafeArea(top, bottom) { const A = this.area; if (A && A.top === top && A.bottom === bottom) return; this.area = { top, bottom }; if (!this.areaNow) this.areaNow = { top, bottom }; this._busy(0.9); }
+  // clear: 상대 체력바의 왼쪽(x)과 아래쪽(y) 경계. 키 큰 내 포켓몬의 머리가 그 뒤로 숨지 않게 화면을 조금 내린다.
+  setSafeArea(top, bottom, clear = null) {
+    const A = this.area; if (A && A.top === top && A.bottom === bottom && (A.clear ? A.clear.y : 0) === (clear ? clear.y : 0)) return; this.area = { top, bottom, clear }; if (!this.areaNow) this.areaNow = { top, bottom }; this._headroom(); this._busy(0.9);
+  }
+  _lens(w, rh, fit) { const asp = w / rh, tall = clamp01((1.22 - asp) / 0.55); return { asp, cy: lerp(2.7, 5.1, tall), cz: lerp(9.6, 9.2, tall), ly: lerp(1.55, 1.05, tall), vt: Math.max(0.232, fit / asp) }; }
+  _headroom() {
+    const A = this.area, a = this.ally; this.drop = 0; if (!A || !A.clear || !a || !a.loaded) return;
+    const rh = Math.max(150, A.bottom - A.top), L = this._lens(this.w, rh, this.fitT || this.fit), n = Math.hypot(L.ly - L.cy, L.cz), fy = (L.ly - L.cy) / n, fz = -L.cz / n, y = a.home.y + a.hover + a.H + (a.crown ? 0.35 : 0) - L.cy, z = a.home.z - L.cz, far = (y * fy + z * fz) * L.vt;
+    if (((a.home.x + a.W * 0.3) / (far * L.asp) * 0.5 + 0.5) * this.w < A.clear.x) return;                      // 넓은 화면: 애초에 겹치지 않는다
+    this.drop = Math.max(0, Math.min(30, A.clear.y + 4 - (A.top + (rh / 2) * (1 - (z * fy - y * fz) / far))));
+  }
   // 포켓몬 몸 위의 화면 좌표(CSS px). 피해 숫자처럼 HTML로 띄우는 효과의 위치로 쓴다. up: 0 발 ~ 1 머리
   screenPos(side, up = 0.78) { const c = side === 'ally' ? this.ally : this.enemy; if (!c || !c.loaded || c.dead) return null; c.center(_v).setY(c.home.y + c.hover + c.H * up).project(this.camera); return { x: (_v.x * 0.5 + 0.5) * this.w, y: (0.5 - _v.y * 0.5) * this.h }; }
 
@@ -87,13 +97,13 @@ export class BattleScene {
     this.stage.padColor(side === 'ally' ? 1 : 0, col(def.type)); this._busy(2); c.ready.then((ok) => { if (ok && !c.dead) { this._refit(); this._appear(c, side); } }); return c;
   }
   _baseAura(c, def) {
-    if (def.tera) { c.auraBase = 0.5; c.setAura(col(def.teraType || def.type), 0, 0.14, '#ffffff'); }
+    if (def.tera) { c.auraBase = 0.36; c.setAura('#9fe8ff', 0, 0.16, mixRgb(col(def.teraType || def.type), '#ff9ae8', 0.35)); }
     else if (def.formArt != null && (def.scale || 1) > 1.6) { c.auraBase = 0.75; c.setAura('#ff3a4a', 0, 0.3, '#a8102e'); }       // 거다이맥스: 붉은 기운
     else if (def.formArt != null) { c.auraBase = 0.6; c.setAura('#ff9ae8', 0, 0.2, '#6ab8ff'); }                                // 메가: 무지갯빛
     else if (def.isLegendary) { c.auraBase = 0.42; c.setAura('#ffd76a', 0, 0.26, col(def.type)); }                              // 전설: 금빛
   }
   // 두 포켓몬이 어떤 화면 비율에서도 잘리지 않도록 화각을 맞춘다
-  _refit() { let f = 0.262; for (const c of [this.ally, this.enemy]) if (c && c.loaded) f = Math.max(f, (Math.abs(c.home.x) + c.W * 0.5 + 0.06) / (9.6 - c.home.z)); this.fitT = Math.min(0.36, f); if (!this._fitted) { this.fit = this.fitT; this._fitted = true; } }
+  _refit() { let f = 0.262; for (const c of [this.ally, this.enemy]) if (c && c.loaded) f = Math.max(f, (Math.abs(c.home.x) + c.W * 0.5 + 0.06) / (9.6 - c.home.z)); this.fitT = Math.min(0.36, f); if (!this._fitted) { this.fit = this.fitT; this._fitted = true; } this._headroom(); }
 
   _appear(c, side) {
     const fx = this.fx, k = col(c.def.type), foot = c.foot(), big = c.def.isLegendary, d = big ? 0.95 : 0; c.b.alpha = 1; this._busy(2.2 + d); c.u.uDisCol.value.copy(rgb(k));
@@ -133,7 +143,7 @@ export class BattleScene {
   weaken() { const c = this.enemy; if (!c || c.dead) return; c.b.tint = 0.3; this.weak = { c, t: 0 }; }
   _weakTick(dt) {
     const w = this.weak; if (!w || w.c.dead) return; const c = w.c; w.t += dt; c.b.breath = 0.55; c.b.lean = Math.sin(w.t * 1.7) * 0.05; c.b.sy = 0.95; const tp = c.top();
-    w.s = w.s || 0; while (w.s < w.t) { w.s += 0.045; for (let i = 0; i < 3; i++) { const a = w.s * 3.2 + (i * TAU) / 3; this.fx.emit({ n: 1, exact: true, tile: i === 2 ? T.swirl : T.star5, add: 0, pos: V(tp.x + Math.cos(a) * 0.52, tp.y + 0.12 + Math.sin(a) * 0.08, tp.z + Math.sin(a) * 0.3 + 0.1), life: 0.11, size: [0.13, 0.11], sizeVar: 0, color: i === 2 ? '#ffffff' : '#ffe14d', rot: a * 0.6, fadeIn: 0, fadeOut: 0.9 }); } }
+    w.s = w.s || 0; while (w.s < w.t) { w.s += 0.045; for (let i = 0; i < 3; i++) { const a = w.s * 3.2 + (i * TAU) / 3; this.fx.emit({ n: 1, exact: true, tile: i === 2 ? T.swirl : T.star5, add: 0, pos: V(tp.x + Math.cos(a) * 0.6, tp.y + 0.16 + Math.sin(a) * 0.1, tp.z + Math.sin(a) * 0.3 + 0.1), life: 0.11, size: [0.2, 0.17], sizeVar: 0, color: i === 2 ? '#ffffff' : '#ffe14d', rot: a * 0.6, fadeIn: 0, fadeOut: 0.9 }); } }
   }
 
   faint(c, done) {
@@ -163,12 +173,12 @@ export class BattleScene {
     st.finish = () => { if (st.over) return; st.over = true; this._evo = null; for (const q of tasks) q.dead = true; for (const q of poses) q.dead = true; this.setDim(1); this.camReset(); this.spawnAlly(def); done && done(); };
     this.setDim(0.25); this.cam({ at: c.center(), k: 0.55, zoom: 1.3, rate: 3 }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: k, size: 1.7, dur: 2.3, in: 0.5, spin: 2 });
     poses.push(c.pose(9, (m) => { m.flash = Math.min(1, st.w || 0); m.breath = 0.3; m.y += (st.lift || 0); m.sx *= st.sq || 1; m.sy *= 2 - (st.sq || 1); }));
-    tasks.push(fx.tween(0.45, (p) => { st.w = p; st.lift = p * 0.25; c.setAura('#ffffff', p * 1.1, 0.35, k); }));
+    c.u.uFlashCol.value.copy(mixRgb('#ffffff', k, 0.1)); const deep = mixRgb(k, '#0a1030', 0.35); tasks.push(fx.tween(0.45, (p) => { st.w = p; st.lift = p * 0.25; c.setAura(k, p * 0.62, 0.3, deep); }));
     fx.emit({ n: 90, tile: T.glow, pos: foot, shape: 'ring', r: 1.15, swirl: 5.5, center: c.center(), vel: V(0, 1.9, 0), life: [0.9, 1.3], size: [0.11, 0.03], color: '#ffffff', color2: k, stagger: 1.5 });
     const swaps = [0.55, 0.95, 1.3, 1.62], from = { t: c.su.map.value, def: c.def }; let on = false;
     for (const t of swaps) tasks.push(fx.after(t, () => { if (next) { on = !on; c.wear(on ? next : from); } st.sq = 1.12; tasks.push(fx.tween(0.22, (p) => { st.sq = 1 + 0.12 * (1 - p); })); fx.ring({ pos: c.center(), color: k, size: 1.5 + t * 0.5, dur: 0.4 }); }));
     tasks.push(fx.after(1.95, () => { const go = () => { if (st.over) return; st.over = true; this._evo = null; for (const q of poses) q.dead = true; const at = c.center();
-      this.flash('#ffffff', 0.45, 0.6); this.shake(0.55); this.ally.dispose(); this.ally = this._place(def, 'ally'); fx.flare({ pos: at, color: '#ffffff', size: 3.4, dur: 0.6 }); for (let i = 0; i < 3; i++) fx.ring({ pos: at, color: i ? k : '#ffffff', size: 2.4 + i, dur: 0.6 + i * 0.12, delay: i * 0.07, width: 0.25 });
+      this.flash('#ffffff', 0.45, 0.6); this.shake(0.55); this.ally.dispose(); this.ally = this._place(def, 'ally'); fx.flare({ pos: at, color: '#ffffff', size: 2.5, dur: 0.45 }); for (let i = 0; i < 3; i++) fx.ring({ pos: at, color: i ? k : '#ffffff', size: 2.4 + i, dur: 0.6 + i * 0.12, delay: i * 0.07, width: 0.25 });
       fx.emit({ n: 70, tile: [T.star4, T.glow, T.star5], pos: at, out: [2, 5.5], drag: 2.2, grav: 1.5, life: [0.7, 1.3], size: [0.2, 0.03], color: '#ffffff', color2: k, spin: [1, 5] }); fx.light(at, k, 2.4, 8, 0.9); this.setDim(1); this.camReset(2.5); done && done(); };
       if (next) go(); else Promise.race([prep, new Promise((r) => setTimeout(r, 1500))]).then(go); }));
   }
@@ -215,9 +225,9 @@ export class BattleScene {
 
   // ---- 카메라 --------------------------------------------------------------
   _camera(dt) {
-    const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); N.top += (A.top - N.top) * q; N.bottom += (A.bottom - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3));
-    const rh = Math.max(150, N.bottom - N.top), asp = w / rh, tall = clamp01((1.22 - asp) / 0.55), s = this.shot, t = this.shotT, r = 1 - Math.exp(-t.rate * dt); for (const k of ['x', 'y', 'z', 'k', 'zoom', 'roll']) s[k] += (t[k] - s[k]) * r;
-    const cy = lerp(2.7, 5.1, tall), cz = lerp(9.6, 9.2, tall), ly = lerp(1.55, 1.05, tall), vt = Math.max(0.232, this.fit / asp) / s.zoom, cam = this.camera;
+    const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); const D = this.drop || 0; N.top += (A.top + D - N.top) * q; N.bottom += (A.bottom + D - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3));
+    const rh = Math.max(150, N.bottom - N.top), L = this._lens(w, rh, this.fit), asp = L.asp, s = this.shot, t = this.shotT, r = 1 - Math.exp(-t.rate * dt); for (const k of ['x', 'y', 'z', 'k', 'zoom', 'roll']) s[k] += (t[k] - s[k]) * r;
+    const { cy, cz, ly } = L, vt = L.vt / s.zoom, cam = this.camera;
     cam.position.set(s.x * s.k * 0.35 + Math.sin(this.time * 0.23) * 0.05, cy + (s.y - ly) * s.k * 0.12 + Math.sin(this.time * 0.31) * 0.03, cz); const lk = _v.set(s.x * s.k, lerp(ly, s.y, s.k), s.z * s.k * 0.6);
     this.trauma = Math.max(0, this.trauma - dt * 1.55); const tr = this.trauma * this.trauma, tm = this.time * 1.0 + performance.now() * 0.001; if (tr > 0.0005) { cam.position.x += Math.sin(tm * 71) * tr * 0.34; cam.position.y += Math.sin(tm * 83 + 1) * tr * 0.3; lk.x += Math.sin(tm * 67 + 2) * tr * 0.2; lk.y += Math.sin(tm * 59 + 4) * tr * 0.2; }
     cam.up.set(Math.sin(s.roll + Math.sin(tm * 47) * tr * 0.03), Math.cos(s.roll), 0); cam.lookAt(lk); cam.fov = (Math.atan(vt) * 360) / Math.PI; cam.aspect = asp; cam.setViewOffset(w, rh, 0, -N.top, w, h); cam.updateMatrixWorld();
