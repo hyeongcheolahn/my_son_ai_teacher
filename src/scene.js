@@ -40,6 +40,9 @@ export class BattleScene {
     this.quality = new AutoQuality((lv) => this._applyQuality(lv)); this.fx.density = 1;
     this._resize(); window.addEventListener('resize', () => this._resize());
     this.stage.set('normal'); this._warmup();
+    // 앱을 나갔다 오면 아이폰이 그래픽 장치를 회수할 때가 있다 → 되찾으면 번짐 버퍼와 셰이더를 다시 준비한다
+    canvas.addEventListener('webglcontextlost', () => { canvas.style.visibility = 'hidden'; });
+    canvas.addEventListener('webglcontextrestored', () => { canvas.style.visibility = ''; this.post.ok = true; this._resize(); this._warmup(); });
     this._last = performance.now(); this._acc = 0; this._loop = this._loop.bind(this); requestAnimationFrame(this._loop);
   }
 
@@ -56,7 +59,8 @@ export class BattleScene {
   _warmup() {
     const c = V(0, -50, 0), f = this.fx; f.ring({ pos: c, color: '#fff' }); f.flare({ pos: c, color: '#fff' }); f.slash({ pos: c, color: '#fff' }); f.beam({ from: c, to: V(1, -50, 0), color: '#fff' }); f.decal({ pos: c, color: '#fff' }); f.orb({ dur: 0.2, color: '#fff', upd: (o) => o.pos.copy(c) });
     f.burst({ pos: c, color: '#fff', dur: 0.2 }); f.bolt(c, V(1, -50, 0)); f.emit({ n: 4, pos: c, exact: true }); f.glyph({ text: '大', color: '#f40', dur: 0.1, upd: (o) => o.pos.copy(c) }); for (const k of ['rock', 'crystal', 'spike']) f.chunk(k, { pos: c, life: 0.1 });
-    const b = makeBall(null), w = warmCreature(f, this.scene); b.g.position.copy(c); b.g.traverse((o) => { o.frustumCulled = false; }); this.scene.add(b.g); this.stage.warm(true); f.after(0.2, () => { b.g.visible = w.visible = false; this.stage.warm(false); });   // 버리지 않고 숨겨만 둔다
+    if (!this._kept) { const b = makeBall(null); b.g.position.copy(c); b.g.traverse((o) => { o.frustumCulled = false; }); this.scene.add(b.g); this._kept = { ball: b.g, mon: warmCreature(this.scene) }; }   // 버리지 않고 숨겨만 둔다
+    const K = this._kept; K.ball.visible = K.mon.group.visible = true; K.mon.afterimage(f, '#ffffff', 0.2); this.stage.warm(true); f.after(0.2, () => { K.ball.visible = K.mon.group.visible = false; this.stage.warm(false); });
   }
 
   // 전투가 보일 영역(px). 문제창·상단바를 뺀 빈 곳의 가운데에 전투가 오게 한다.
@@ -126,7 +130,7 @@ export class BattleScene {
 
   spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); return this.ally; }
   spawnEnemy(def) {
-    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; const go = () => { this.stage.set(def.type); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
+    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); const go = () => { this.stage.set(def.type); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
     const c = this._placeLater(def); if (this.stage.key === def.type) go(); else { const tok = this._envTok = {}; this._busy(1.5); this.fx.tween(0.16, (p) => { this.env = Math.min(this.env, 1 - p); }, () => { if (this._envTok !== tok) return; go(); this.fx.tween(0.5, (p) => { if (this._envTok === tok) this.env = p; }); }); } return c;
   }
   _placeLater(def) { return (this.enemy = this._place(def, 'enemy')); }
@@ -190,7 +194,10 @@ export class BattleScene {
     this.weak = null; c.b.lean = 0; c.b.sy = 1; c.b.breath = 1; this.actors.add(g); g.position.copy(start); this._busy(6.5); this.cam({ at: c.center(), k: 0.3, zoom: 1.12, rate: 3 }); this.setDim(0.72); let fly = true; const p0 = V(0, 0, 0);
     fx.trail(() => (fly ? g.position : null), { color: glow, width: 0.13, life: 0.24 });
     fx.tween(0.62, (p, dt) => { p0.lerpVectors(start, hit, p); p0.y += Math.sin(p * Math.PI) * 1.75; g.position.copy(p0); g.rotation.x -= dt * 17; g.rotation.y += dt * 5; if (Math.random() < 0.6) fx.emit({ n: 1, tile: T.star4, pos: p0, life: [0.25, 0.4], size: [0.12, 0.02], color: glow }); }, () => { fly = false; open(); });
+    const clean = () => { this.actors.remove(g); ball.dispose(); };
+    const gone = () => { if (!c.dead) return false; clean(); this.camReset(4); this.setDim(1); return true; };   // 던지는 사이 지방을 바꿈 → 공만 치운다
     const open = () => {
+      if (gone()) return;
       g.rotation.set(0.15, Math.atan2(this.camera.position.x - g.position.x, this.camera.position.z - g.position.z), 0); this.shake(0.22); fx.flare({ pos: hit, color: '#ffffff', size: 1.5, dur: 0.3 }); fx.ring({ pos: hit, color: glow, size: 1.5, dur: 0.35 });
       const y0 = hit.y, up = V(hit.x, y0 + 0.35, hit.z + 0.1), cc = c.center(), W0 = 0.62;                       // 튕겨 올라 열리며 빛으로 빨아들인다
       fx.tween(0.26, (p) => { g.position.lerpVectors(hit, up, ease.outQuad(p)); ball.open(ease.outBack(p)); }); const beamTo = () => (c.b.alpha > 0.02 ? c.center() : up);
@@ -200,16 +207,15 @@ export class BattleScene {
       fx.after(W0 + 0.02, () => { fx.tween(0.12, (p) => ball.open(1 - p)); fx.ring({ pos: up, color: '#ffffff', size: 0.9, dur: 0.25 }); fx.after(0.12, () => { this.shake(0.12); drop(up); }); });
     };
     const rest = V(home.x, home.y + ball.R, home.z + 0.35);
-    const drop = (up) => {                                                                                       // 통통 튀며 내려앉기
+    const drop = (up) => { if (gone()) return;                                                                                       // 통통 튀며 내려앉기
       this.cam({ at: V(rest.x, rest.y + 0.35, rest.z), k: 0.62, zoom: 1.75, rate: 2.6 }); this.setDim(0.5); fx.tween(0.52, (p) => { const b = p < 0.55 ? 1 - ease.inQuad(p / 0.55) : Math.sin(((p - 0.55) / 0.45) * Math.PI) * 0.16; g.position.set(lerp(up.x, rest.x, Math.min(1, p * 1.6)), rest.y + (up.y - rest.y) * b, lerp(up.z, rest.z, Math.min(1, p * 1.6))); g.rotation.x = 0.1 * (1 - p); }, () => { g.position.copy(rest); g.rotation.x = 0; wobble(0); });
       fx.after(0.29, () => { this.shake(0.1); fx.ring({ pos: V(rest.x, home.y + 0.03, rest.z), color: '#ffffff', size: 0.9, dur: 0.35, ground: true }); fx.emit({ n: 7, tile: T.smokeA, add: 0, pos: V(rest.x, home.y + 0.05, rest.z), shape: 'ring', r: 0.3, out: [0.5, 1], life: [0.3, 0.5], size: [0.08, 0.24], alpha: 0.5, color: '#ffffff', drag: 3 }); });
     };
     const wobble = (n) => {
-      if (n >= 3) { fx.after(0.18, () => (success ? caught() : escape())); return; } onShake && onShake(n + 1); const s = n % 2 ? -1 : 1; this.stage.padPulse(0, 0.6);
+      if (gone()) return; if (n >= 3) { fx.after(0.18, () => gone() || (success ? caught() : escape())); return; } onShake && onShake(n + 1); const s = n % 2 ? -1 : 1; this.stage.padPulse(0, 0.6);
       fx.tween(0.5, (p) => { const w = Math.sin(p * TAU) * Math.exp(-p * 1.6) * (0.55 + n * 0.12) * s; g.rotation.z = w; g.position.x = rest.x - w * ball.R * 0.9; ball.button.value = Math.max(0, Math.sin(p * Math.PI)); }, () => { g.rotation.z = 0; g.position.x = rest.x; ball.button.value = 0; fx.after(0.27, () => wobble(n + 1)); });
       fx.emit({ n: 4, tile: T.spark, pos: V(rest.x + s * 0.3, rest.y - 0.2, rest.z + 0.1), dir: V(s, 0.9, 0.2), cone: 0.5, speed: [1, 2], stretch: 0.05, life: [0.2, 0.35], size: [0.06, 0.02], color: '#fff2a8' });
     };
-    const clean = () => { this.actors.remove(g); ball.dispose(); };
     const caught = () => {                                                                                       // 딸깍! 별이 터지며 포획 성공
       const at = V(rest.x, rest.y + 0.1, rest.z); fx.flare({ pos: at, color: master ? '#ff9ae8' : '#ffe27a', size: 1.9, dur: 0.5 }); this.shake(0.2); fx.ring({ pos: at, color: '#ffe27a', size: 1.9, dur: 0.6 }); fx.ring({ pos: V(rest.x, home.y + 0.03, rest.z), color: '#ffffff', size: 2.2, dur: 0.7, ground: true });
       for (let i = 0; i < 3; i++) fx.emit({ n: 1, exact: true, tile: T.star5, add: 0, pos: V(at.x, at.y + 0.2, at.z), vel: V((i - 1) * 1.15, 2.7 - Math.abs(i - 1) * 0.4, 0.4), grav: 4.4, life: 0.95, size: [0.16, 0.24], sizeVar: 0, color: '#ffe14d', spin: [2, 3], rot: 0, fadeOut: 0.25 });

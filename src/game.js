@@ -949,8 +949,9 @@ export class Game {
     if (this._consumeTurn()) return;
     // 진급했으면 진화 기회 먼저, 아니면 다음 문제
     const delay = promoted ? 2200 : 380; // 공격 연출이 길어진 만큼 여기서 줄여 전체 속도는 비슷하게
+    const foe = this.enemy;
     setTimeout(() => {
-      this.maybeEvolveThen(() => this.nextQuestion());
+      if (this.enemy === foe) this.maybeEvolveThen(() => this.nextQuestion());
     }, delay);
   }
 
@@ -959,7 +960,11 @@ export class Game {
     if (!this.enemy || this.inExam || this.pendingExam) return false;
     this.enemy.turnsLeft = (this.enemy.turnsLeft || 0) - 1;
     this.setEnemyTurns();
-    if (this.enemy.turnsLeft <= 0) { this.enemyFlees(); return true; }
+    if (this.enemy.turnsLeft <= 0) {                                       // 공격이 가라앉은 뒤에 도망간다
+      const foe = this.enemy; this.locked = true;
+      setTimeout(() => { if (this.enemy === foe) this.enemyFlees(); }, 400);
+      return true;
+    }
     if (this.enemy.turnsLeft <= 2) this.showMessage(`⚠️ ${this.enemy.def.name}이(가) 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
     return false;
   }
@@ -972,11 +977,13 @@ export class Game {
     $('catch-btn').classList.add('hidden');
     $('transform-btn').classList.add('hidden');
     sfx.escape();
-    const nm = this.enemy ? this.enemy.def.name : '야생 포켓몬';
-    const wasLegend = this.enemy && this.enemy.isLegendary;
+    const foe = this.enemy;
+    const nm = foe ? foe.def.name : '야생 포켓몬';
+    const wasLegend = foe && foe.isLegendary;
     this.showMessage(`💨 ${nm}이(가) 도망쳤다!`, '#9fb3e0', 1800);
     this.scene.fleeEnemy(() => {
       setTimeout(() => {
+        if (this.enemy !== foe) return;                                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
         if (wasLegend) this.showMessage('더 강해진 뒤에 다시 도전하자! 💪', '#7fe3e0', 1700);
         this.betweenBattle();
       }, 300);
@@ -998,6 +1005,7 @@ export class Game {
 
   // ---- 포획 -------------------------------------------------------------
   throwBall() {
+    const foe = this.enemy; // 던지는 사이 지방을 바꾸면 새 포켓몬에게 결과가 적용되지 않게 기억해 둔다
     disarmThrow();
     $('catch-btn').classList.add('hidden');
     this.locked = true;
@@ -1011,6 +1019,7 @@ export class Game {
     this.scene.throwPokeball(
       () => sfx.tap(),
       (caught) => {
+        if (this.enemy !== foe) return;
         if (caught) {
           this.onCaught();
         } else {
@@ -1019,10 +1028,10 @@ export class Game {
           if (this.enemy.throwsLeft <= 0) {
             // 공이 다 떨어지면 야생이 도망간다
             this.showMessage('아쉽! 더 던질 공이 없어요…', '#ff7a9c', 1500);
-            setTimeout(() => this.enemyFlees(), 1200);
+            setTimeout(() => { if (this.enemy === foe) this.enemyFlees(); }, 1200);
           } else {
             this.showMessage(`아쉽! 튀어나왔다! (남은 공 ${this.enemy.throwsLeft})`, '#ff7a9c', 1400);
-            setTimeout(() => this.showCatch(), 1300); // 남은 공이 있으면 재도전
+            setTimeout(() => { if (this.enemy === foe) this.showCatch(); }, 1300); // 남은 공이 있으면 재도전
           }
         }
       },
@@ -1058,7 +1067,7 @@ export class Game {
     this._award({}); // 포획/졸업 업적 점검
     this._grantSticker(enemy.isLegendary ? 3 : 1); // 새 친구 기념 스티커(전설은 귀한 확률↑)
     this.scene.removeEnemy();
-    setTimeout(() => this.betweenBattle(), enemy.isLegendary ? 2500 : 1900);
+    setTimeout(() => { if (this.enemy === enemy) this.betweenBattle(); }, enemy.isLegendary ? 2500 : 1900);
   }
 
   // 잡은 포켓몬을 경험치로 변환(출전 포켓몬에게). 레벨이 높을수록 경험치↑
@@ -1070,7 +1079,7 @@ export class Game {
     this.refreshTop();
     storage.save(this.state);
     this.scene.removeEnemy();
-    setTimeout(() => this.betweenBattle(), 1900);
+    setTimeout(() => { if (this.enemy === enemy) this.betweenBattle(); }, 1900);
   }
 
   betweenBattle() {
@@ -1136,7 +1145,7 @@ export class Game {
       row.innerHTML = `<span class="mini-mon" style="background:${from.colors.body}"></span>
         <b>${from.name}</b> <span class="arrow">→</span> <b>${to.name}</b>
         <span class="mini-mon" style="background:${to.colors.body}"></span>`;
-      row.onclick = () => { sfx.tap(); this.evolveOwned(o.uid); $('evolve-modal').classList.add('hidden'); this.pendingEvolutions = Math.max(0, this.pendingEvolutions - 1); setTimeout(() => this.maybeEvolveThen(cb), o.uid === this.state.activeUid ? 3000 : 1400); };
+      row.onclick = () => { sfx.tap(); this.evolveOwned(o.uid); $('evolve-modal').classList.add('hidden'); this.pendingEvolutions = Math.max(0, this.pendingEvolutions - 1); const foe = this.enemy; setTimeout(() => { if (this.enemy === foe) this.maybeEvolveThen(cb); }, o.uid === this.state.activeUid ? 3000 : 1400); };
       list.appendChild(row);
     }
     $('evolve-skip').onclick = () => { this.pendingEvolutions = 0; $('evolve-modal').classList.add('hidden'); cb(); };
@@ -1427,7 +1436,8 @@ export class Game {
     }
     this.refreshTop();
     storage.save(this.state);
-    setTimeout(() => this.nextQuestion(), 1700);
+    const foe = this.enemy;
+    setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, 1700);
   }
 
   // ---- UI 갱신 -----------------------------------------------------------

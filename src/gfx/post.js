@@ -49,7 +49,7 @@ export class Post {
 
   resize(w, h) { // 실제 픽셀 크기
     this.w = w; this.h = h; this.fin.uniforms.uAspect.value = w / h; this._free();
-    if (!this.on || !this.ok) return;
+    if (!this.on || !this.ok || this.r.getContext().isContextLost()) return;
     const make = (type) => { const a = []; let x = Math.max(16, Math.round(w * this.scale)), y = Math.max(16, Math.round(h * this.scale)); for (let i = 0; i < 5; i++) { a.push(new THREE.WebGLRenderTarget(x, y, { type, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false })); x = Math.max(4, x >> 1); y = Math.max(4, y >> 1); } return a; };
     const usable = (t) => { this.r.setRenderTarget(t); const gl = this.r.getContext(), s = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE; this.r.setRenderTarget(null); return s; };
     this.lv = make(THREE.HalfFloatType);                     // 넓고 은은한 번짐은 16비트라야 띠가 안 생긴다

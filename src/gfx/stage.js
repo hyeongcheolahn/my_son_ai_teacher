@@ -298,7 +298,7 @@ export class Stage {
   }
   // 시작할 때 잠깐: 첫 장소에 없는 빛줄기, 빛나는 소품·입자도 그려서 셰이더를 미리 준비한다(투명해서 보이지 않음)
   warm(on) {
-    const list = on ? (this._warm = this.sets[this.key].children.map((o) => [o, o.layers.mask])) : this._warm || []; for (const [o, m] of list) if (on) o.layers.enable(GLOW_LAYER); else o.layers.mask = m;
+    const list = on ? (this._warm = this.sets[this.key].children.map((o) => [o, o.layers.mask])) : this._warm || []; for (const [o, m] of list) if (!on) o.layers.mask = m; else if (o.material !== this._gm) o.layers.enable(GLOW_LAYER);
     this.rays.visible = on || !!this.biome.rays;
   }
   update(dt, calm) {
