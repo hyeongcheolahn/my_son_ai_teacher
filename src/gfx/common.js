@@ -52,6 +52,8 @@ export const U = {
   uHemiGnd: { value: V(0.25, 0.25, 0.3) },
   uFxPos: { value: [v4(), v4(), v4()] },             // 이펙트 조명 3개: xyz=위치, w=반경
   uFxCol: { value: [V(0, 0, 0), V(0, 0, 0), V(0, 0, 0)] },
+  uWind: { value: new THREE.Vector2(0, 0) },         // 돌풍: x 세기, y 물결 위치
+  uShock: { value: [new THREE.Vector4(0, 0, 9, 0), new THREE.Vector4(0, 0, 9, 0)] },   // 땅을 타고 퍼지는 충격파 2개: x,z 중심 / 지난 시간 / 세기
   uGlowPass: { value: 0 },                           // 1이면 '빛번짐용' 렌더 중
 };
 

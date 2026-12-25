@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { U, GLSL_ENV, envUniforms, FX_BLEND, GLOW_LAYER, rgb, clamp01, lerp, TAU, V } from './common.js';
 import { T } from './particles.js';
+import { kick, rain, weather, LEAFS } from './nature.js';
 
 export const PAD_Y = 0.3;     // 발판 윗면 높이
 const PAD_R = 1.24;
@@ -21,7 +22,7 @@ const B = {
     ambient: [T.leaf, 0, 26, ['#8fe05a', '#c9f07a', '#5fc44a'], 0.13, 0.5], ambient2: [T.glow, 2, 34, ['#eaff9a', '#c6ff7a'], 0.075, 0.6] },
   fire: { name: '화산 지대', sky: ['#120812', '#4a1622', '#e8703a'], sun: ['#ff6a2a', 0.0, 5, [0.05, 0.02, -1]], cloud: [0.6, '#b8492c', '#2a0f18'],
     ground: [2, '#1b1216', '#3d2627', '#ff5a10'], fog: ['#6b2a24', 10, 33], light: ['#86626a', '#5c2a20', '#a05c3c'], rim: '#ffb36a', pad: '#5b4038',
-    props: [['volcano', 1, 1.5, [-28, -27], [9, 9.6], ['#38222e']], ['mount', 6, 21, [-33, -29], [5, 8], ['#2e1c28']], ['spire', 24, 17, [-20, -9], [1.6, 4], ['#3a2226', '#4c2c2a']], ['rock', 34, 10, [-12, -4.2], [0.3, 0.95], ['#46302c', '#33211f']], ['rock', 26, 6, [-5, 3.4], [0.08, 0.2], ['#4a322d']]],
+    props: [['volcano', 1, 1.5, [-28, -27], [5.9, 6.2], ['#38222e']], ['mount', 6, 21, [-33, -29], [5, 8], ['#2e1c28']], ['spire', 24, 17, [-20, -9], [1.6, 4], ['#3a2226', '#4c2c2a']], ['rock', 34, 10, [-12, -4.2], [0.3, 0.95], ['#46302c', '#33211f']], ['rock', 26, 6, [-5, 3.4], [0.08, 0.2], ['#4a322d']]],
     ambient: [T.ember, 1, 90, ['#ffb14a', '#ff6a1f', '#ffe08a'], 0.075, 0.8] },
   water: { name: '푸른 바다', sky: ['#1467cc', '#56b8f0', '#d0f2fc'], sun: ['#fffbe0', 0.045, 5, [0.17, 0.16, -0.97]], cloud: [0.52, '#ffffff', '#a3cdec'], rainbow: 0.5,
     ground: [3, '#0d5f9e', '#2598bf', '#e6faff'], fog: ['#aee0f0', 13, 40], light: ['#a3bdd6', '#3f7f96', '#a89a78'], rim: '#dffaff', pad: '#dcc9a0',
@@ -88,7 +89,7 @@ export const BIOMES = B;
 
 // ---- 소품 모양(면이 각진 저폴리) ------------------------------------------------
 // 조각마다 색을 넣어 하나로 합친다. 색 'x'는 배치할 때 정하는 색으로 물든다.
-const _m = new THREE.Matrix4(), _e = new THREE.Euler(), _q = new THREE.Quaternion();
+const _s = V(0, 0, 0), _m = new THREE.Matrix4(), _e = new THREE.Euler(), _q = new THREE.Quaternion();
 function part(geo, x, y, z, o = {}) { return { geo, m: new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(o.rx || 0, o.ry || 0, o.rz || 0)), V(o.sx || o.s || 1, o.sy || o.s || 1, o.sz || o.s || 1)), c: o.c || 'x', k: o.k == null ? 1 : o.k, e: o.e || 0, w: o.w || 0 }; }
 function merge(parts) {
   const pos = [], col = [], tint = [], ext = []; const v = V(0, 0, 0);
@@ -136,7 +137,7 @@ const SKY_F = /* glsl */`
     if (uSunS > 0.0) { float disc = smoothstep(uSunS, uSunS * 0.95, an); vec2 mp = (d.xy - uSun.xy) / max(uSunS, 0.01); float cr = mix(1.0, 0.82 + 0.26 * texture2D(uNoise, mp * 0.16 + 0.4).r, uMoon); vec3 dc = mix(vec3(1.0), uSunC, 0.35 + 0.35 * uMoon) * cr; c = mix(c, mix(max(c, dc), dc, uMoon), disc); }
     if (uAur > 0.0) { float x = d.x / (abs(d.z) + 0.2); float w = texture2D(uNoise, vec2(x * 0.32 + uTime * 0.006, 0.2 + uTime * 0.004)).r; float y0 = 0.05 + w * 0.2, f = smoothstep(y0 - 0.03, y0 + 0.02, q) * exp(-(q - y0) * 9.0); float ry = 0.55 + 0.75 * texture2D(uNoise, vec2(x * 2.2 + w, uTime * 0.02)).g; c += mix(uAurA, uAurB, clamp((q - y0) * 6.0, 0.0, 1.0)) * f * ry * uAur; }
     if (uRain > 0.0) { float ra = length(vec2(d.x / -d.z + 0.16, (q + 0.12) * 1.05)); float k = (ra - 0.36) / 0.055; vec3 rb = clamp(abs(fract(vec3(0.0, 0.67, 0.33) + (1.0 - k) * 0.78) * 6.0 - 3.0) - 1.0, 0.0, 1.0); c += rb * smoothstep(0.0, 0.22, k) * smoothstep(1.0, 0.78, k) * uRain * 0.34 * step(d.z, 0.0); }
-    vec2 cp = d.xz / (q + 0.14) * 0.115 + vec2(uTime * 0.0035, 0.0);
+    vec2 cp = d.xz / (q + 0.14) * 0.115 + vec2(uTime * 0.007, 0.0);
     float n = texture2D(uNoise, cp).r * 0.62 + texture2D(uNoise, cp * 2.7 + 0.31).g * 0.38, n2 = texture2D(uNoise, cp + uSun.xz * 0.03 + vec2(0.0, 0.022)).r;
     float cv = smoothstep(0.96 - uCloud, 1.2 - uCloud, n) * smoothstep(0.015, 0.16, q);
     vec3 cc = mix(uCloudS, uCloudC, clamp(0.55 + (n - n2) * 3.4 + (n - 0.5) * 0.5, 0.0, 1.0)) + uSunC * exp(-an * 3.0) * 0.2;
@@ -146,12 +147,13 @@ const SKY_F = /* glsl */`
   }`;
 
 const GROUND_F = GLSL_ENV + /* glsl */`
-  uniform vec3 uA, uB, uC, uSkyM; uniform float uPat; uniform vec4 uPads; varying vec3 vW;
+  uniform vec3 uA, uB, uC, uSkyM; uniform float uPat; uniform vec4 uPads, uShock[2]; varying vec3 vW;
   float line(float d, float w) { return smoothstep(w, 0.0, abs(d)); }
   void main() {
-    vec2 w = vW.xz; float t = uTime, D = length(cameraPosition - vW);
+    vec2 w = vW.xz, w0 = w; float t = uTime, D = length(cameraPosition - vW), sh = 0.0, sl = 0.0;
+    for (int i = 0; i < 2; i++) { vec2 d = w0 - uShock[i].xy; float L = length(d) + 0.001, q = (L - uShock[i].z * 10.0) / 1.1, k = uShock[i].w * exp(-q * q) / (1.0 + L * 0.2); sh += k; sl -= q * k; w += d / L * q * k * 0.3; }
     float n = texture2D(uNoise, w * 0.045).r, m = texture2D(uNoise, w * 0.15 + 0.4).g, f = texture2D(uNoise, w * 0.62).g; vec4 cl = texture2D(uNoise, w * (uPat > 1.5 && uPat < 2.5 ? 0.125 : 0.155) + 0.2);
-    float d1 = length(w - uPads.xy), d2 = length(w - uPads.zw), dp = min(d1, d2);
+    float d1 = length(w0 - uPads.xy), d2 = length(w0 - uPads.zw), dp = min(d1, d2);
     vec3 a = uA, e = vec3(0.0), nr = vec3(0.0, 1.0, 0.0), v = normalize(cameraPosition - vW); float fr = pow(clamp(1.0 - v.y, 0.0, 1.0), 3.0), ao = 1.0;
     if (uPat < 0.5) {            // 풀밭
       a = mix(uA, uB, smoothstep(0.3, 0.72, n * 0.65 + m * 0.35)) * (0.84 + 0.34 * f); a = mix(a, uC, smoothstep(0.86, 0.93, texture2D(uNoise, w * 0.8 + 0.7).g) * 0.55 * smoothstep(16.0, 7.0, D));
@@ -184,7 +186,7 @@ const GROUND_F = GLSL_ENV + /* glsl */`
       vec2 g = w * 0.62; g.x += 0.5 * mod(floor(g.y), 2.0); vec2 id = floor(g), q = abs(fract(g) - 0.5); a = mix(uA, uB, fract(sin(dot(id, vec2(12.9, 78.2))) * 43758.5) * 0.6 + m * 0.4) * (0.86 + 0.24 * f); a = mix(a, uC, max(line(q.x - 0.5, 0.045), line(q.y - 0.5, 0.045)) * 0.75);
     }
     ao = mix(1.0, smoothstep(1.05, 1.85, dp), uPat > 2.5 && uPat < 3.5 ? 0.25 : 0.55);
-    vec3 c = a * ao * (envLight(nr) * uDim + fxLight(vW, nr)) + e * mix(1.0, uDim, 0.55);
+    vec3 c = a * ao * (envLight(nr) * uDim + fxLight(vW, nr)) * max(1.0 + sl * 0.9, 0.3) + e * (mix(1.0, uDim, 0.55) + sh * 1.7) + mix(uC, vec3(1.0), 0.4) * sh * 0.17;
     gl_FragColor = vec4(fog(c, D), 1.0);
   }`;
 
@@ -198,7 +200,7 @@ export class Stage {
       vertexShader: 'varying vec3 vD; void main(){ vD = position; vec4 p = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0); gl_Position = p; }', fragmentShader: SKY_F }));
     this.sky.frustumCulled = false; this.sky.renderOrder = -100; this.root.add(this.sky);
     // 지형
-    const gu = envUniforms(); Object.assign(gu, { uA: v3(), uB: v3(), uC: v3(), uSkyM: v3(), uPat: f(0), uPads: { value: new THREE.Vector4(pads[0].x, pads[0].z, pads[1].x, pads[1].z) } });
+    const gu = envUniforms(); Object.assign(gu, { uA: v3(), uB: v3(), uC: v3(), uSkyM: v3(), uPat: f(0), uShock: U.uShock, uPads: { value: new THREE.Vector4(pads[0].x, pads[0].z, pads[1].x, pads[1].z) } });
     this.ground = new THREE.Mesh(new THREE.CircleGeometry(48, 40), new THREE.ShaderMaterial({ uniforms: gu, vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: GROUND_F }));
     this.ground.rotation.x = -Math.PI / 2; this.ground.renderOrder = -50; this.root.add(this.ground);
     // 발판
@@ -241,24 +243,31 @@ export class Stage {
   }
 
   _propMat() {
-    if (this._pm) return this._pm; const u = envUniforms(); u.uGlowPass = U.uGlowPass;
+    if (this._pm) return this._pm; const u = envUniforms(); u.uGlowPass = U.uGlowPass; u.uWind = U.uWind; u.uShock = U.uShock;
     this._pm = new THREE.ShaderMaterial({ uniforms: u, side: THREE.DoubleSide,
       vertexShader: /* glsl */`
-        attribute vec3 aCol; attribute float aTint; attribute vec2 aExt; uniform float uTime; varying vec3 vW, vC; varying float vE;
-        void main() { vec4 w = instanceMatrix * vec4(position, 1.0); float s = aExt.y * length(instanceMatrix[1].xyz) * 0.05; w.x += sin(uTime * 1.5 + w.z * 0.7 + w.x * 0.9) * s; w.z += cos(uTime * 1.1 + w.x * 0.8) * s * 0.5; vW = w.xyz; vC = aCol * mix(vec3(1.0), instanceColor, aTint); vE = aExt.x; gl_Position = projectionMatrix * viewMatrix * w; }`,
+        attribute vec3 aCol; attribute float aTint; attribute vec2 aExt; uniform float uTime; uniform vec2 uWind; uniform vec4 uShock[2]; varying vec3 vW, vC; varying float vE;
+        void main() {
+          vec4 w = instanceMatrix * vec4(position, 1.0); vec2 b = instanceMatrix[3].xz; float sy = length(instanceMatrix[1].xyz), s = aExt.y * sy * 0.05;
+          float gu = (0.22 + uWind.x) * smoothstep(-0.5, 1.2, sin(b.x * 0.42 + b.y * 0.2 - uWind.y) + 0.3 * sin(b.y * 1.3 + b.x * 0.7));                         // 들판을 훑고 지나가는 바람
+          w.x += (sin(uTime * 1.5 + w.z * 0.7 + w.x * 0.9) * (1.0 + gu) + gu * 2.6) * s; w.z += (cos(uTime * 1.1 + w.x * 0.8) * 0.5 + gu * 0.6) * s;
+          for (int i = 0; i < 2; i++) { vec2 d = b - uShock[i].xy; float L = length(d) + 0.001, q = (L - uShock[i].z * 10.0) / 1.6, k = uShock[i].w * exp(-q * q) / (1.0 + L * 0.13); w.xz += d / L * k * aExt.y * min(sy, 1.3) * 0.34; w.y += HOP; }   // 충격파: 풀과 나무는 밀려 눕고 작은 돌은 튀어 오른다
+          vW = w.xyz; vC = aCol * mix(vec3(1.0), instanceColor, aTint); vE = aExt.x; gl_Position = projectionMatrix * viewMatrix * w; }`,
       fragmentShader: GLSL_ENV + 'uniform float uGlowPass; varying vec3 vW, vC; varying float vE; void main(){ vec3 n = faceN(vW); vec3 c = shade(vC, vW, n) + vC * vE * mix(1.0, uDim, 0.4); float D = length(cameraPosition - vW); gl_FragColor = vec4(mix(fog(c, D), vC * vE * (1.0 - smoothstep(uFogRange.x, uFogRange.y, D) * 0.6), uGlowPass), 1.0); }' });
     // 풀·꽃은 가늘어서 면 방향으로 음영을 주면 지저분하다 → 위쪽 법선으로 통일
-    this._gm = this._pm.clone(); this._gm.uniforms = u; this._gm.fragmentShader = GLSL_ENV + 'uniform float uGlowPass; varying vec3 vW, vC; varying float vE; void main(){ gl_FragColor = vec4(fog(shade(vC, vW, vec3(0.0, 1.0, 0.0)), length(cameraPosition - vW)), 1.0); }';
+    const vs = this._pm.vertexShader; this._pm.vertexShader = vs.replace('HOP', 'k * 0.26 * (1.0 - smoothstep(0.25, 1.3, sy))');
+    this._gm = this._pm.clone(); this._gm.uniforms = u; this._gm.vertexShader = vs.replace('HOP', '0.0'); this._gm.fragmentShader = GLSL_ENV + 'uniform float uGlowPass; varying vec3 vW, vC; varying float vE; void main(){ gl_FragColor = vec4(fog(shade(vC, vW, vec3(0.0, 1.0, 0.0)), length(cameraPosition - vW)), 1.0); }';
     return this._pm;
   }
   _build(key) {
-    const b = B[key], g = new THREE.Group(), pads = this.ground.material.uniforms.uPads.value; let s = 0; for (const ch of key) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
+    const b = B[key], g = new THREE.Group(), pads = this.ground.material.uniforms.uPads.value; const spots = (g.userData.spots = {}); let s = 0; for (const ch of key) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
     const R = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; const mat = this._propMat(), dm = new THREE.Object3D(), c = new THREE.Color();
     for (const [kind, n, xr, zr, sr, cols, yr] of b.props) {
       const geo = this.geo[kind] || (this.geo[kind] = SHAPES[kind]()); const near = zr[1] > 0, im = new THREE.InstancedMesh(geo, GRASSY.has(kind) ? this._gm : mat, n); let k = 0;
       for (let i = 0; i < n; i++) {
         let x = 0, z = 0, sc = 0, ok = false; for (let t = 0; t < 14 && !ok; t++) { z = lerp(zr[0], zr[1], R()); x = (R() * 2 - 1) * xr; sc = lerp(sr[0], sr[1], R()); const p1 = Math.hypot(x - pads.x, z - pads.y), p2 = Math.hypot(x - pads.z, z - pads.w); ok = p1 > 1.7 && p2 > 1.7 && (near || !yr || Math.abs(x) > 0.6 || z < -9) && !(z > 1.6 && Math.abs(x) < 2.2); }
         if (!ok) continue; dm.position.set(x, yr ? lerp(yr[0], yr[1], R()) : -0.02, z); dm.rotation.set(kind === 'rock' ? R() * 0.6 : 0, kind === 'tower' || kind === 'torii' ? (R() - 0.5) * 0.5 : R() * TAU, 0); dm.scale.set(sc * (0.85 + R() * 0.3), sc * (0.85 + R() * 0.35), sc * (0.85 + R() * 0.3)); if (kind === 'torii') dm.position.x = (i - (n - 1) / 2) * 6.2 + 0.8; dm.updateMatrix(); im.setMatrixAt(k, dm.matrix);
+        if (kind === 'volcano') spots.vent = [V(x, dm.scale.y * 0.83, z)]; else if (kind === 'pylon') (spots.mast = spots.mast || []).push(V(x, dm.scale.y * 0.95, z));
         const q = rgb(cols[Math.floor(R() * cols.length)]), l = 0.9 + R() * 0.2; c.r = q.x * l; c.g = q.y * l; c.b = q.z * l; im.setColorAt(k, c); k++;
       }
       im.count = k; im.frustumCulled = false; im.renderOrder = -40; if (EMISSIVE.has(kind)) im.layers.enable(GLOW_LAYER); g.add(im);
@@ -270,16 +279,17 @@ export class Stage {
     const pos = new Float32Array(n * 3), sd = new Float32Array(n * 4), cl = new Float32Array(n * 3); for (let i = 0; i < n; i++) { for (let k = 0; k < 4; k++) sd[i * 4 + k] = Math.random(); const c = rgb(cols[i % cols.length]); cl.set([c.x, c.y, c.z], i * 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aS', new THREE.BufferAttribute(sd, 4)); g.setAttribute('aC', new THREE.BufferAttribute(cl, 3));
     const shaped = tile === T.leaf || tile === T.petal || tile === T.feather || tile === T.snow || tile === T.bubble;
-    const m = new THREE.Points(g, new THREE.ShaderMaterial({ ...FX_BLEND, depthTest: true, uniforms: { uTime: U.uTime, uAtlas: { value: this.atlas }, uDim: U.uDim, uKind: { value: kind }, uSize: { value: size }, uSpeed: { value: speed }, uH: this.uH || (this.uH = { value: 800 }), uTile: { value: tile }, uAdd: { value: shaped ? 0 : 1 }, uGlowPass: U.uGlowPass },
+    const m = new THREE.Points(g, new THREE.ShaderMaterial({ ...FX_BLEND, depthTest: true, uniforms: { uTime: U.uTime, uAtlas: { value: this.atlas }, uDim: U.uDim, uKind: { value: kind }, uSize: { value: size }, uSpeed: { value: speed }, uH: this.uH || (this.uH = { value: 800 }), uTile: { value: tile }, uPush: this.uPush || (this.uPush = { value: 0 }), uAdd: { value: shaped ? 0 : 1 }, uGlowPass: U.uGlowPass },
       vertexShader: /* glsl */`
-        attribute vec4 aS; attribute vec3 aC; uniform float uTime, uKind, uSize, uSpeed, uH, uTile; varying vec3 vC; varying float vA, vR, vF;
+        attribute vec4 aS; attribute vec3 aC; uniform float uTime, uKind, uSize, uSpeed, uH, uTile, uPush; varying vec3 vC; varying float vA, vR, vF;
         void main() {
           float t = uTime * uSpeed, sp = 0.55 + aS.w * 0.9; vec3 p = vec3((aS.x - 0.5) * 13.0, aS.y * 6.6, mix(-10.0, 4.6, aS.z)); float a = 1.0;
           if (uKind < 0.5) { p.y = mod(p.y - t * sp, 6.6); p.x += sin(t * 0.9 + aS.w * 20.0) * 0.55; }
           else if (uKind < 1.5) { p.y = mod(p.y + t * sp, 6.6); p.x += sin(t * 1.4 + aS.w * 20.0) * 0.35; a = 1.0 - p.y / 6.6; }
           else if (uKind < 2.5) { p += vec3(sin(t * 0.7 + aS.w * 30.0), cos(t * 0.6 + aS.x * 30.0) * 0.55, sin(t * 0.5 + aS.y * 30.0)) * 0.95; a = 0.35 + 0.65 * pow(max(0.5 + 0.5 * sin(t * 2.0 * sp + aS.w * 40.0), 0.0), 2.0); }
           else { p.x = mod(p.x + 6.5 + t * sp, 13.0) - 6.5; p.y = mod(p.y - t * sp * 0.28, 6.6) + sin(t * 0.9 + aS.w * 20.0) * 0.25; }
-          vA = a * smoothstep(0.0, 0.5, p.y) * smoothstep(6.6, 5.6, p.y); vC = aC; vR = uTile > 28.5 && uTile < 29.5 ? 0.12 : aS.w * 6.28 + t * (aS.x - 0.5) * 3.0; vF = 0.35 + 0.65 * abs(cos(t * 1.7 + aS.y * 20.0));
+          p.x = mod(p.x + 6.5 + uPush * sp, 13.0) - 6.5; a *= 1.0 - smoothstep(5.6, 6.5, abs(p.x));
+          vA = a * smoothstep(0.0, 0.5, p.y) * (1.0 - smoothstep(5.6, 6.6, p.y)); vC = aC; vR = uTile > 28.5 && uTile < 29.5 ? 0.12 : aS.w * 6.28 + t * (aS.x - 0.5) * 3.0; vF = 0.35 + 0.65 * abs(cos(t * 1.7 + aS.y * 20.0));
           vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = max(1.5, uSize * (0.6 + 0.8 * aS.y) * uH * projectionMatrix[1][1] / -mv.z);
         }`,
       fragmentShader: /* glsl */`
@@ -294,14 +304,26 @@ export class Stage {
     const u = this.sky.material.uniforms, C = (k, v) => u[k].value.copy(rgb(v)); C('uTop', b.sky[0]); C('uMid', b.sky[1]); C('uHor', b.sky[2]); C('uSunC', b.sun[0]); u.uSunS.value = b.sun[1]; u.uHalo.value = b.sun[2]; u.uSun.value.set(...b.sun[3]).normalize(); C('uCloudC', b.cloud[1]); C('uCloudS', b.cloud[2]); u.uCloud.value = b.cloud[0]; u.uStar.value = b.star || 0; u.uMoon.value = b.moon || 0; u.uRain.value = b.rainbow || 0; u.uStorm.value = b.storm || 0; u.uAur.value = b.aurora ? b.aurora[0] : 0; if (b.aurora) { C('uAurA', b.aurora[1]); C('uAurB', b.aurora[2]); }
     const g = this.ground.material.uniforms; g.uPat.value = b.ground[0]; g.uA.value.copy(rgb(b.ground[1])); g.uB.value.copy(rgb(b.ground[2])); g.uC.value.copy(rgb(b.ground[3])); g.uSkyM.value.copy(rgb(b.sky[1]));
     U.uFogCol.value.copy(rgb(b.fog[0])); U.uFogRange.value.set(b.fog[1], b.fog[2]); U.uHemiSky.value.copy(rgb(b.light[0])); U.uHemiGnd.value.copy(rgb(b.light[1])); U.uSunCol.value.copy(rgb(b.light[2])); U.uSunDir.value.set(b.sun[3][0] * 1.4, 0.8, 0.55).normalize();
-    for (const p of this.pads) p.u.uBase.value.copy(rgb(b.pad)); this.rays.visible = !!b.rays; this.rays.material.uniforms.uA.value = (b.rays || 0) * 0.42; this.rays.material.uniforms.uCol.value.copy(rgb(b.sun[0])); this.rim = rgb(b.rim); this.biome = b;
+    for (const p of this.pads) p.u.uBase.value.copy(rgb(b.pad)); this.rays.visible = !!b.rays; this.rays.material.uniforms.uA.value = (b.rays || 0) * 0.42; this.rays.material.uniforms.uCol.value.copy(rgb(b.sun[0])); this.rim = rgb(b.rim); this.biome = b; b.key = key; b.leafs = LEAFS[key]; this.evT = 5 + Math.random() * 5; for (const s of U.uShock.value) s.w = 0;
   }
   // 시작할 때 잠깐: 첫 장소에 없는 빛줄기, 빛나는 소품·입자도 그려서 셰이더를 미리 준비한다(투명해서 보이지 않음)
   warm(on) {
     const list = on ? (this._warm = this.sets[this.key].children.map((o) => [o, o.layers.mask])) : this._warm || []; for (const [o, m] of list) if (!on) o.layers.mask = m; else if (o.material !== this._gm) o.layers.enable(GLOW_LAYER);
     this.rays.visible = on || !!this.biome.rays;
   }
+  // 지금 화면에 보이는 화산·송전탑 가운데 하나
+  spot(name) { const a = (this.sets[this.key].userData.spots[name] || []).filter((p) => { _s.copy(p).project(this.fx.cam); return Math.abs(_s.x) < 0.96 && _s.y < 0.86; }); return a[Math.floor(Math.random() * a.length)]; }
+  // 땅을 타고 퍼지는 충격파
+  wave(p, k) { const s = U.uShock.value[(this._si = 1 - (this._si || 0))]; s.set(p.x, p.z, 0, k); }
+  // 공격이 꽂힌 자리(발밑 p)의 땅과 주변이 반응한다. big: 필살기
+  impact(p, k, big, calm) {
+    if (!this.fx) return; k = Math.min(1.5, k); const w = (big ? 1.7 : 1) * k * (calm ? 0.35 : 1); this.wave(p, w); if (big) this.fx.after(0.17, () => this.wave(p, w * 0.6)); kick(this.fx, this.biome, p, k, big); if (big) rain(this.fx, this.biome, this);
+  }
   update(dt, calm) {
+    for (const s of U.uShock.value) if (s.w > 0) { s.z += dt; if (s.z > 2.8) s.w = 0; }
+    // 바람: 평소엔 잔잔히, 돌풍 때는 세게(부풀었다 잦아든다)
+    this.blow = Math.max(0, (this.blow || 0) - dt / 3.2); const bw = Math.sin(Math.min(1, this.blow) * Math.PI), W = U.uWind.value; W.x += (bw * 1.25 - W.x) * (1 - Math.exp(-dt * 3)); W.y += dt * (0.9 + W.x * 2.6); if (this.uPush) this.uPush.value += dt * W.x * 2.4;
+    if (!calm && this.fx && (this.evT -= dt) < 0) { if (U.uDim.value > 0.92) { this.evT = 9 + Math.random() * 7; weather(this.fx, this); } else this.evT = 1.2; }        // 전투로 어두울 때는 미룬다
     for (const p of this.pads) { p.pulse = Math.max(0, p.pulse - dt * 1.8); p.u.uPulse.value = p.pulse; }
     // 먹구름 속 번개: 8초에 한 번 정도, 한 번만 부드럽게 밝아진다(연속 깜빡임 없음)
     if (this.biome && this.biome.storm && !calm) { this.boltT -= dt; if (this.boltT < 0) { this.boltT = 6 + Math.random() * 5; this.bolt = 1; } } this.bolt = Math.max(0, this.bolt - dt * 1.6); this.sky.material.uniforms.uBolt.value = this.bolt * this.bolt * 0.7;

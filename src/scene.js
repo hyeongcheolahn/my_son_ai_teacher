@@ -27,7 +27,7 @@ export class BattleScene {
 
     this.fx = new FX(this.scene, this.camera);
     this.stage = new Stage(this.scene, this.fx.P.mesh.material.uniforms.uAtlas.value, [ENEMY_POS, ALLY_POS]);
-    this.post = new Post(this.renderer);
+    this.stage.fx = this.fx; this.post = new Post(this.renderer);
     this.actors = new THREE.Group(); this.scene.add(this.actors);
     this.ally = null; this.enemy = null;
 
