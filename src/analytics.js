@@ -5,6 +5,9 @@ import { BankEngine } from './bankengine.js';
 import { RandomEngine } from './randomengine.js';
 import * as C from './creatures.js';
 
+// 이 기기의 날짜(YYYY-MM-DD). 세계 표준시로 세면 한국에서는 아침 9시에 날짜가 바뀐다.
+export function dayKey(t = Date.now()) { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+
 const SUBJECT_LABEL = { math: '수학', korean: '한글', english: '영어', hanja: '한자', science: '과학', random: '랜덤' };
 
 function engineFor(subject, st) {
@@ -41,7 +44,7 @@ export function buildAnalysis(state) {
   const avg = (arr) => (arr.length ? Math.round(arr.reduce((a, e) => a + (e.ms || 0), 0) / arr.length / 100) / 10 : 0);
   const acc = (arr) => (arr.length ? Math.round((arr.filter((e) => e.correct).length / arr.length) * 100) : 0);
   const recent = log.slice(-30), prev = log.slice(-60, -30);
-  const days = new Set(log.map((e) => new Date(e.t).toISOString().slice(0, 10)));
+  const days = new Set(log.map((e) => dayKey(e.t)));
   const tc = state.totalCorrect || 0, tw = state.totalWrong || 0;
 
   return {

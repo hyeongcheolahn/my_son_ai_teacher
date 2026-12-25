@@ -1,5 +1,5 @@
 import { BattleScene } from './scene.js';
-import { MathEngine, mathQuestion } from './mathengine.js';
+import { MathEngine, mathQuestion, qKey } from './mathengine.js';
 import { BankEngine } from './bankengine.js';
 import { RandomEngine } from './randomengine.js';
 import * as C from './creatures.js';
@@ -10,8 +10,9 @@ import { artUrl } from './data/dex.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
 import { requestMotionPermission, hasMotion, armThrow, disarmThrow } from './motion.js';
 import { getStrokes } from './data/strokes.js';
+import { SHAPES_STAGES } from './data/extra4.js';
 import { speak, speakSupported, speakFriendly } from './tts.js';
-import { buildAnalysis, buildReportText } from './analytics.js';
+import { buildAnalysis, buildReportText, dayKey } from './analytics.js';
 import { explainQuestion, hintQuestion } from './teach.js';
 import { ACHIEVEMENTS, checkAchievements, achievementProgress } from './achievements.js';
 import { STICKERS, drawSticker, addSticker, rarityColor, rarityLabel } from './stickers.js';
@@ -22,6 +23,9 @@ const $ = (id) => document.getElementById(id);
 
 const EXAM_N = 5;     // 종합 시험 문항 수
 const EXAM_PASS = 4;  // 합격 기준(정답 개수)
+
+// 시계 그림이 없으면 풀 수 없는 문제들(예전에는 복습 목록에 그림 없이 저장됐다)
+const CLOCK_TEXTS = new Set(SHAPES_STAGES.flat().filter((q) => q.kind === 'clock').map((q) => String(q.text)));
 
 function shuffleArr(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -48,7 +52,7 @@ export class Game {
     this.enemy = null;          // { def, energy, maxEnergy, isLegendary, lv }
     this.engine = null;
     this.pendingEvolutions = 0;
-    if (!this.state.review) this.state.review = [];
+    this.state.review = (this.state.review || []).filter((r) => r.text != null && (r.clock || !CLOCK_TEXTS.has(String(r.text))));
     if (!this.state.achievements) this.state.achievements = {};
     if (!this.state.stickers) this.state.stickers = {};
     this._achQueue = [];
@@ -66,10 +70,11 @@ export class Game {
 
   // 하루 1회: 연속 학습(streak) 갱신. 어제 놀았으면 +1, 아니면 1로 리셋.
   _updateStreak() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKey(), yest = dayKey(Date.now() - 864e5);
     if (this.state.lastPlayDay === today) return;
-    const yest = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-    this.state.streak = this.state.lastPlayDay === yest ? (this.state.streak || 0) + 1 : 1;
+    // 예전 저장은 세계 표준시 날짜라 하루 어긋날 수 있다 → 마지막으로 문제를 푼 시각도 함께 본다
+    const log = this.state.log || [], last = log.length ? dayKey(log[log.length - 1].t) : null, on = (d) => this.state.lastPlayDay === d || last === d;
+    this.state.streak = on(yest) || on(today) ? (this.state.streak || 0) + 1 : 1;
     this.state.lastPlayDay = today;
   }
 
@@ -174,6 +179,8 @@ export class Game {
     if (subject === 'math') this.engine = new MathEngine(this.state.subjects[subject], Math.random, kidName);
     else if (subject === 'random') this.engine = new RandomEngine(this.state.subjects[subject], Math.random, kidName);
     else this.engine = new BankEngine(C.buildBank(subject), this.state.subjects[subject]);
+    // 시험을 앞두고 앱을 닫았거나 과목을 바꿨어도, 그 과목의 시험을 그 과목에서 다시 연다.
+    this.pendingExam = !!this.engine.examWaiting(); this.inExam = false;
 
     this.ensureStarter(subject);
     // 출전 포켓몬 지정 (랜덤/도형 모드는 다른 지방 포켓몬을 빌려 씀)
@@ -369,9 +376,10 @@ export class Game {
   // ---- 야생/보스 등장 ----------------------------------------------------
   spawnWild() {
     const subject = this.state.currentSubject;
-    const graduation = this.engine.graduationReady && this.engine.graduationReady() && !this.state.graduated[subject];
-
     const cs = C.creatureSubject(subject);
+    // 졸업 시험: 마지막 단계까지 끝냈고, 아직 그 지방의 졸업 전설을 잡지 못했을 때
+    const graduation = this.engine.graduationReady && this.engine.graduationReady() && !(this.state.graduated[subject] && this.state.dexCaught[C.legendaryDef(cs).id]);
+
     let def, isLegendary = false;
     if (graduation) {
       def = C.legendaryDef(cs);
@@ -1056,9 +1064,11 @@ export class Game {
     const subject = enemy.def.subject || this.state.currentSubject;
     this.addOwned(subject, enemy.def.id);
     this.gainXp(3); // 배틀 승리 보너스(출전 포켓몬)
-    if (enemy.isLegendary) {
-      this.state.graduated[subject] = true;
-      this.showMessage(`👑 전설의 ${enemy.def.name} 포획! ${C.SUBJECTS.find((s) => s.key === subject).region}지방 졸업!`, '#ffd23f', 2400);
+    if (enemy.graduation) {                                             // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
+      const done = this.state.currentSubject; this.state.graduated[done] = true;
+      this.showMessage(`👑 전설의 ${enemy.def.name} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
+    } else if (enemy.isLegendary) {
+      this.showMessage(`✨ 전설의 ${enemy.def.name} 포획!`, '#ffd23f', 2400);
     } else {
       this.showMessage(`🎒 ${enemy.def.name}을(를) 데려왔다!`, '#36d36e', 1800);
     }
@@ -1295,11 +1305,12 @@ export class Game {
   addReview(q) {
     if (!q || !q.choices) return; // 따라쓰기 등 보기 없는 문제는 복습에 안 넣음
     if (!this.state.review) this.state.review = [];
-    const key = String(q.text);
+    const key = qKey(q);
     if (this.state.review.some((r) => r.key === key)) return; // 중복 방지
     this.state.review.push({
       key, text: q.text, answer: q.answer,
       choices: [...q.choices], skillId: q.skillId, subject: q.subjectTag || this.state.currentSubject,
+      ...(q.kind === 'clock' ? { kind: 'clock', clock: q.clock } : {}),    // 시계 그림도 함께 저장
     });
     if (this.state.review.length > 40) this.state.review.shift(); // 너무 쌓이지 않게
     this.updateReviewBadge();
@@ -1340,12 +1351,14 @@ export class Game {
     body.innerHTML = `
       <div class="review-progress">${this.reviewPos + 1} / ${session.length}</div>
       <div class="review-q${String(item.text).length > 12 ? ' small' : ''}">${escapeText(item.text)}</div>
+      ${item.clock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
       <div class="review-choices">
         ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
       </div>`;
     body.querySelectorAll('.choice').forEach((btn) => {
       btn.onclick = () => this.answerReview(item, btn.dataset.c, btn, body);
     });
+    if (item.clock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
   }
 
   answerReview(item, value, btn, body) {

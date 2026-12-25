@@ -1,6 +1,6 @@
 // 랜덤 모드 엔진: 수학·영어·한자·과학을 섞어서 낸다.
 // 정답을 NEED_PER_LEVEL 개 모으면 전체 난이도(Lv)가 한 칸 오른다. 틀리면 같은 문제 재출제(진도 정지).
-import { mathQuestion, storyQuestion, MATH_LEVELS, NEED_PER_LEVEL } from './mathengine.js';
+import { mathQuestion, storyQuestion, MATH_LEVELS, NEED_PER_LEVEL, freshQuestion, examPaper } from './mathengine.js';
 import { buildBank } from './creatures.js';
 
 const BANK_SUBJECTS = ['english', 'hanja', 'science'];
@@ -34,7 +34,7 @@ export class RandomEngine {
       const q = this._repeat; this._repeat = null;
       return { ...q, choices: q.choices ? shuffle([...q.choices], this.rng) : undefined };
     }
-    return this._makeQ();
+    return freshQuestion(this, () => this._makeQ());
   }
 
   _makeQ() {
@@ -78,8 +78,7 @@ export class RandomEngine {
   // 종합 시험(따라쓰기 제외)
   examWaiting() { return !!this.state.examPending; }
   examPool(n = 5) {
-    const out = []; let guard = 0;
-    while (out.length < n && guard++ < n * 12) { const q = this._makeQ(); if (q.kind === 'trace' || !q.choices) continue; out.push(q); }
+    const out = examPaper(n, () => { const q = this._makeQ(); return q.kind === 'trace' || !q.choices ? null : q; });
     while (out.length < n) out.push(this._mathFallback());
     return out;
   }

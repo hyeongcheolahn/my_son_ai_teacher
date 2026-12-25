@@ -1,6 +1,6 @@
 // 문제은행 기반 적응형 엔진(영어/한자/과학). MathEngine과 동일한 인터페이스.
 // 진급: 한 단계에서 "정답"을 NEED_PER_LEVEL 개 모으면 다음 단계. 틀리면 진도 정지 + 같은 문제 재출제.
-import { NEED_PER_LEVEL } from './mathengine.js';
+import { NEED_PER_LEVEL, freshQuestion, examPaper } from './mathengine.js';
 
 const WINDOW = 12;
 
@@ -29,6 +29,9 @@ export class BankEngine {
       const q = this._repeat; this._repeat = null;
       return { ...q, choices: q.choices ? shuffle([...q.choices], this.rng) : undefined };
     }
+    return freshQuestion(this, () => this._make());
+  }
+  _make() {
     let idx = this.state.current;
     if (this.state.current > 0 && this.rng() < 0.2) idx = Math.floor(this.rng() * this.state.current); // 복습
     const lvl = this.levels[idx];
@@ -61,15 +64,14 @@ export class BankEngine {
   // 종합 시험(따라쓰기 제외, 보기 있는 문제만)
   examWaiting() { const st = this.state.skills[this.currentSkill().id]; return !!st.examPending; }
   examPool(n = 5) {
-    const out = []; const top = this.state.current; let guard = 0;
-    while (out.length < n && guard++ < n * 12) {
+    const top = this.state.current;
+    return examPaper(n, () => {
       const idx = top > 0 && this.rng() < 0.35 ? Math.floor(this.rng() * (top + 1)) : top;
       const lvl = this.levels[idx];
       const item = lvl.items[Math.floor(this.rng() * lvl.items.length)];
-      if (!item.choices || item.kind === 'trace') continue;
-      out.push({ skillId: lvl.id, text: item.prompt, answer: item.answer, choices: shuffle([...item.choices], this.rng), kind: item.kind || null, clock: item.clock || null });
-    }
-    return out;
+      if (!item.choices || item.kind === 'trace') return null;
+      return { skillId: lvl.id, text: item.prompt, answer: item.answer, choices: shuffle([...item.choices], this.rng), kind: item.kind || null, clock: item.clock || null };
+    });
   }
   passExam() {
     const st = this.state.skills[this.currentSkill().id];

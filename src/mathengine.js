@@ -23,6 +23,22 @@ export const NEED_PER_LEVEL = 18;
 
 const WINDOW = 12; // 최근 결과 추적(부모 보기용 정답률)
 
+// 같은 문제인지 구별하는 이름표. 시계 문제는 지문이 모두 같으므로 시각까지 넣는다.
+export const qKey = (q) => String(q.text) + (q.clock ? '|' + JSON.stringify(q.clock) : '');
+// 방금 풀었던 문제가 금방 또 나오지 않게, 최근에 낸 문제는 건너뛰고 뽑는다.
+export function freshQuestion(engine, make) {
+  const recent = engine._recent || (engine._recent = []);
+  let q; for (let i = 0; i < 14; i++) { q = make(); if (!recent.includes(qKey(q))) break; }
+  recent.push(qKey(q)); if (recent.length > 8) recent.shift();
+  return q;
+}
+// 시험지: 같은 문제가 두 번 들어가지 않게 n문제를 모은다(make가 null이면 다시 뽑는다).
+export function examPaper(n, make) {
+  const out = [], seen = new Set();
+  for (let i = 0; out.length < n && i < n * 30; i++) { const q = make(); if (!q || (seen.has(qKey(q)) && i < n * 20)) continue; seen.add(qKey(q)); out.push(q); }
+  return out;
+}
+
 export class MathEngine {
   constructor(state, rng = Math.random, name = '친구') {
     this.rng = rng;
@@ -46,6 +62,9 @@ export class MathEngine {
       const q = this._repeat; this._repeat = null;
       return { ...q, choices: shuffle([...q.choices], this.rng) };
     }
+    return freshQuestion(this, () => this._make());
+  }
+  _make() {
     let idx = this.state.current;
     if (this.state.current > 0 && this.rng() < 0.2) idx = Math.floor(this.rng() * this.state.current); // 복습
     const r = this.rng();
@@ -61,7 +80,7 @@ export class MathEngine {
     const item = pool[Math.floor(this.rng() * pool.length)];
     return {
       skillId: this.currentSkill().id, skillIdx: this.state.current,
-      text: item.prompt, answer: item.answer,
+      text: item.prompt ?? item.text, answer: item.answer,        // 시계 문제는 지문이 text에 들어 있다
       choices: shuffle([...item.choices], this.rng),
       kind: item.kind || null, clock: item.clock || null,
     };
@@ -92,12 +111,11 @@ export class MathEngine {
   // 종합 시험: 현재 단계 + 이전 단계를 섞어 n문제
   examWaiting() { const st = this.state.skills[this.currentSkill().id]; return !!st.examPending; }
   examPool(n = 5) {
-    const out = []; const top = this.state.current;
-    for (let i = 0; i < n; i++) {
+    const top = this.state.current;
+    return examPaper(n, () => {
       const idx = top > 0 && this.rng() < 0.35 ? Math.floor(this.rng() * (top + 1)) : top;
-      out.push(this.rng() < 0.4 ? storyQuestion(idx, this.rng, this.name) : mathQuestion(idx, this.rng));
-    }
-    return out;
+      return this.rng() < 0.4 ? storyQuestion(idx, this.rng, this.name) : mathQuestion(idx, this.rng);
+    });
   }
   passExam() {
     const st = this.state.skills[this.currentSkill().id];
@@ -233,18 +251,13 @@ export function storyQuestion(idx, rng = Math.random, name = '친구') {
   return { skillId: skill.id, skillIdx: idx, text, answer, choices: buildChoices(answer, rng), meta };
 }
 
+// 보기 4개: 정답과 비슷한 수로 채우되, 정답이 몇 번째로 큰 수인지는 매번 달라지게 한다.
+// (예전에는 정답이 늘 '두 번째로 작은 수'라서 계산하지 않고도 맞힐 수 있었다)
 function buildChoices(answer, rng) {
-  const set = new Set([answer]);
-  const offsets = [1, -1, 2, -2, 3, 10, -10, 4];
-  let i = 0;
-  while (set.size < 4 && i < 40) {
-    const o = offsets[i % offsets.length] + (i >= offsets.length ? Math.floor(rng() * 5) - 2 : 0);
-    const v = answer + o;
-    if (v >= 0 && v !== answer) set.add(v);
-    i++;
-  }
-  while (set.size < 4) set.add(answer + set.size);
-  return shuffle([...set], rng);
+  const near = answer >= 20 ? [1, 2, 3, 10] : [1, 2, 3];              // 두 자리 수는 십의 자리를 틀리는 실수도 보기로
+  const low = shuffle(near.filter((o) => answer - o >= 0), rng), high = shuffle([...near], rng);
+  const below = Math.floor(rng() * (Math.min(3, low.length) + 1));    // 정답보다 작은 보기의 개수(0~3)
+  return shuffle([answer, ...low.slice(0, below).map((o) => answer - o), ...high.slice(0, 3 - below).map((o) => answer + o)], rng);
 }
 
 function ri(r, lo, hi) { return lo + Math.floor(r() * (hi - lo + 1)); }
