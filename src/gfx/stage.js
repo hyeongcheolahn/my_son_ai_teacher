@@ -296,6 +296,11 @@ export class Stage {
     U.uFogCol.value.copy(rgb(b.fog[0])); U.uFogRange.value.set(b.fog[1], b.fog[2]); U.uHemiSky.value.copy(rgb(b.light[0])); U.uHemiGnd.value.copy(rgb(b.light[1])); U.uSunCol.value.copy(rgb(b.light[2])); U.uSunDir.value.set(b.sun[3][0] * 1.4, 0.8, 0.55).normalize();
     for (const p of this.pads) p.u.uBase.value.copy(rgb(b.pad)); this.rays.visible = !!b.rays; this.rays.material.uniforms.uA.value = (b.rays || 0) * 0.42; this.rays.material.uniforms.uCol.value.copy(rgb(b.sun[0])); this.rim = rgb(b.rim); this.biome = b;
   }
+  // 시작할 때 잠깐: 첫 장소에 없는 빛줄기, 빛나는 소품·입자도 그려서 셰이더를 미리 준비한다(투명해서 보이지 않음)
+  warm(on) {
+    const list = on ? (this._warm = this.sets[this.key].children.map((o) => [o, o.layers.mask])) : this._warm || []; for (const [o, m] of list) if (on) o.layers.enable(GLOW_LAYER); else o.layers.mask = m;
+    this.rays.visible = on || !!this.biome.rays;
+  }
   update(dt, calm) {
     for (const p of this.pads) { p.pulse = Math.max(0, p.pulse - dt * 1.8); p.u.uPulse.value = p.pulse; }
     // 먹구름 속 번개: 8초에 한 번 정도, 한 번만 부드럽게 밝아진다(연속 깜빡임 없음)

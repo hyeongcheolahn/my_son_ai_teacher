@@ -5,7 +5,7 @@ import { TYPE_COLORS } from './creatures.js';
 import { U, makeNoiseTexture, rgb, mixRgb, clamp01, lerp, rand, ease, V, TAU, calmMotion } from './gfx/common.js';
 import { Stage, PAD_Y } from './gfx/stage.js';
 import { FX, T } from './gfx/fx.js';
-import { Creature, makeBall } from './gfx/creature.js';
+import { Creature, makeBall, warmCreature } from './gfx/creature.js';
 import { Post, AutoQuality, LEVELS } from './gfx/post.js';
 import { playMove } from './gfx/moves.js';
 
@@ -55,8 +55,8 @@ export class BattleScene {
   // 처음 쓰는 셰이더는 준비에 시간이 걸려 첫 공격이 끊긴다 → 시작할 때 전부 한 번씩 미리 준비
   _warmup() {
     const c = V(0, -50, 0), f = this.fx; f.ring({ pos: c, color: '#fff' }); f.flare({ pos: c, color: '#fff' }); f.slash({ pos: c, color: '#fff' }); f.beam({ from: c, to: V(1, -50, 0), color: '#fff' }); f.decal({ pos: c, color: '#fff' }); f.orb({ dur: 0.2, color: '#fff', upd: (o) => o.pos.copy(c) });
-    f.bolt(c, V(1, -50, 0)); f.emit({ n: 4, pos: c, exact: true }); f.glyph({ text: '大', color: '#f40', dur: 0.1, upd: (o) => o.pos.copy(c) }); for (const k of ['rock', 'crystal', 'spike']) f.chunk(k, { pos: c, life: 0.1 });
-    const b = makeBall(null); b.g.position.copy(c); this.scene.add(b.g); f.after(0.2, () => { this.scene.remove(b.g); b.dispose(); });
+    f.burst({ pos: c, color: '#fff', dur: 0.2 }); f.bolt(c, V(1, -50, 0)); f.emit({ n: 4, pos: c, exact: true }); f.glyph({ text: '大', color: '#f40', dur: 0.1, upd: (o) => o.pos.copy(c) }); for (const k of ['rock', 'crystal', 'spike']) f.chunk(k, { pos: c, life: 0.1 });
+    const b = makeBall(null), w = warmCreature(f, this.scene); b.g.position.copy(c); b.g.traverse((o) => { o.frustumCulled = false; }); this.scene.add(b.g); this.stage.warm(true); f.after(0.2, () => { b.g.visible = w.visible = false; this.stage.warm(false); });   // 버리지 않고 숨겨만 둔다
   }
 
   // 전투가 보일 영역(px). 문제창·상단바를 뺀 빈 곳의 가운데에 전투가 오게 한다.

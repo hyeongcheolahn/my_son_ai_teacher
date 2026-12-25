@@ -193,6 +193,14 @@ export class Creature {
   }
 }
 
+// 포켓몬용 셰이더(몸·그림자·오라·잔상·결정)를 시작할 때 만들어 계속 붙잡아 둔다.
+// 붙잡지 않으면 두 포켓몬이 함께 바뀔 때마다 새로 만드느라 등장하는 순간이 끊긴다.
+export function warmCreature(fx, root) {
+  const c = Object.create(Creature.prototype), tex = new THREE.DataTexture(new Uint8Array(4), 1, 1); tex.needsUpdate = true;
+  Object.assign(c, { def: { type: 'normal' }, side: 'ally', phase: 0, loaded: true, group: new THREE.Group() }); c._initSprite(); c.su.map.value = tex; c._tera(c.def); c.afterimage(fx, '#ffffff', 0.2);
+  c.group.position.set(0, -50, 0); c.group.traverse((o) => { o.visible = true; o.frustumCulled = false; }); root.add(c.group); return c.group;
+}
+
 // ---- 포켓볼(위아래가 열리는 공) ------------------------------------------------
 const BALL_F = /* glsl */`
   uniform vec3 uTop, uAcc; uniform float uPat, uBtn, uUp; varying vec3 vL, vN, vW;
