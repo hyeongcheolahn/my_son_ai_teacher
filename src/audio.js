@@ -61,18 +61,18 @@ if (typeof window !== 'undefined') {
   });
 }
 
-function tone(freq, dur, type = 'sine', vol = 0.2, slideTo = null) {
+// 짧은 음 하나. at초 뒤에 시작하도록 소리 시계에 예약한다(화면이 바빠도 멜로디 박자가 뭉치거나 늘어지지 않는다)
+function tone(freq, dur, type = 'sine', vol = 0.2, slideTo = null, at = 0) {
   if (muted) return;
   const a = ac(); if (!a) return;
-  const osc = a.createOscillator();
-  const gain = a.createGain();
+  const osc = a.createOscillator(), gain = a.createGain(), t = a.currentTime + at;
   osc.type = type;
-  osc.frequency.setValueAtTime(freq, a.currentTime);
-  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, a.currentTime + dur);
-  gain.gain.setValueAtTime(vol, a.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.001, a.currentTime + dur);
+  osc.frequency.setValueAtTime(freq, t);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+  gain.gain.setValueAtTime(vol, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
   osc.connect(gain).connect(a.destination);
-  osc.start(); osc.stop(a.currentTime + dur);
+  osc.start(t); osc.stop(t + dur);
 }
 
 // ---- 전투 효과음 -----------------------------------------------------------
@@ -173,7 +173,13 @@ const CUE = {
 };
 
 const amb = new Ambience();
-const talking = () => { try { return !!(ttsEl && ttsEl.src && !ttsEl.paused && !ttsEl.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); } catch { return false; } };
+// 지금 목소리로 읽어 주는 중인지. (브라우저가 '읽는 중' 표시를 끄지 않고 멈추는 일이 있어 1분이 넘으면 믿지 않는다)
+let talkAt = 0;
+const talking = () => {
+  let v = false; try { v = !!(ttsEl && ttsEl.src && !ttsEl.paused && !ttsEl.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); } catch {}
+  if (!v) talkAt = 0; else if (!talkAt) talkAt = Date.now();
+  return v && Date.now() - talkAt < 60000;
+};
 let ambTimer = 0;
 const ambTick = () => { if (ctx && ctx.state === 'running' && !hidden()) amb.tick(ctx, !muted && !ambOff, talking()); };
 
@@ -210,12 +216,12 @@ export const sfx = {
   isMuted() { return muted; },
   setMuted(b) { muted = !!b; try { localStorage.setItem('sfx_muted', b ? '1' : '0'); } catch {} ambTick(); },
   tap() { tone(440, 0.06, 'square', 0.12); },
-  correct() { tone(660, 0.1, 'triangle', 0.2); setTimeout(() => tone(880, 0.14, 'triangle', 0.2), 90); },
+  correct() { tone(660, 0.1, 'triangle', 0.2); tone(880, 0.14, 'triangle', 0.2, null, 0.09); },
   wrong() { tone(200, 0.25, 'sawtooth', 0.15, 110); },
   attack() { tone(520, 0.18, 'square', 0.18, 180); },
   impact() { tone(120, 0.22, 'sawtooth', 0.22, 60); },
   throw() { tone(380, 0.2, 'sine', 0.15, 700); },
-  catch() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.18, 'triangle', 0.2), i * 110)); },
+  catch() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, 'triangle', 0.2, null, i * 0.11)); },
   escape() { tone(300, 0.3, 'sawtooth', 0.18, 120); },
-  levelup() { [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.2, 'triangle', 0.22), i * 90)); },
+  levelup() { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'triangle', 0.22, null, i * 0.09)); },
 };
