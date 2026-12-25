@@ -33,6 +33,7 @@ export class BattleScene {
 
     // 카메라: 기본 구도 + 연출 샷(부드럽게 따라감) + 흔들림
     this.shot = { x: 0, y: 1.3, z: 0, k: 0, zoom: 1, roll: 0 }; this.shotT = { x: 0, y: 1.3, z: 0, k: 0, zoom: 1, roll: 0, rate: 6 };
+    this.orb = { yaw: 0, low: 0, push: 0, v: { yaw: 0, low: 0, push: 0 } }; this.orbT = { yaw: 0, low: 0, push: 0, w: 5 }; this.view = { ally: 1, enemy: 1 };   // view: 공격할 때마다 도는 방향을 번갈아 바꾼다
     this.trauma = 0; this.kick = V(0, 0, 0); this.fit = 0.3; this.area = null; this.areaNow = null;
     // 시간·밝기
     this.stop = 0; this.slow = 1; this.slowT = 0; this.dim = 1; this.dimT = 1; this.env = 1; this.time = 0; this.busyT = 1; this.lastFlash = -9;
@@ -92,7 +93,10 @@ export class BattleScene {
   shake(m) { this.trauma = Math.min(1, this.trauma + m * (this.calm ? 0.35 : 1)); }
   screenShake(mag, dur) { this.shake(Math.min(0.85, mag * 1.3)); this._busy(dur + 0.3); }
   cam(o) { const s = this.shotT, k = this.calm ? 0.35 : 1; if (o.at) { s.x = o.at.x; s.y = o.at.y; s.z = o.at.z; } s.k = (o.k == null ? 0 : o.k) * k; s.zoom = 1 + ((o.zoom || 1) - 1) * k; s.roll = (o.roll || 0) * k; s.rate = o.rate || 6; }
-  camReset(rate = 4) { this.cam({ k: 0, zoom: 1, roll: 0, rate }); }
+  camReset(rate = 4) { this.cam({ k: 0, zoom: 1, roll: 0, rate }); this.turn({ yaw: 0, low: 0, push: 0, w: rate * 0.95 }); }
+  // 카메라 돌기: 바라보는 곳을 축으로 무대를 돌아본다. yaw 좌우(도, +는 내 포켓몬 등 뒤쪽), low 낮추기(0~1, 음수는 높이기), push 다가가기(0~0.4), w 빠르기.
+  // 어지러울 수 있어 '동작 줄이기'를 켠 기기에서는 돌지 않는다.
+  turn(o) { if (this.calm) return; const t = this.orbT; for (const k in this.orb.v) if (o[k] != null) t[k] = k === 'yaw' ? (o.yaw * Math.PI) / 180 : o[k]; t.w = o.w || 5; }
   _busy(sec) { this.busyT = Math.max(this.busyT, sec); }
 
   // ---- 배치·등장 ------------------------------------------------------------
@@ -111,11 +115,13 @@ export class BattleScene {
 
   _appear(c, side) {
     const fx = this.fx, k = col(c.def.type), foot = c.foot(), big = c.def.isLegendary, d = big ? 0.95 : 0; c.b.alpha = 1; this._busy(2.2 + d); c.u.uDisCol.value.copy(rgb(k));
+    const wt = this._wt || { at: -9 }, swing = Math.max(0, 0.26 - (this.time - wt.at)); wt.done = true;        // 휙 도는 데 필요한 남은 시간
     if (big && side === 'enemy') {                                  // 전설 등장: 빛기둥이 내려온다
-      c.b.alpha = 0; this.setDim(0.32); this.cam({ at: c.center(), k: 0.4, zoom: 1.16, rate: 3 }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: '#ffe28a', size: 1.9, dur: 2.1, in: 0.6, spin: 1 });
+      c.b.alpha = 0; this.setDim(0.32); this.cam({ at: c.center(), k: 0.6, zoom: 1.08, rate: 3 }); fx.after(swing, () => { if (!c.dead) this.turn({ yaw: 12, low: 0.62, push: 0.14, w: 1.8 }); }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: '#ffe28a', size: 1.9, dur: 2.1, in: 0.6, spin: 1 });
       fx.emit({ n: 46, tile: T.glow, pos: c.center(), r: 2.6, shape: 'shell', to: c.center(), attract: 7, drag: 1.5, life: [0.6, 0.9], delay: [0, 0.35], size: [0.13, 0.03], color: '#ffe9a8', color2: k });
       fx.beam({ from: V(foot.x, 9, foot.z), to: foot, color: '#ffd76a', width: 0.55, grow: 0.16, hold: 0.55, fade: 0.4, flat: true, flow: -1.2, delay: 0.55 }); fx.light(c.center(), '#ffe2a0', 2.2, 8, 1.3, { delay: 0.55 }); fx.after(0.62, () => { this.shake(0.5); this.flash('#fff0c0', 0.32, 0.5); }); fx.after(d + 0.5, () => { this.setDim(1); this.camReset(3); });
     }
+    else { this.cam({ at: c.center(), k: 0.26, zoom: 1.1, rate: 7 }); fx.after(swing + 0.14, () => { if (!c.dead) this.camReset(3.4); }); }
     fx.after(d, () => {
       if (c.dead) return; c.b.alpha = 1; const H = c.H, D = 0.62;
       c.pose(D, (m, p) => { m.dissolve = Math.max(0, 1 - p * 1.35); m.flash = Math.max(m.flash, p < 0.55 ? 0.9 : 0.9 * (1 - (p - 0.55) / 0.45)); const e = p < 0.5 ? ease.outCubic(p * 2) : 1; m.sy *= (0.6 + 0.4 * e) * (1 + 0.12 * Math.sin(clamp01((p - 0.5) * 2) * Math.PI)); m.sx *= 1 + 0.16 * (1 - e) - 0.07 * Math.sin(clamp01((p - 0.5) * 2) * Math.PI); });
@@ -128,9 +134,11 @@ export class BattleScene {
     });
   }
 
-  spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); return this.ally; }
+  spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); this._whip(11, 0.34); return this.ally; }
+  // 새 포켓몬이 나올 때 무대를 휙 돌아본다. 그림이 늦게 와도 1초 뒤에는 정면으로 돌아온다.
+  _whip(yaw, low) { const T = (this._wt = { at: this.time }); this.turn({ yaw, low, push: 0.08, w: 9.5 }); this.fx.after(1, () => { if (this._wt === T && !T.done) this.camReset(3.4); }); }
   spawnEnemy(def) {
-    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); const go = () => { this.stage.set(def.type); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
+    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); this._whip(def.isLegendary ? -27 : -21, def.isLegendary ? 0.7 : 0.5); const go = () => { this.stage.set(def.type); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
     const c = this._placeLater(def); if (this.stage.key === def.type) go(); else { const tok = this._envTok = {}; this._busy(1.5); this.fx.tween(0.16, (p) => { this.env = Math.min(this.env, 1 - p); }, () => { if (this._envTok !== tok) return; go(); this.fx.tween(0.5, (p) => { if (this._envTok === tok) this.env = p; }); }); } return c;
   }
   _placeLater(def) { return (this.enemy = this._place(def, 'enemy')); }
@@ -138,20 +146,20 @@ export class BattleScene {
 
   // 도망: 놀라 움찔 → 먼지를 일으키며 화면 밖으로 깡총깡총
   fleeEnemy(done) {
-    const c = this.enemy; if (!c) { done && done(); return; } this.weak = null; c.b.tint = 0; this._busy(1.6); let n = 0; const fx = this.fx;
+    const c = this.enemy; if (!c) { done && done(); return; } this.weak = null; c.b.tint = 0; this._busy(2.4); let n = 0; const fx = this.fx; this.cam({ at: V(c.home.x - 0.9, c.home.y + 0.6, c.home.z), k: 0.34, zoom: 1.12, rate: 5 }); this.turn({ yaw: 12, low: 0.3, push: 0.06, w: 4.5 }); fx.after(0.85, () => this.camReset(3));
     c.pose(0.16, (m, p) => { m.sy *= 1 - 0.16 * Math.sin(p * Math.PI); m.sx *= 1 + 0.12 * Math.sin(p * Math.PI); });
     c.pose(0.85, (m, p) => { const hop = Math.abs(Math.sin(p * Math.PI * 4)); m.x -= ease.inQuad(p) * 5.2; m.y += hop * 0.55; m.sy *= 1 + (hop - 0.5) * 0.14; m.sx *= 1 - (hop - 0.5) * 0.12; m.lean += 0.12; m.alpha *= clamp01((1 - p) * 4); const s = Math.floor(p * 4); if (s >= n) { n = s + 1; fx.emit({ n: 7, tile: T.smokeA, add: 0, pos: V(c.home.x + m.x, c.home.y, c.home.z), r: 0.25, out: [0.5, 1.2], up: 0.8, life: [0.35, 0.6], size: [0.14, 0.4], alpha: 0.65, color: '#efe8dc', drag: 3 }); } }, { delay: 0.16, done: () => { if (this.enemy === c) this.removeEnemy(); done && done(); } });
   }
 
   // 기절 직전(포획 가능) 상태: 축 처지고 머리 위로 별이 돈다
-  weaken() { const c = this.enemy; if (!c || c.dead) return; c.b.tint = 0.3; this.weak = { c, t: 0 }; }
+  weaken() { const c = this.enemy; if (!c || c.dead) return; c.b.tint = 0.3; this.weak = { c, t: 0 }; this._busy(1.6); this.cam({ at: c.center(), k: 0.2, zoom: 1.07, rate: 2.2 }); this.turn({ yaw: -8, low: 0.2, push: 0.05, w: 2 }); }
   _weakTick(dt) {
     const w = this.weak; if (!w || w.c.dead) return; const c = w.c; w.t += dt; c.b.breath = 0.55; c.b.lean = Math.sin(w.t * 1.7) * 0.05; c.b.sy = 0.95; const tp = c.top();
     w.s = w.s || 0; while (w.s < w.t) { w.s += 0.045; for (let i = 0; i < 3; i++) { const a = w.s * 3.2 + (i * TAU) / 3; this.fx.emit({ n: 1, exact: true, tile: i === 2 ? T.swirl : T.star5, add: 0, pos: V(tp.x + Math.cos(a) * 0.6, tp.y + 0.16 + Math.sin(a) * 0.1, tp.z + Math.sin(a) * 0.3 + 0.1), life: 0.11, size: [0.2, 0.17], sizeVar: 0, color: i === 2 ? '#ffffff' : '#ffe14d', rot: a * 0.6, fadeIn: 0, fadeOut: 0.9 }); } }
   }
 
   faint(c, done) {
-    if (!c) { done && done(); return; } this._busy(1.4); const foot = c.foot(), s = c.side === 'ally' ? 1 : -1;
+    if (!c) { done && done(); return; } this._busy(1.4); const foot = c.foot(), s = c.side === 'ally' ? 1 : -1; if (c.side === 'ally') { this.cam({ at: c.center(), k: 0.3, zoom: 1.14, rate: 4 }); this.turn({ yaw: 10, low: 0.42, push: 0.1, w: 3 }); this.fx.after(1.1, () => this.camReset(3)); }
     c.pose(0.75, (m, p) => { m.lean += s * 0.3 * p; m.sy *= 1 - 0.45 * p; m.y -= 0.12 * p; m.alpha *= clamp01((1 - p) * 2.2); m.tint = Math.max(m.tint, p); }, { ease: ease.inQuad, done: () => { c.b.alpha = 0; done && done(); } });
     this.fx.emit({ n: 14, tile: T.glow, pos: foot, r: 0.6, vel: V(0, 1.4, 0), velR: 0.4, life: [0.6, 1], size: [0.1, 0.02], color: '#cfe0ff', delay: [0.2, 0.5] });
     this.fx.emit({ n: 9, tile: T.smokeA, add: 0, pos: foot, shape: 'ring', r: 0.5, out: [0.6, 1.2], life: [0.5, 0.8], size: [0.2, 0.5], alpha: 0.5, color: '#e8e4ee', drag: 2.5, delay: [0.35, 0.5] });
@@ -175,7 +183,7 @@ export class BattleScene {
     const fx = this.fx, c = old, st = this._evo = { over: false, finish: null }; this._busy(4); let next = null; const prep = old.prepare(def).then((n) => { next = n; }).catch(() => {});
     const k = col(def.teraType || def.type), foot = c.foot(), tasks = [], poses = [];
     st.finish = () => { if (st.over) return; st.over = true; this._evo = null; for (const q of tasks) q.dead = true; for (const q of poses) q.dead = true; this.setDim(1); this.camReset(); this.spawnAlly(def); done && done(); };
-    this.setDim(0.25); this.cam({ at: c.center(), k: 0.55, zoom: 1.3, rate: 3 }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: k, size: 1.7, dur: 2.3, in: 0.5, spin: 2 });
+    this.setDim(0.25); this.cam({ at: c.center(), k: 0.55, zoom: 1.3, rate: 3 }); this.turn({ yaw: 20, low: 0.42, push: 0.12, w: 5 }); tasks.push(fx.after(0.55, () => this.turn({ yaw: -17, low: 0.6, push: 0.2, w: 1.9 }))); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: k, size: 1.7, dur: 2.3, in: 0.5, spin: 2 });
     poses.push(c.pose(9, (m) => { m.flash = Math.min(1, st.w || 0); m.breath = 0.3; m.y += (st.lift || 0); m.sx *= st.sq || 1; m.sy *= 2 - (st.sq || 1); }));
     c.u.uFlashCol.value.copy(mixRgb('#ffffff', k, 0.1)); const deep = mixRgb(k, '#0a1030', 0.35); tasks.push(fx.tween(0.45, (p) => { st.w = p; st.lift = p * 0.25; c.setAura(k, p * 0.62, 0.3, deep); }));
     fx.emit({ n: 90, tile: T.glow, pos: foot, shape: 'ring', r: 1.15, swirl: 5.5, center: c.center(), vel: V(0, 1.9, 0), life: [0.9, 1.3], size: [0.11, 0.03], color: '#ffffff', color2: k, stagger: 1.5 });
@@ -191,7 +199,7 @@ export class BattleScene {
   // ---- 포켓볼 --------------------------------------------------------------
   throwPokeball(onShake, onResult, success, ballType) {
     const c = this.enemy; if (!c) { onResult && onResult(false); return; } const fx = this.fx, ball = makeBall(ballType), g = ball.g, home = c.foot(), hit = V(c.home.x + c.W * 0.1, c.home.y + Math.min(1.9, c.H * 0.6), c.home.z + 0.55), start = V(1.9, 0.9, 4.4), master = ballType && ballType.id === 'master', glow = ballType && ballType.top != null ? ballType.top : 0xff5a4a;
-    this.weak = null; c.b.lean = 0; c.b.sy = 1; c.b.breath = 1; this.actors.add(g); g.position.copy(start); this._busy(6.5); this.cam({ at: c.center(), k: 0.3, zoom: 1.12, rate: 3 }); this.setDim(0.72); let fly = true; const p0 = V(0, 0, 0);
+    this.weak = null; c.b.lean = 0; c.b.sy = 1; c.b.breath = 1; this.actors.add(g); g.position.copy(start); this._busy(6.5); this.cam({ at: c.center(), k: 0.3, zoom: 1.12, rate: 3 }); this.turn({ yaw: 13, low: 0.34, push: 0.08, w: 5 }); this.setDim(0.72); let fly = true; const p0 = V(0, 0, 0);
     fx.trail(() => (fly ? g.position : null), { color: glow, width: 0.13, life: 0.24 });
     fx.tween(0.62, (p, dt) => { p0.lerpVectors(start, hit, p); p0.y += Math.sin(p * Math.PI) * 1.75; g.position.copy(p0); g.rotation.x -= dt * 17; g.rotation.y += dt * 5; if (Math.random() < 0.6) fx.emit({ n: 1, tile: T.star4, pos: p0, life: [0.25, 0.4], size: [0.12, 0.02], color: glow }); }, () => { fly = false; open(); });
     const clean = () => { this.actors.remove(g); ball.dispose(); };
@@ -200,7 +208,7 @@ export class BattleScene {
       if (gone()) return;
       g.rotation.set(0.15, Math.atan2(this.camera.position.x - g.position.x, this.camera.position.z - g.position.z), 0); this.shake(0.22); fx.flare({ pos: hit, color: '#ffffff', size: 1.5, dur: 0.3 }); fx.ring({ pos: hit, color: glow, size: 1.5, dur: 0.35 });
       const y0 = hit.y, up = V(hit.x, y0 + 0.35, hit.z + 0.1), cc = c.center(), W0 = 0.62;                       // 튕겨 올라 열리며 빛으로 빨아들인다
-      fx.tween(0.26, (p) => { g.position.lerpVectors(hit, up, ease.outQuad(p)); ball.open(ease.outBack(p)); }); const beamTo = () => (c.b.alpha > 0.02 ? c.center() : up);
+      fx.tween(0.26, (p) => { g.position.lerpVectors(hit, up, ease.outQuad(p)); ball.open(ease.outBack(p)); }); this.turn({ yaw: -9, low: 0.4, push: 0.1, w: 5 }); const beamTo = () => (c.b.alpha > 0.02 ? c.center() : up);
       fx.beam({ from: () => g.position, to: beamTo, color: '#ff4a3a', core: '#ffd0c4', width: 0.24, grow: 0.1, hold: 0.42, fade: 0.12, delay: 0.16, rough: 0.9 }); fx.light(up, '#ff6a5a', 1.6, 4, 0.7, { delay: 0.16 });
       fx.emit({ n: 46, tile: T.glow, pos: cc, r: c.H * 0.42, to: up, attract: 26, drag: 3, life: [0.35, 0.55], delay: [0.18, 0.5], size: [0.12, 0.03], color: '#ffb0a0', color2: '#ff3a2a' });
       c.u.uFlashCol.value.copy(rgb('#ff6a5a')); c.pose(W0 - 0.18, (m, p) => { m.flash = Math.min(1, p * 3); const e = ease.inCubic(p); m.scale *= 1 - e * 0.97; m.x += (up.x - c.home.x) * e; m.y += (up.y - c.home.y) * e; m.z += (up.z - c.home.z) * e; m.rot += e * 2.4; m.shadow *= 1 - e; }, { delay: 0.18, done: () => { c.b.alpha = 0; } });
@@ -208,7 +216,7 @@ export class BattleScene {
     };
     const rest = V(home.x, home.y + ball.R, home.z + 0.35);
     const drop = (up) => { if (gone()) return;                                                                                       // 통통 튀며 내려앉기
-      this.cam({ at: V(rest.x, rest.y + 0.35, rest.z), k: 0.62, zoom: 1.75, rate: 2.6 }); this.setDim(0.5); fx.tween(0.52, (p) => { const b = p < 0.55 ? 1 - ease.inQuad(p / 0.55) : Math.sin(((p - 0.55) / 0.45) * Math.PI) * 0.16; g.position.set(lerp(up.x, rest.x, Math.min(1, p * 1.6)), rest.y + (up.y - rest.y) * b, lerp(up.z, rest.z, Math.min(1, p * 1.6))); g.rotation.x = 0.1 * (1 - p); }, () => { g.position.copy(rest); g.rotation.x = 0; wobble(0); });
+      this.cam({ at: V(rest.x, rest.y + 0.35, rest.z), k: 0.62, zoom: 1.75, rate: 2.6 }); this.turn({ yaw: -20, low: 0.6, push: 0.14, w: 3.4 }); fx.after(0.7, () => { if (!c.dead) this.turn({ yaw: 15, low: 0.66, push: 0.2, w: 1.15 }); }); this.setDim(0.5); fx.tween(0.52, (p) => { const b = p < 0.55 ? 1 - ease.inQuad(p / 0.55) : Math.sin(((p - 0.55) / 0.45) * Math.PI) * 0.16; g.position.set(lerp(up.x, rest.x, Math.min(1, p * 1.6)), rest.y + (up.y - rest.y) * b, lerp(up.z, rest.z, Math.min(1, p * 1.6))); g.rotation.x = 0.1 * (1 - p); }, () => { g.position.copy(rest); g.rotation.x = 0; wobble(0); });
       fx.after(0.29, () => { this.shake(0.1); fx.ring({ pos: V(rest.x, home.y + 0.03, rest.z), color: '#ffffff', size: 0.9, dur: 0.35, ground: true }); fx.emit({ n: 7, tile: T.smokeA, add: 0, pos: V(rest.x, home.y + 0.05, rest.z), shape: 'ring', r: 0.3, out: [0.5, 1], life: [0.3, 0.5], size: [0.08, 0.24], alpha: 0.5, color: '#ffffff', drag: 3 }); });
     };
     const wobble = (n) => {
@@ -233,8 +241,11 @@ export class BattleScene {
   _camera(dt) {
     const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); const D = this.drop || 0; N.top += (A.top + D - N.top) * q; N.bottom += (A.bottom + D - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3));
     const rh = Math.max(150, N.bottom - N.top), L = this._lens(w, rh, this.fit), asp = L.asp, s = this.shot, t = this.shotT, r = 1 - Math.exp(-t.rate * dt); for (const k of ['x', 'y', 'z', 'k', 'zoom', 'roll']) s[k] += (t[k] - s[k]) * r;
-    const { cy, cz, ly } = L, vt = L.vt / s.zoom, cam = this.camera;
-    cam.position.set(s.x * s.k * 0.35 + Math.sin(this.time * 0.23) * 0.05, cy + (s.y - ly) * s.k * 0.12 + Math.sin(this.time * 0.31) * 0.03, cz); const lk = _v.set(s.x * s.k, lerp(ly, s.y, s.k), s.z * s.k * 0.6);
+    const o = this.orb, g = this.orbT, ew = Math.exp(-g.w * dt); for (const k in o.v) { const d = o[k] - g[k], c = (o.v[k] + g.w * d) * dt; o[k] = g[k] + (d + c) * ew; o.v[k] = (o.v[k] - g.w * c) * ew; }   // 부드럽게 출발해 부드럽게 멈춘다
+    const { cy, cz, ly } = L, vt = L.vt / s.zoom, cam = this.camera, side = Math.min(1, Math.abs(o.yaw) * 3.8), k = Math.min(0.94, s.k * (1 + 0.45 * side));   // 옆으로 돌수록 주인공을 더 가운데로
+    cam.position.set(s.x * k * 0.35 + Math.sin(this.time * 0.23) * 0.05, cy + (s.y - ly) * k * 0.12 + Math.sin(this.time * 0.31) * 0.03, cz); const lk = _v.set(s.x * k, lerp(ly, s.y, k), s.z * k * 0.6);
+    const yaw = o.yaw + (this.calm ? 0 : Math.sin(this.time * 0.26) * 0.022), cs = Math.cos(yaw), sn = Math.sin(yaw), near = 1 - o.push, dx = (cam.position.x - lk.x) * near, dz = (cam.position.z - lk.z) * near;
+    cam.position.x = lk.x + dx * cs + dz * sn; cam.position.z = lk.z + dz * cs - dx * sn; cam.position.y = Math.max(0.7, lk.y + (cam.position.y - lk.y) * near); cam.position.y += o.low > 0 ? (0.8 - cam.position.y) * o.low : -o.low * 1.8;
     this.trauma = Math.max(0, this.trauma - dt * 1.55); const tr = this.trauma * this.trauma, tm = this.time * 1.0 + performance.now() * 0.001; if (tr > 0.0005) { cam.position.x += Math.sin(tm * 71) * tr * 0.34; cam.position.y += Math.sin(tm * 83 + 1) * tr * 0.3; lk.x += Math.sin(tm * 67 + 2) * tr * 0.2; lk.y += Math.sin(tm * 59 + 4) * tr * 0.2; }
     cam.up.set(Math.sin(s.roll + Math.sin(tm * 47) * tr * 0.03), Math.cos(s.roll), 0); cam.lookAt(lk); cam.fov = (Math.atan(vt) * 360) / Math.PI; cam.aspect = asp; cam.setViewOffset(w, rh, 0, -N.top, w, h); cam.updateMatrixWorld();
   }
@@ -253,7 +264,7 @@ export class BattleScene {
     requestAnimationFrame(this._loop); const gap = now - this._last; if (gap <= 0) return;
     // 문제를 읽는 동안은 30fps(창이 떠 있으면 20fps)로 쉬어 배터리와 발열을 줄인다. 연출 중엔 60fps.
     if (!this._mt || now - this._mt > 400) { this._mt = now; this._modal = !!document.querySelector('.modal:not(.hidden), #profile-overlay'); }
-    const busy = this.busyT > 0 || this.stop > 0 || this.trauma > 0.01, min = busy ? 0 : this._modal ? 48 : 31; if (gap < min) return;
+    const ov = this.orb.v, busy = this.busyT > 0 || this.stop > 0 || this.trauma > 0.01 || Math.abs(ov.yaw) + Math.abs(ov.low) > 0.05, min = busy ? 0 : this._modal ? 48 : 31; if (gap < min) return;
     this._last = now; const real = Math.min(gap / 1000, 0.1); this.busyT = Math.max(0, this.busyT - real); if (busy && this._wasBusy) this.quality.frame(gap); this._wasBusy = busy;
     this.tick(real); this.render();
   }
