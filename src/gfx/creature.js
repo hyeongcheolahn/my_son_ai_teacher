@@ -69,7 +69,7 @@ const BODY_F = /* glsl */`
     float sn = texture2D(uNoise, vec2(vUv.x * 1.1, vUv.y * 0.8 - uTime * 0.35)).g; c = mix(c, c * 0.5 + uStatusCol * (0.25 + 0.95 * sn), uStatus);
     vec3 e = vec3(0.0);
     if (uCrystal > 0.0) {                                                              // 테라스탈: 깎인 보석면
-      vec4 v = texture2D(uNoise, vUv * vec2(0.42 * uAspect, 0.42) + 0.13); float ph = v.a * 6.2831, gl = pow(0.5 + 0.5 * sin(uTime * 1.5 + ph * 3.0 + vUv.x * 5.0 - vUv.y * 4.0), 9.0), ed = smoothstep(0.17, 0.0, v.b);
+      vec4 v = texture2D(uNoise, vUv * vec2(0.42 * uAspect, 0.42) + 0.13); float ph = v.a * 6.2831, gl = pow(max(0.5 + 0.5 * sin(uTime * 1.5 + ph * 3.0 + vUv.x * 5.0 - vUv.y * 4.0), 0.0), 9.0), ed = smoothstep(0.17, 0.0, v.b);
       vec3 ir = 0.62 + 0.38 * cos(6.2831 * (v.a * 1.3 + vUv.y * 0.9 - vUv.x * 0.6 + uTime * 0.07 + vec3(0.0, 0.33, 0.67))); vec3 k = mix(c, uCrysCol * (0.42 + 0.7 * v.a) + 0.08, 0.34); k = mix(k, k * 0.55 + ir * 0.62, 0.34 + 0.3 * ed) + ir * gl * 0.42; e += ir * (gl * 0.3 + ed * 0.1) * uCrystal; c = mix(c, k, uCrystal);
     }
     c = mix(c, uFlashCol, uFlash); e += uFlashCol * uFlash * 0.55;
@@ -214,7 +214,7 @@ const BALL_F = /* glsl */`
     }
     c = mix(c, vec3(0.09, 0.1, 0.14), smoothstep(0.085, 0.07, abs(vL.y)));
     float b = length(vL.xy) + step(vL.z, 0.0) * 9.0; c = mix(c, vec3(0.09, 0.1, 0.14), smoothstep(0.29, 0.27, b)); c = mix(c, vec3(0.97), smoothstep(0.2, 0.18, b)); c = mix(c, mix(vec3(0.82, 0.85, 0.9), vec3(1.0, 0.35, 0.3), uBtn), smoothstep(0.12, 0.105, b));
-    c *= 0.5 + 0.62 * d + 0.12 * (n.y * 0.5 + 0.5); c += vec3(1.0) * pow(max(dot(reflect(-l, n), v), 0.0), 40.0) * 0.85 + vec3(0.6, 0.75, 1.0) * pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.35;
+    c *= 0.5 + 0.62 * d + 0.12 * (n.y * 0.5 + 0.5); c += vec3(1.0) * pow(max(dot(reflect(-l, n), v), 0.0), 40.0) * 0.85 + vec3(0.6, 0.75, 1.0) * pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 3.0) * 0.35;
     if (!gl_FrontFacing) c = vec3(0.9, 0.95, 1.0);
     gl_FragColor = vec4(c, 1.0);
   }`;

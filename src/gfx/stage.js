@@ -152,7 +152,7 @@ const GROUND_F = GLSL_ENV + /* glsl */`
     vec2 w = vW.xz; float t = uTime, D = length(cameraPosition - vW);
     float n = texture2D(uNoise, w * 0.045).r, m = texture2D(uNoise, w * 0.15 + 0.4).g, f = texture2D(uNoise, w * 0.62).g; vec4 cl = texture2D(uNoise, w * (uPat > 1.5 && uPat < 2.5 ? 0.125 : 0.155) + 0.2);
     float d1 = length(w - uPads.xy), d2 = length(w - uPads.zw), dp = min(d1, d2);
-    vec3 a = uA, e = vec3(0.0), nr = vec3(0.0, 1.0, 0.0), v = normalize(cameraPosition - vW); float fr = pow(1.0 - max(v.y, 0.0), 3.0), ao = 1.0;
+    vec3 a = uA, e = vec3(0.0), nr = vec3(0.0, 1.0, 0.0), v = normalize(cameraPosition - vW); float fr = pow(clamp(1.0 - v.y, 0.0, 1.0), 3.0), ao = 1.0;
     if (uPat < 0.5) {            // 풀밭
       a = mix(uA, uB, smoothstep(0.3, 0.72, n * 0.65 + m * 0.35)) * (0.84 + 0.34 * f); a = mix(a, uC, smoothstep(0.86, 0.93, texture2D(uNoise, w * 0.8 + 0.7).g) * 0.55 * smoothstep(16.0, 7.0, D));
     } else if (uPat < 1.5) {     // 모래 물결
@@ -167,7 +167,7 @@ const GROUND_F = GLSL_ENV + /* glsl */`
     } else if (uPat < 4.5) {     // 얼음판
       a = mix(uA, uB, smoothstep(0.34, 0.6, n * 0.7 + m * 0.3)); float k = smoothstep(0.09, 0.0, cl.b) * smoothstep(0.6, 0.4, n); a = mix(a, uC, (1.0 - smoothstep(0.34, 0.6, n)) * 0.45 * cl.a); a += k * 0.3; a = mix(a, uSkyM * 1.1, fr * 0.45 * (1.0 - smoothstep(0.4, 0.62, n))); e = vec3(1.0) * step(0.93, f) * 0.35 * (0.5 + 0.5 * sin(t * 3.0 + n * 90.0));
     } else if (uPat < 5.5) {     // 회로 바닥
-      a = mix(uA, uB, 0.4 * m + 0.3); vec2 g = abs(fract(w * 0.85) - 0.5); float gl = max(line(g.x - 0.5, 0.045), line(g.y - 0.5, 0.045)); vec2 id = floor(w * 0.85); float pu = pow(0.5 + 0.5 * sin(t * 2.2 - length(w) * 1.1), 6.0);
+      a = mix(uA, uB, 0.4 * m + 0.3); vec2 g = abs(fract(w * 0.85) - 0.5); float gl = max(line(g.x - 0.5, 0.045), line(g.y - 0.5, 0.045)); vec2 id = floor(w * 0.85); float pu = pow(max(0.5 + 0.5 * sin(t * 2.2 - length(w) * 1.1), 0.0), 6.0);
       e = uC * gl * (0.16 + 0.95 * pu) * smoothstep(26.0, 6.0, D); a *= 0.82 + 0.3 * step(0.5, fract(sin(dot(id, vec2(12.9, 78.2))) * 43758.5));
     } else if (uPat < 6.5) {     // 구름 바닥
       float a1 = texture2D(uNoise, w * 0.05 + t * 0.004).r, b1 = texture2D(uNoise, w * 0.13 - t * 0.006).g; a = mix(uC, uB, smoothstep(0.32, 0.72, a1 * 0.6 + b1 * 0.4)); a = mix(a, uA, 0.25);
@@ -246,7 +246,7 @@ export class Stage {
       vertexShader: /* glsl */`
         attribute vec3 aCol; attribute float aTint; attribute vec2 aExt; uniform float uTime; varying vec3 vW, vC; varying float vE;
         void main() { vec4 w = instanceMatrix * vec4(position, 1.0); float s = aExt.y * length(instanceMatrix[1].xyz) * 0.05; w.x += sin(uTime * 1.5 + w.z * 0.7 + w.x * 0.9) * s; w.z += cos(uTime * 1.1 + w.x * 0.8) * s * 0.5; vW = w.xyz; vC = aCol * mix(vec3(1.0), instanceColor, aTint); vE = aExt.x; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: GLSL_ENV + 'uniform float uGlowPass; varying vec3 vW, vC; varying float vE; void main(){ vec3 n = normalize(cross(dFdx(vW), dFdy(vW))); vec3 c = shade(vC, vW, n) + vC * vE * mix(1.0, uDim, 0.4); float D = length(cameraPosition - vW); gl_FragColor = vec4(mix(fog(c, D), vC * vE * (1.0 - smoothstep(uFogRange.x, uFogRange.y, D) * 0.6), uGlowPass), 1.0); }' });
+      fragmentShader: GLSL_ENV + 'uniform float uGlowPass; varying vec3 vW, vC; varying float vE; void main(){ vec3 n = faceN(vW); vec3 c = shade(vC, vW, n) + vC * vE * mix(1.0, uDim, 0.4); float D = length(cameraPosition - vW); gl_FragColor = vec4(mix(fog(c, D), vC * vE * (1.0 - smoothstep(uFogRange.x, uFogRange.y, D) * 0.6), uGlowPass), 1.0); }' });
     // 풀·꽃은 가늘어서 면 방향으로 음영을 주면 지저분하다 → 위쪽 법선으로 통일
     this._gm = this._pm.clone(); this._gm.uniforms = u; this._gm.fragmentShader = GLSL_ENV + 'uniform float uGlowPass; varying vec3 vW, vC; varying float vE; void main(){ gl_FragColor = vec4(fog(shade(vC, vW, vec3(0.0, 1.0, 0.0)), length(cameraPosition - vW)), 1.0); }';
     return this._pm;
@@ -277,7 +277,7 @@ export class Stage {
           float t = uTime * uSpeed, sp = 0.55 + aS.w * 0.9; vec3 p = vec3((aS.x - 0.5) * 13.0, aS.y * 6.6, mix(-10.0, 4.6, aS.z)); float a = 1.0;
           if (uKind < 0.5) { p.y = mod(p.y - t * sp, 6.6); p.x += sin(t * 0.9 + aS.w * 20.0) * 0.55; }
           else if (uKind < 1.5) { p.y = mod(p.y + t * sp, 6.6); p.x += sin(t * 1.4 + aS.w * 20.0) * 0.35; a = 1.0 - p.y / 6.6; }
-          else if (uKind < 2.5) { p += vec3(sin(t * 0.7 + aS.w * 30.0), cos(t * 0.6 + aS.x * 30.0) * 0.55, sin(t * 0.5 + aS.y * 30.0)) * 0.95; a = 0.35 + 0.65 * pow(0.5 + 0.5 * sin(t * 2.0 * sp + aS.w * 40.0), 2.0); }
+          else if (uKind < 2.5) { p += vec3(sin(t * 0.7 + aS.w * 30.0), cos(t * 0.6 + aS.x * 30.0) * 0.55, sin(t * 0.5 + aS.y * 30.0)) * 0.95; a = 0.35 + 0.65 * pow(max(0.5 + 0.5 * sin(t * 2.0 * sp + aS.w * 40.0), 0.0), 2.0); }
           else { p.x = mod(p.x + 6.5 + t * sp, 13.0) - 6.5; p.y = mod(p.y - t * sp * 0.28, 6.6) + sin(t * 0.9 + aS.w * 20.0) * 0.25; }
           vA = a * smoothstep(0.0, 0.5, p.y) * smoothstep(6.6, 5.6, p.y); vC = aC; vR = uTile > 28.5 && uTile < 29.5 ? 0.12 : aS.w * 6.28 + t * (aS.x - 0.5) * 3.0; vF = 0.35 + 0.65 * abs(cos(t * 1.7 + aS.y * 20.0));
           vec4 mv = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = max(1.5, uSize * (0.6 + 0.8 * aS.y) * uH * projectionMatrix[1][1] / -mv.z);

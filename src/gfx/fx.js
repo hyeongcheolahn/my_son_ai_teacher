@@ -14,7 +14,7 @@ const SH = {
   ring: { u: { uCol: WHITE, uA: 1, uR: 0.5, uW: 0.2, uNz: 0.1, uHot: 1, uFill: 0, uSeed: 0 }, f: HEAD + /* glsl */`
     uniform vec3 uCol; uniform float uA, uR, uW, uNz, uHot, uFill, uSeed;
     void main() {
-      float r = length(vUv), a = atan(vUv.y, vUv.x) / TAU;
+      float r = length(vUv), a = atan(vUv.y, vUv.x + 1e-5) / TAU;
       float n = texture2D(uNoise, vec2(a * 3.0 + uSeed, r * 0.4 - uTime * 0.5)).r;
       float q = r + (n - 0.5) * uNz;
       float o = 1.0 - smoothstep(uR - 0.045, uR, q), i = smoothstep(uR - uW, uR - 0.02, q);
@@ -24,7 +24,7 @@ const SH = {
   flare: { u: { uCol: WHITE, uA: 1, uKind: 0, uN: 11, uSeed: 0, uS: 1 }, f: HEAD + /* glsl */`
     uniform vec3 uCol; uniform float uA, uKind, uN, uSeed, uS;
     void main() {
-      float r = length(vUv), a = atan(vUv.y, vUv.x) / TAU + 0.5;
+      float r = length(vUv), a = atan(vUv.y, vUv.x + 1e-5) / TAU + 0.5;
       if (uKind < 0.5) {              // 0: 렌즈 섬광
         float ray = pow(texture2D(uNoise, vec2(a * 2.0 + uSeed, 0.31)).g, 3.0) * exp(-r * 3.4) * 2.4;
         float str = exp(-abs(vUv.y) * 26.0) * exp(-vUv.x * vUv.x * 3.6) + 0.5 * exp(-abs(vUv.x) * 34.0) * exp(-vUv.y * vUv.y * 9.0);
@@ -56,7 +56,7 @@ const SH = {
   orb: { u: { uCol: WHITE, uCore: WHITE, uA: 1, uSolid: 0, uSeed: 0, uSpin: 1, uSpike: 0 }, f: HEAD + /* glsl */`
     uniform vec3 uCol, uCore; uniform float uA, uSolid, uSeed, uSpin, uSpike;
     void main() {
-      float r = length(vUv), a = atan(vUv.y, vUv.x) / TAU, t = uTime * uSpin;
+      float r = length(vUv), a = atan(vUv.y, vUv.x + 1e-5) / TAU, t = uTime * uSpin;
       float n = texture2D(uNoise, vUv * 0.32 + vec2(t * 0.22, -t * 0.17) + uSeed).r;
       float w = texture2D(uNoise, vec2(a * 2.0 + r * 0.8 - t * 0.6, r * 0.6 - t * 0.4 + uSeed)).g;
       float R = 0.5 + (w - 0.5) * (0.07 + 0.3 * uSpike);
@@ -70,7 +70,7 @@ const SH = {
   burst: { u: { uCol: WHITE, uLight: WHITE, uDark: WHITE, uA: 1, uP: 0, uSeed: 0 }, f: HEAD + /* glsl */`
     uniform vec3 uCol, uLight, uDark; uniform float uA, uP, uSeed, uGlowPass;
     void main() {
-      float r = length(vUv), a = atan(vUv.y, vUv.x) / TAU, e = 1.0 - pow(1.0 - uP, 3.0); vec2 q = vUv * (0.46 - 0.18 * e) + uSeed;
+      float r = length(vUv), a = atan(vUv.y, vUv.x + 1e-5) / TAU, e = 1.0 - pow(max(1.0 - uP, 0.0), 3.0); vec2 q = vUv * (0.46 - 0.18 * e) + uSeed;
       float n1 = texture2D(uNoise, q).r, n2 = texture2D(uNoise, vec2(a * 2.0 + uSeed, r * 0.42 - e * 0.5)).g, n3 = texture2D(uNoise, q * 2.4 + uP * 0.08).r, n4 = texture2D(uNoise, q * 5.6 - uP * 0.12).r;
       float n = clamp((n1 * 0.4 + n2 * 0.2 + n3 * 0.25 + n4 * 0.15 - 0.29) / 0.42, 0.0, 1.0);
       float R = mix(0.26, 0.7, e) + (n - 0.5) * 0.36, body = smoothstep(0.0, 0.045, R - r);
@@ -84,7 +84,7 @@ const SH = {
     uniform vec3 uCol, uCol2; uniform float uA, uMode, uP, uSeed;
     float ln(float d, float w) { return smoothstep(w, w * 0.25, abs(d)); }
     void main() {
-      float r = length(vUv), a = atan(vUv.y, vUv.x); vec4 n = texture2D(uNoise, vUv * 0.27 + uSeed);
+      float r = length(vUv), a = atan(vUv.y, vUv.x + 1e-5); vec4 n = texture2D(uNoise, vUv * 0.27 + uSeed);
       vec3 c = vec3(0.0); float al = 0.0, e = smoothstep(1.0, 0.9, r);
       if (uMode < 0.5) {               // 0 그을음 + 달궈진 테두리
         float k = smoothstep(uP, uP * 0.35, r + (n.r - 0.5) * 0.5); al = k * 0.62;
@@ -107,7 +107,7 @@ const SH = {
         float hl = smoothstep(0.66, 0.74, texture2D(uNoise, vUv * 0.4 + uTime * 0.04).g);
         c = (uCol * (0.6 + n.g * 0.4) + uCol2 * (rim * 0.7 + hl * 0.55)) * k; al = k * 0.92;
       } else if (uMode < 5.5) {        // 5 물결
-        float w = sin((r * 5.0 - uP * 6.0) * TAU * 0.6) * 0.5 + 0.5; float k = pow(w, 5.0) * smoothstep(uP * 1.1, uP * 0.7, r) * smoothstep(uP - 0.75, uP - 0.2, r);
+        float w = sin((r * 5.0 - uP * 6.0) * TAU * 0.6) * 0.5 + 0.5; float k = pow(max(w, 0.0), 5.0) * smoothstep(uP * 1.1, uP * 0.7, r) * smoothstep(uP - 0.75, uP - 0.2, r);
         c = mix(uCol, vec3(1.0), 0.4) * k;
       } else { c = uCol * exp(-r * r * 4.0); }  // 6 빛 웅덩이
       gl_FragColor = vec4(c * uA * e, al * uA * e);
@@ -143,8 +143,8 @@ const MESH_V = 'varying vec3 vW, vC; varying float vH; void main(){ vC = instanc
 const MESH_F = GLSL_ENV + /* glsl */`
   uniform float uEmis, uGlass, uGlowPass; varying vec3 vW, vC; varying float vH;
   void main() {
-    vec3 n = normalize(cross(dFdx(vW), dFdy(vW))), v = normalize(cameraPosition - vW);
-    float f = pow(1.0 - max(dot(n, v), 0.0), 2.5);
+    vec3 n = faceN(vW), v = normalize(cameraPosition - vW);
+    float f = pow(clamp(1.0 - dot(n, v), 0.0, 1.0), 2.5);
     vec3 c = vC * (envLight(n) * mix(1.0, uDim, 0.12) * 1.12 + fxLight(vW, n));
     c += vC * uEmis * (0.35 + 0.65 * clamp(vH * 0.6, 0.0, 1.0)) + mix(vC, vec3(1.0), 0.6) * f * uGlass;
     float g = max(dot(reflect(-v, n), normalize(vec3(0.3, 0.8, 0.5))), 0.0); c += vec3(1.0) * pow(g, 24.0) * uGlass;
@@ -277,7 +277,7 @@ export class FX {
   decal(o) {
     const c = rgb(o.color), c2 = rgb(o.color2 == null ? 0xffffff : o.color2), mode = { scorch: 0, crack: 1, ice: 2, rune: 3, puddle: 4, ripple: 5, pool: 6 }[o.mode] || 0, d = o.dur || 1.2, inT = o.in == null ? 0.18 : o.in, outT = o.out == null ? 0.45 : o.out;
     return this._use('decal', d, (m, u) => { u.uCol.value.copy(c); u.uCol2.value.copy(c2); u.uMode.value = mode; u.uSeed.value = Math.random(); },
-      (m, u, p) => { const a = this._at(o); m.position.set(a.x, o.y == null ? a.y : o.y, a.z); m.rotation.set(-Math.PI / 2, 0, o.spin ? p * o.spin : 0); m.scale.setScalar(o.size || 1.5); const t = p * d; u.uP.value = mode === 5 ? p * 1.1 : ease.outCubic(clamp01(t / inT)); u.uA.value = (o.alpha == null ? 1 : o.alpha) * clamp01((d - t) / outT) * (mode === 6 ? Math.min(1, t / inT) : 1); },
+      (m, u, p) => { const a = this._at(o); m.position.set(a.x, o.y == null ? a.y : o.y, a.z); m.rotation.set(-Math.PI / 2, 0, o.spin ? p * o.spin : 0); m.scale.setScalar(o.size || 1.5); const t = p * d; u.uP.value = mode === 5 ? p * 1.1 : Math.max(0.002, ease.outCubic(clamp01(t / inT))); u.uA.value = (o.alpha == null ? 1 : o.alpha) * clamp01((d - t) / outT) * (mode === 6 ? Math.min(1, t / inT) : 1); },
       { delay: o.delay, order: 3 });
   }
   // 에너지구. 위치·크기를 upd(핸들, p)로 직접 움직인다

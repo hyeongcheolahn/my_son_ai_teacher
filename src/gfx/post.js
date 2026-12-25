@@ -11,7 +11,7 @@ const DOWN = /* glsl */`
     vec3 c = texture2D(tSrc, vUv).rgb * 4.0;
     c += texture2D(tSrc, vUv - uPx).rgb + texture2D(tSrc, vUv + uPx).rgb;
     c += texture2D(tSrc, vUv + vec2(uPx.x, -uPx.y)).rgb + texture2D(tSrc, vUv - vec2(uPx.x, -uPx.y)).rgb;
-    gl_FragColor = vec4(c / 8.0, 1.0);
+    gl_FragColor = vec4(clamp(c / 8.0, 0.0, 64.0), 1.0);                        // 잘못된 값이 섞여도 번지지 않게
   }`;
 const UP = /* glsl */`
   uniform sampler2D tSrc; uniform vec2 uPx; uniform float uK; varying vec2 vUv;
@@ -24,8 +24,8 @@ const UP = /* glsl */`
 const FINAL = /* glsl */`
   uniform sampler2D tSrc, uNoise; uniform float uStrength, uVig, uSpeed, uAspect, uTime; uniform vec4 uFlash; uniform vec2 uCenter; varying vec2 vUv;
   void main() {
-    vec3 g = texture2D(tSrc, vUv).rgb * uStrength; float mx = max(max(g.r, g.g), max(g.b, 1e-4)); g *= (1.0 - exp(-mx * 1.1)) / mx * 0.8 * mix(0.55, 1.0, (mx - min(g.r, min(g.g, g.b))) / mx);   // 밝아져도 색조 유지
-    vec2 d = (vUv - uCenter) * vec2(uAspect, 1.0); float r = length(d) / max(uAspect, 0.75), a = atan(d.y, d.x) / 6.2831853;
+    vec3 g = clamp(texture2D(tSrc, vUv).rgb, 0.0, 64.0) * uStrength; float mx = max(max(g.r, g.g), max(g.b, 1e-4)); g *= (1.0 - exp(-mx * 1.1)) / mx * 0.8 * mix(0.55, 1.0, (mx - min(g.r, min(g.g, g.b))) / mx);   // 밝아져도 색조 유지
+    vec2 d = (vUv - uCenter) * vec2(uAspect, 1.0); float r = length(d) / max(uAspect, 0.75), a = atan(d.y, d.x + 1e-5) / 6.2831853;
     float seed = floor(uTime * 12.0) * 0.377;
     float ln = smoothstep(0.60, 0.80, texture2D(uNoise, vec2(a * 5.0, seed)).g) * smoothstep(0.30, 0.95, r) * uSpeed;
     float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;   // 띠 현상 방지용 미세 노이즈

@@ -70,6 +70,8 @@ vec3 fxLight(vec3 wp, vec3 n) {
   }
   return s;
 }
+// 면의 방향. 아주 작거나 옆에서 본 면은 0으로 나누게 되므로 막는다(그 값이 빛번짐을 타고 얼룩으로 퍼진다)
+vec3 faceN(vec3 w) { vec3 n = cross(dFdx(w), dFdy(w)); return n / max(length(n), 1e-9); }
 vec3 envLight(vec3 n) { return mix(uHemiGnd, uHemiSky, n.y * 0.5 + 0.5) + uSunCol * max(dot(n, uSunDir), 0.0); }
 vec3 shade(vec3 albedo, vec3 wp, vec3 n) { return albedo * (envLight(n) * uDim + fxLight(wp, n)); }
 vec3 fog(vec3 c, float dist) { return mix(c, uFogCol * uDim, smoothstep(uFogRange.x, uFogRange.y, dist)); }

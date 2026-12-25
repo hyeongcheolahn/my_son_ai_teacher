@@ -243,7 +243,8 @@ export class BattleScene {
   // real: 실제로 흐른 시간. 히트스톱/슬로모션은 장면 시간(dt)에만 적용된다.
   tick(real) {
     let dt = real; if (this.stop > 0) { this.stop -= real; dt = 0; } else if (this.slowT > 0) { this.slowT -= real; dt = real * this.slow; }
-    this.time += dt; U.uTime.value = this.time % 600; this.dim += (this.dimT - this.dim) * (1 - Math.exp(-real * 9)); U.uDim.value = this.dim * this.env;
+    this.time += dt; U.uTime.value = this.time % 600; this.dim += (this.dimT - this.dim) * (1 - Math.exp(-real * (this.dimT > this.dim ? 3.6 : 9)));   // 어두워질 땐 빠르게, 밝아질 땐 천천히
+    U.uDim.value = this.dim * this.env;
     this.fx.update(dt, this.time); for (const c of [this.enemy, this.ally]) if (c) c.update(dt, this.camera, real); this._weakTick(dt); this.stage.update(dt, this.calm); this._camera(real);
   }
   render() { this.renderer.info.reset(); this.post.render(this.scene, this.camera); }
