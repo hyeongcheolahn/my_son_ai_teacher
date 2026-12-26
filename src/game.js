@@ -1,7 +1,6 @@
 import { BattleScene } from './scene.js';
-import { MathEngine, mathQuestion, qKey } from './mathengine.js';
-import { BankEngine } from './bankengine.js';
-import { RandomEngine } from './randomengine.js';
+import { mathQuestion, qKey } from './mathengine.js';
+import { makeEngine, renderStages } from './stages.js';
 import * as C from './creatures.js';
 import * as storage from './storage.js';
 import { FIND } from './data/items.js';
@@ -11,7 +10,7 @@ import { artUrl } from './data/dex.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
 import { requestMotionPermission } from './motion.js';
 import { getStrokes } from './data/strokes.js';
-import { buildBank, bankOptions } from './bankq.js';
+import { bankOptions } from './bankq.js';
 import { speak, speakSupported, speakFriendly } from './tts.js';
 import { buildAnalysis, buildReportText, dayKey } from './analytics.js';
 import { explainQuestion, hintQuestion, speakable } from './teach.js';
@@ -187,10 +186,7 @@ export class Game {
   enterSubject(subject) {
     this.state.currentSubject = subject;
     if (!this.state.subjects[subject]) this.state.subjects[subject] = { current: 0, skills: {} };
-    const kidName = (storage.getActiveProfile() && storage.getActiveProfile().name) || '친구';
-    if (subject === 'math') this.engine = new MathEngine(this.state.subjects[subject], Math.random, kidName);
-    else if (subject === 'random') this.engine = new RandomEngine(this.state.subjects[subject], Math.random, kidName);
-    else this.engine = new BankEngine(buildBank(subject), this.state.subjects[subject], Math.random, kidName);
+    this.engine = makeEngine(subject, this.state.subjects[subject], this.kidName());
     // 시험을 앞두고 앱을 닫았거나 과목을 바꿨어도, 그 과목의 시험을 그 과목에서 다시 연다.
     this.pendingExam = !!this.engine.examWaiting(); this.inExam = false;
 
@@ -1246,6 +1242,7 @@ export class Game {
 
   // ---- 학습 리포트 / 동기화 설정 -----------------------------------------
   _profileName() { const p = storage.getActiveProfile(); return p ? p.name : '아이'; }
+  kidName() { const p = storage.getActiveProfile(); return (p && p.name) || '친구'; }      // 문제에 나오는 이름
 
   showOfflineReport() {
     sfx.tap();
@@ -1285,29 +1282,7 @@ export class Game {
     const st = $('sync-token'); if (st) st.value = storage.syncToken();
     const ro = $('report-out'); if (ro) { ro.textContent = ''; ro.classList.add('hidden'); }
     const ss = $('sync-status'); if (ss) ss.textContent = storage.syncOn() ? '연결됨: ' + storage.syncUrl() : '동기화 꺼짐(이 기기에만 저장)';
-    const subject = this.state.currentSubject || 'math';
-    const sMeta = C.SUBJECTS.find((s) => s.key === subject);
-    const wrap = $('parent-stats');
-    const rep = this.engine.report();
-    const tc = this.state.totalCorrect, tw = this.state.totalWrong;
-    const overall = tc + tw ? Math.round((tc / (tc + tw)) * 100) : 0;
-    const place = subject === 'random' ? '여러 과목 섞기' : `${sMeta.region}지방`;
-    let html = `<div class="parent-summary">
-      과목: <b>${sMeta.label}</b> (${place})${this.state.graduated[subject] ? ' · 👑졸업' : ''}<br>
-      현재 단계: <b>${this.engine.currentSkill().label}</b><br>
-      총 정답 ${tc} · 오답 ${tw} · 전체 정답률 <b>${overall}%</b><br>
-      보유 포켓몬 ${this.state.owned.length}마리
-    </div>`;
-    for (const r of rep) {
-      const status = r.locked ? '🔒 잠김' : r.mastered ? '✅ 완료' : r.current ? '▶ 학습 중' : '';
-      const prog = r.current && r.need ? ` · 진도 ${r.levelCorrect}/${r.need} 정답` : '';
-      html += `<div class="skill-row">
-        <div class="skill-head"><span>${r.label} ${status}</span><span>${Math.round(r.accuracy * 100)}%</span></div>
-        <div class="mbar"><div class="mfill" style="width:${r.attempts ? Math.round(r.accuracy * 100) : 0}%"></div></div>
-        <div class="meta">시도 ${r.attempts}회 · 평균 ${r.avgTime ? r.avgTime.toFixed(1) + '초' : '-'}${prog}</div>
-      </div>`;
-    }
-    wrap.innerHTML = html;
+    renderStages(this, this.state.currentSubject || 'math');
     $('parent-modal').classList.remove('hidden');
   }
 

@@ -1,23 +1,13 @@
 // 학습 분석(오프라인). 세이브 상태에서 취약점·강점·속도·추세를 계산한다.
 // NAS(LLM) 리포트에도 이 결과를 그대로 보낸다.
-import { MathEngine } from './mathengine.js';
-import { BankEngine } from './bankengine.js';
-import { RandomEngine } from './randomengine.js';
-import { buildBank } from './bankq.js';
+import { makeEngine } from './stages.js';
 
 // 이 기기의 날짜(YYYY-MM-DD). 세계 표준시로 세면 한국에서는 아침 9시에 날짜가 바뀐다.
 export function dayKey(t = Date.now()) { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
 
 const SUBJECT_LABEL = { math: '수학', korean: '한글', english: '영어', hanja: '한자', science: '과학', random: '랜덤' };
 
-function engineFor(subject, st) {
-  try {
-    if (subject === 'math') return new MathEngine(st);
-    if (subject === 'random') return new RandomEngine(st);
-    const bank = buildBank(subject);
-    return bank ? new BankEngine(bank, st) : null;
-  } catch { return null; }
-}
+function engineFor(subject, st) { try { return makeEngine(subject, st); } catch { return null; } }
 
 export function buildAnalysis(state) {
   const subjects = state.subjects || {};
