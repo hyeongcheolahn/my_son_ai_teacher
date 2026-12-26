@@ -9,6 +9,7 @@ const DEFAULT = () => ({
   subjects: {},                // { subject: { current, skills } } — 과목별 적응형 진도
   owned: [],                   // [{ uid, subject, speciesId }] — 보유 개체
   activeUid: null,             // 출전 중인 개체 uid
+  leadUid: null,               // 배틀 중에 교체했을 때, 배틀이 끝나면 돌아올 개체 uid
   uidSeq: 1,
   dexSeen: {},                 // { speciesId: true }
   dexCaught: {},               // { speciesId: count }
@@ -130,7 +131,7 @@ export function reset() {
   const cur = load();
   const fresh = DEFAULT();
   fresh.owned = cur.owned || [];          // 잡은 포켓몬 + 레벨/경험치 유지
-  fresh.activeUid = cur.activeUid || null;
+  fresh.activeUid = cur.leadUid || cur.activeUid || null;
   fresh.uidSeq = cur.uidSeq || 1;
   fresh.dexSeen = cur.dexSeen || {};       // 도감 기록 유지
   fresh.dexCaught = cur.dexCaught || {};

@@ -80,7 +80,7 @@ export class League {
   prep(i, pick = null, more = false) {
     const g = this.g, s = this.subject, r = record(this.state, s), o = opponent(s, i, r.round), [lo, hi] = stageRange(i, g.engine.skillsCount()), strong = o.type ? strongTypes(o.type) : [];
     const mine = this.state.owned.map((x) => ({ o: x, d: g.displayDef(x) })).filter((x) => x.d).map((x) => ({ ...x, m: this.match2(x.d, o) })).sort((a, b) => b.m - a.m || b.o.lv - a.o.lv);
-    const at = mine.findIndex((x) => x.o.uid === this.state.activeUid), me = at >= 0 ? mine.splice(at, 1)[0] : null, best = mine[0]; if (me) mine.unshift(me);     // 지금 함께 다니는 포켓몬이 맨 앞
+    const at = mine.findIndex((x) => x.o.uid === g.swap.leadUid), me = at >= 0 ? mine.splice(at, 1)[0] : null, best = mine[0]; if (me) mine.unshift(me);     // 지금 함께 다니는 포켓몬이 맨 앞
     const sel = mine.find((x) => x.o.uid === pick) || (me && (me.m >= 1 || !best || best.m <= me.m) ? me : best) || me, list = more ? mine : mine.slice(0, SHOWN); if (!sel) return; if (!list.includes(sel)) list.push(sel);
     const tag = (m) => (m >= 1.5 ? '<em class="hi">효과 굉장!</em>' : m > 1 ? '<em class="hi">유리해요</em>' : m === 1 ? '<em>보통</em>' : '<em class="low">불리해요</em>');
     const n = Math.round(o.team.reduce((a, d) => a + this.hits(sel.o, sel.d, d), 0) / o.team.length);
@@ -89,7 +89,7 @@ export class League {
     this.show(`<button class="lg-back" aria-label="리그로 돌아가기">‹</button><div class="lg-who">${badgeImg(s, o)}<div><small>${o.title}</small><h2>${esc(o.name)}</h2><p>“${LINES[o.type]}”</p></div></div>
       <div class="lg-foes${o.team.length > 3 ? ' four' : ''}">${o.team.map((d) => `<div>${pic(d)}<b>${d.name}</b><span>Lv.${d.lv} ${chip(d.type)}</span></div>`).join('')}</div>
       <p class="lg-info">📚 ${lo === hi ? `${lo + 1}단계` : `${lo + 1}~${hi + 1}단계`} 생각하는 문제 · ⏳ 기회 <b>${o.turns}번</b></p>
-      <h3>누구를 내보낼까? <button class="lg-say" aria-label="읽어 주기">🔊</button></h3>${strong.length ? `<p class="lg-strong">${strong.map(chip).join('')} 타입이 강해요!</p>` : '<p class="lg-strong">골고루 강한 친구를 골라요!</p>'}
+      <h3>누구를 내보낼까? <button class="lg-say" aria-label="읽어 주기">🔊</button></h3>${strong.length ? `<p class="lg-strong">${strong.map(chip).join('')} 타입이 강해요!</p>` : '<p class="lg-strong">여러 타입이 나와요. 대결 중에도 🔄 교체할 수 있어요!</p>'}
       <div class="lg-mine">${list.map((x) => `<button class="lg-pick${x === sel ? ' on' : ''}" data-u="${x.o.uid}">${pic(x.d, 'lg-mini')}<b>${x.d.name}${x === me ? ' ⭐' : ''}</b><span>Lv.${x.o.lv} ${chip(x.d.type)}</span>${tag(x.m)}</button>`).join('')}${!more && mine.length > list.length ? `<button class="lg-pick lg-more">모두 보기<br>${mine.length}마리</button>` : ''}</div>
       <div class="lg-foot"><p><b>${sel.d.name}</b>: 정답 ${n}번쯤에 한 마리!</p><button class="big-action lg-go">⚔️ 도전!</button></div>`, {
       '.lg-back': () => this.board(),
@@ -117,8 +117,8 @@ export class League {
 
   // ---- 대결 -------------------------------------------------------------------
   start(o, uid) {
-    const g = this.g; this.resume = null; g.hideAllModals(); if (uid !== this.state.activeUid) g.switchTo(uid); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
-    const m = this.match = { o, k: 0, right: 0, wrong: 0, again: o.i < peek(this.state, this.subject).n };
+    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); g.swap.home(); this.state.activeUid = uid; storage.save(this.state); if (uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
+    const m = this.match = { o, k: 0, right: 0, wrong: 0, mine: new Set([uid]), again: o.i < peek(this.state, this.subject).n };       // mine: 이 대결에서 싸운 내 포켓몬
     g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); g.hud.show('battle'); g.refreshTop();
     const ms = this.versus(o); setTimeout(() => { if (this.match === m) this.sendOut(); }, ms);
   }
@@ -147,8 +147,8 @@ export class League {
   }
 
   win() {
-    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, own = g.activeOwned(), first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++;
-    const key = own.speciesId + (own.form ? ':' + own.form : ''); if (first) { r.n = o.i + 1; r.used = [...r.used.filter((x) => x !== key), key].slice(-6); }
+    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++;
+    const keys = [...m.mine].map((u) => st.owned.find((x) => x.uid === u)).filter(Boolean).map((x) => x.speciesId + (x.form ? ':' + x.form : '')); if (first) { r.n = o.i + 1; r.used = [...new Set([...r.used.filter((x) => !keys.includes(x)), ...keys])].slice(-6); }
     if (first && champ) { r.hall.push({ t: Date.now(), round: r.round, team: r.used }); r.used = []; }
     const items = []; if (first) for (let i = 0; i < (champ ? 3 : 1); i++) items.push(g.bag.roll(100, { lucky: true, quiet: true })); else { const x = g.bag.roll(50, { quiet: true }); if (x) items.push(x); }
     const xp = !first ? 5 : champ ? 25 : o.kind === 'elite' ? 15 : 10, sticker = first ? g._grantSticker(champ ? 3 : 2, true) : null;

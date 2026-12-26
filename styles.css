@@ -193,15 +193,15 @@ body {
   box-shadow: 0 6px 0 #9c2735, 0 8px 24px rgba(0,0,0,.4); transition: transform .1s;
 }
 .big-action:active { transform: translateY(4px); }
-/* 포획: 가방의 볼을 골라 던지는 아래쪽 창 */
-#catch-dock {
+/* 아래쪽 고르는 창: 던질 볼(포획) / 내보낼 포켓몬(교체) */
+#catch-dock, #swap-dock {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 7; padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
   background: linear-gradient(180deg, rgba(37,47,94,.97), rgba(12,17,38,.99) 46%); border-top: 3px solid rgba(255,255,255,.5); border-radius: 26px 26px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,.45);
   animation: dock-in .32s cubic-bezier(.2,.8,.2,1);
 }
 @keyframes dock-in { from { transform: translateY(100%); } }
-#ball-row { display: flex; gap: 8px; padding: 8px 14px 12px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
-#ball-row::-webkit-scrollbar { display: none; }
+#ball-row, #swap-row { display: flex; gap: 8px; padding: 8px 14px 12px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+#ball-row::-webkit-scrollbar, #swap-row::-webkit-scrollbar { display: none; }
 .ball {
   position: relative; flex: none; width: 66px; padding: 6px 2px 5px; border: 2px solid rgba(255,255,255,.18); border-radius: 16px; background: rgba(255,255,255,.08); color: #fff; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; line-height: 1.2; transition: transform .16s cubic-bezier(.2,1.5,.5,1), border-color .12s, background .12s;
@@ -222,6 +222,22 @@ body {
 }
 #razz-btn .item-ic { width: 34px; height: 34px; } #razz-btn b { display: block; font-size: 14px; color: #ffc2d6; } #razz-btn:active { transform: scale(.94); }
 #razz-btn:disabled { background: rgba(255,90,140,.5); opacity: 1; cursor: default; }
+/* 포켓몬 교체: 내 정보창 위에 붙은 단추(정보창 어디를 눌러도 열린다). 불리하면 붉게 빛난다 */
+#ally-panel { cursor: pointer; }
+#swap-btn {
+  position: absolute; left: 12px; bottom: calc(100% - 5px); padding: 3px 11px 4px; border: 2px solid rgba(255,255,255,.6); border-radius: 999px; background: linear-gradient(180deg, #3f7be0, #24489c); color: #fff; cursor: pointer;
+  font-family: inherit; font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap; box-shadow: 0 3px 8px rgba(0,0,0,.4);
+}
+#swap-btn b { font-weight: 900; } #swap-btn em { font-style: normal; } #swap-btn.good { background: linear-gradient(180deg, #2fae62, #167a40); }
+#swap-btn.bad { background: linear-gradient(180deg, #ff7a4d, #d2333f); animation: swap-glow 1.2s ease-in-out infinite; }
+@keyframes swap-glow { 50% { box-shadow: 0 3px 8px rgba(0,0,0,.4), 0 0 20px rgba(255,140,90,.95); } }
+.cine #swap-btn { display: none; } .tight #swap-btn { left: 6px; bottom: auto; top: calc(100% - 4px); font-size: 12px; padding: 2px 9px 3px; }
+#swap-tip { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 3px 4px; padding: 0 12px 2px; font-size: 14px; font-weight: 700; word-break: keep-all; } #swap-tip .lg-type { font-size: 12px; } #swap-tip .lg-say { margin-left: 4px; }
+#swap-row .lg-pick { transition: transform .16s cubic-bezier(.2,1.5,.5,1), border-color .12s, background .12s; } #swap-row .lg-pick:first-child { margin-left: auto; } #swap-row .lg-pick:last-child { margin-right: auto; }
+#swap-row .lg-pick.on { transform: translateY(-5px); box-shadow: 0 8px 16px rgba(0,0,0,.4); }
+#swap-go { margin: 0; padding: 11px 24px 12px; line-height: 1.15; white-space: nowrap; background: linear-gradient(180deg, #38cf78, #1a9a50); box-shadow: 0 6px 0 #11713a, 0 8px 24px rgba(0,0,0,.4); } #swap-go small { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; opacity: .95; }
+#swap-stay { display: flex; align-items: center; gap: 4px; flex: none; padding: 5px 13px 5px 6px; border: 2px solid rgba(255,255,255,.35); border-radius: 18px; background: rgba(255,255,255,.1); color: #fff; font-family: inherit; font-size: 15px; font-weight: 800; line-height: 1.25; text-align: left; cursor: pointer; }
+#swap-stay .lg-mini { width: 38px; height: 38px; } #swap-stay em { display: block; font-size: 12px; font-style: normal; color: #cdd6ee; } #swap-stay em.hi { color: #7dffae; } #swap-stay em.low { color: #ff9a8a; } #swap-stay:active { transform: scale(.94); }
 #transform-btn {
   position: absolute; margin: 0; right: 10px; bottom: calc(var(--quiz-h, 230px) + 12px); z-index: 8;
   display: flex; flex-direction: column; align-items: center; font-size: 13px; line-height: 1.25; padding: 5px 12px 7px; border-radius: 18px;
@@ -316,6 +332,11 @@ body {
 @keyframes quick-glow { 50% { box-shadow: 0 4px 12px rgba(0,0,0,.45), 0 0 18px rgba(125,255,174,.85); } }
 #quick-item .item-ic { width: 34px; height: 34px; } #quick-item span { display: block; font-size: 11px; font-weight: 800; line-height: 1.2; } #quick-item:active { transform: scale(.92); }
 .cine #quick-item { display: none; } .tight #quick-item { left: 8px; }
+/* 남은 자리가 아주 좁을 때(작은 폰의 시계 문제 등): 정보창 아래 한 줄에 교체 · 도우미 · 변신을 나란히 */
+.slim #swap-btn em, .slim #quick-item span, .slim #find-chip b, .slim #enemy-team { display: none; } .slim #swap-btn { left: 0; }
+.slim #quick-item { left: 82px; bottom: calc(var(--quiz-h, 230px) + 5px); display: flex; align-items: center; gap: 3px; width: auto; padding: 0 7px 0 4px; border-radius: 999px; }
+.slim #quick-item .item-ic { width: 21px; height: 21px; margin: 0; } .slim #quick-item i { position: static; padding: 0; border: 0; background: none; } .slim #transform-btn { right: 88px; }
+.full #swap-btn, .full #quick-item, .full #transform-btn { display: none; }
 
 /* 아이템 발견: 튀어나와 이름을 보여 주고 가방으로 날아간다(가로·세로를 따로 움직여 포물선이 된다) */
 .loot { position: absolute; z-index: 9; width: 0; height: 0; pointer-events: none; animation: loot-x .62s var(--hold, 900ms) cubic-bezier(.35,0,.7,1) both; }
@@ -454,12 +475,13 @@ body {
 .s-region { font-size: 13px; opacity: .7; }
 
 /* 파티 */
-#party-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+#party-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .party-cell { background: rgba(255,255,255,.07); border: 2px solid transparent; border-radius: 14px; padding: 12px 6px; cursor: pointer; color: #fff; }
 .party-cell.active { border-color: #ffd23f; background: rgba(255,210,63,.12); }
 .party-cell:active { transform: scale(.95); }
 .party-cell .pname { font-weight: 700; font-size: 13px; margin-top: 6px; }
 .party-cell .ptype { font-size: 11px; font-weight: 700; }
+.party-cell .pfit em { display: inline-block; margin: 0 2px; font-size: 11px; font-weight: 800; font-style: normal; color: #ffd23f; } .party-cell .pfit em.hi { color: #7dffae; } .party-cell .pfit em.low { color: #ff9a8a; }
 
 /* 진화 모달 */
 #evolve-list { display: flex; flex-direction: column; gap: 10px; }
@@ -713,6 +735,7 @@ body {
 @media (orientation: portrait) and (max-height: 620px) { #quiz .clock-canvas { width: 126px; height: 126px; } #question { font-size: 29px; } }
 /* 화면이 아주 좁아도 위쪽 단추 다섯 개가 한 줄에 들어가게 */
 @media (max-width: 374px) {
+  #swap-tip { font-size: 13px; } #swap-go { padding: 9px 18px 10px; font-size: 23px; } #party-grid { gap: 8px; } .party-cell { padding: 10px 1px; } #quick-item { left: calc(var(--ally-w, 150px) + 15px); width: 52px; } #transform-btn { right: 6px; padding: 5px 9px 7px; }
   #topbar { gap: 4px; padding: 6px 6px 10px; } .icon-btn { width: 34px; height: 34px; font-size: 17px; } .region-chip { padding: 6px 13px; }
   #profile-chip { padding: 3px 5px 3px 4px; gap: 4px; } #profile-chip .avatar { font-size: 20px; } #profile-chip .tname { max-width: 42px; }
 }
@@ -724,11 +747,13 @@ body {
   .mon-panel.long span:first-child { font-size: 20px; }
   .hpbar { height: 20px; } .xpbar { height: 10px; } .xp-label { font-size: 13px; }
   .type-badge, .turns-badge { font-size: 16px; margin-top: 9px; }
-  #transform-btn { font-size: 18px; } #transform-btn .tf-ic { font-size: 36px; }
+  #transform-btn { font-size: 18px; bottom: calc(var(--quiz-h, 230px) + 26px); } #transform-btn .tf-ic { font-size: 36px; }
   .dmg { font-size: 72px; } .dmg.big { font-size: 96px; } .dmg.weak { font-size: 54px; }
   #find-chip { font-size: 18px; top: -18px; right: 26px; padding: 5px 16px 6px; } #quick-item { width: 80px; } #quick-item .item-ic { width: 50px; height: 50px; } #quick-item span, #quick-item i { font-size: 14px; }
   .ball { width: 96px; padding: 9px 2px 7px; } .ball .item-ic { width: 62px; height: 62px; } .ball span, .ball i { font-size: 14px; } .ball b { font-size: 20px; } #ball-row { gap: 12px; }
   #razz-btn { font-size: 16px; padding: 9px 18px 9px 10px; } #razz-btn .item-ic { width: 46px; height: 46px; } #razz-btn b { font-size: 18px; } #catch-btn { font-size: 26px; } #catch-btn small { font-size: 15px; }
+  #swap-btn { font-size: 18px; padding: 5px 16px 6px; bottom: calc(100% - 11px); } #swap-tip { font-size: 18px; } #swap-tip .lg-type { font-size: 16px; } #swap-row { gap: 12px; } #swap-row .lg-pick { flex-basis: 124px; } #swap-row .lg-mini { width: 74px; height: 74px; } #swap-row .lg-pick b { font-size: 16px; } #swap-row .lg-pick span, #swap-row .lg-pick em, #swap-row .lg-type { font-size: 14px; }
+  #swap-stay { font-size: 19px; } #swap-stay .lg-mini { width: 54px; height: 54px; } #swap-stay em, #swap-go small { font-size: 15px; }
   .loot-pic, .loot.r2 .loot-pic, .loot.r3 .loot-pic { left: -70px; top: -70px; width: 140px; height: 140px; } .loot b, .loot.r2 b, .loot.r3 b { top: 76px; font-size: 27px; } .loot em { font-size: 16px; }
 }
 /* 휴대폰을 가로로 눕혔을 때: 보기 4개를 한 줄로 놓아 전투 장면이 보이게 */
@@ -745,13 +770,15 @@ body {
   #question.long { font-size: 16px; line-height: 1.35; } #teach-title { font-size: 18px; margin-bottom: 6px; } .td-shape { font-size: 34px; margin: 0 0 4px; } .teach-explain-title { margin-bottom: 6px; }
   #teach-body.with-clock { display: flex; align-items: center; gap: 14px; } #teach-body.with-clock .teach-explain { flex: 1; } #teach-body .clock-canvas { width: 120px; height: 120px; margin: 0; }
   .cine #ally-panel { bottom: 12px; }
-  #enemy-team, .tight #enemy-team { left: auto; right: calc(100% + 7px); top: 1px; } .tight #enemy-team b { display: inline; } .lg-foot { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 5px 14px 9px; } #league-modal .lg-foot .big-action { margin: 0; padding: 8px 24px 10px; font-size: 19px; } .lg-prize { width: 120px; height: 120px; } .lg-prize .lg-badge { width: 92px; height: 92px; } .vs-side img { height: 74%; } .vs-side.foe b { top: 22%; } .vs-side.me b { bottom: 16%; }
-  #catch-dock:not(.hidden) { display: flex; align-items: center; padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); } #ball-row { flex: 1; min-width: 0; padding: 8px 10px 4px; } .ball .item-ic { width: 32px; height: 32px; }
+  #enemy-team, .tight #enemy-team { display: flex; left: auto; right: calc(100% + 7px); top: 1px; } .tight #enemy-team b { display: inline; } .lg-foot { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 5px 14px 9px; } #league-modal .lg-foot .big-action { margin: 0; padding: 8px 24px 10px; font-size: 19px; } .lg-prize { width: 120px; height: 120px; } .lg-prize .lg-badge { width: 92px; height: 92px; } .vs-side img { height: 74%; } .vs-side.foe b { top: 22%; } .vs-side.me b { bottom: 16%; }
+  #catch-dock:not(.hidden), #swap-dock:not(.hidden) { display: flex; align-items: center; padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); } #ball-row, #swap-row { flex: 1; min-width: 0; padding: 8px 10px 4px; } .ball .item-ic { width: 32px; height: 32px; }
+  .slim #quick-item { left: 158px; } .slim #quick-item span { display: block; } .slim #transform-btn { right: 160px; }
+  #swap-tip { flex: none; width: 118px; padding: 0 0 0 8px; font-size: 13px; } #swap-tip .lg-say { margin-left: 0; } #swap-row .lg-mini { width: 40px; height: 40px; } #swap-stay { padding-right: 10px; }
 }
 
 /* 화면 움직임을 줄이도록 설정한 기기: 흔들림·미끄러짐 없이 짧게 나타났다 사라지기만 한다 */
 @media (prefers-reduced-motion: reduce) {
-  .mon-panel.hit, .on .cut-lines, .on .cut-shine, #catch-dock, .icon-btn.bump { animation: none; } #quick-item { animation: none; }
+  .mon-panel.hit, .on .cut-lines, .on .cut-shine, #catch-dock, #swap-dock, .icon-btn.bump { animation: none; } #quick-item, #swap-btn.bad { animation: none; }
   .loot { animation: calm-loot calc(var(--hold, 900ms) + .5s) linear forwards; } .loot-y, .loot-pic, .loot b, .loot-ray { animation: none; } @keyframes calm-loot { 0%, 100% { opacity: 0; } 14%, 82% { opacity: 1; } }
   .on .vs-side.foe, .on .vs-side.me, .on .vs-mark, .lg-cell.next, .lg-prize .lg-badge, .lg-prize i { animation: none; }
   .cut-band { transform: skewY(-7deg) scaleY(1); opacity: 0; } .cut-art, .cut-art.flip { transform: skewY(7deg); } .cut-text { transform: rotate(-7deg); }

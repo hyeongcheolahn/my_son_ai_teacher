@@ -11,24 +11,26 @@ export class BattleHud {
   constructor(scene) {
     this.scene = scene; this.app = $('app'); this.quiz = $('quiz'); this.top = $('topbar'); this.mode = '';
     const again = () => this.layout(); window.addEventListener('resize', again);
-    if (window.ResizeObserver) { const ro = new ResizeObserver(again); for (const e of [this.quiz, this.top, $('catch-dock'), $('ally-panel')]) ro.observe(e); }
+    if (window.ResizeObserver) { const ro = new ResizeObserver(again); for (const e of [this.quiz, this.top, $('catch-dock'), $('swap-dock'), $('ally-panel')]) ro.observe(e); }
     this.show('battle');
   }
 
-  // 화면 모드: 'quiz' 문제 풀기 / 'battle' 전투만 크게 / 'catch' 전투 + 포켓볼 버튼. delay(ms) 뒤에 바뀐다.
+  // 화면 모드: 'quiz' 문제 풀기 / 'battle' 전투만 크게 / 'catch' 전투 + 볼 고르는 창 / 'swap' 전투 + 포켓몬 고르는 창. delay(ms) 뒤에 바뀐다.
   show(mode, delay = 0) {
     clearTimeout(this._modeT);
     if (delay > 0) { this._modeT = setTimeout(() => this.show(mode), delay); return; }
-    this.mode = mode; if (this.onMode) this.onMode(mode); this.app.classList.toggle('cine', mode !== 'quiz'); this.app.classList.toggle('catching', mode === 'catch'); this.layout();
+    this.mode = mode; if (this.onMode) this.onMode(mode); this.app.classList.toggle('cine', mode !== 'quiz'); this.app.classList.toggle('catching', mode === 'catch' || mode === 'swap'); this.layout();
   }
 
+  // 아래에 떠 있는 고르는 창의 높이(볼 또는 포켓몬, 한 번에 하나만 보인다)
+  dockH() { return Math.round($('catch-dock').offsetHeight + $('swap-dock').offsetHeight); }
   // 상단바·문제창 크기를 재서 CSS와 3D 카메라에 알려 준다(전투가 항상 빈 곳 한가운데에 오게).
   layout() {
-    const H = this.app.clientHeight, top = Math.round(this.top.offsetHeight), q = Math.round(this.quiz.offsetHeight), d = Math.round($('catch-dock').offsetHeight); if (!H) return;
+    const H = this.app.clientHeight, top = Math.round(this.top.offsetHeight), q = Math.round(this.quiz.offsetHeight), d = this.dockH(); if (!H) return;
     this.app.style.setProperty('--top-h', top + 'px'); this.app.style.setProperty('--quiz-h', q + 'px'); this.app.style.setProperty('--dock-h', d + 'px'); this.app.style.setProperty('--ally-w', $('ally-panel').offsetWidth + 'px');
-    this.app.classList.toggle('tight', this.mode === 'quiz' && H - q - top < 185);            // 시계·따라쓰기처럼 키 큰 문제: 체력바를 얇게
-    const bottom = this.mode === 'quiz' ? H - q : this.mode === 'catch' ? H - d : H - 62;
-    const foe = this.mode === 'quiz' ? $('enemy-panel') : null;
+    const room = this.mode === 'quiz' ? H - q - top : 999; for (const [k, h] of [['tight', 185], ['slim', 146], ['full', 62]]) this.app.classList.toggle(k, room < h);      // 시계·따라쓰기처럼 키 큰 문제: 체력바를 얇게 / 더 좁으면 단추들도 한 줄로 / 자리가 없으면 단추를 감춘다
+    const bottom = this.mode === 'quiz' ? H - q : d ? H - d : H - 62;
+    const foe = this.mode === 'quiz' || this.mode === 'swap' ? $('enemy-panel') : null;
     this.scene.setSafeArea(top, Math.max(top + 150, bottom), foe ? { x: foe.offsetLeft, y: foe.offsetTop + foe.offsetHeight } : null);
   }
 
@@ -61,8 +63,8 @@ export class BattleHud {
       let x = Math.max(80, Math.min(W - 80, at.x)), y = Math.min(H * 0.5, at.y), low = this.top.offsetHeight + 74;
       el.className = `loot r${it.rank}`;
       el.innerHTML = `<div class="loot-y"><i class="loot-ray"></i><div class="loot-pic">${it.img}</div><b>${it.rank > 2 ? '<em>🌟 전설의 아이템! 🌟</em>' : it.fresh ? '<em>새 아이템!</em>' : ''}${it.name}</b></div>`; this.app.appendChild(el);
-      if (this.mode === 'catch') {                                          // 볼 고르는 줄과 안내 문구를 가리지 않게. 자리가 모자라면(가로 화면) 옆으로 비킨다
-        const t = el.querySelector('b'), end = H - $('catch-dock').offsetHeight - 6 - t.offsetTop - t.offsetHeight, up = end - $('message-banner').offsetHeight - 8; low -= 34;
+      if (this.dockH()) {                                                   // 고르는 창과 안내 문구를 가리지 않게. 자리가 모자라면(가로 화면) 옆으로 비킨다
+        const t = el.querySelector('b'), end = H - this.dockH() - 6 - t.offsetTop - t.offsetHeight, up = end - $('message-banner').offsetHeight - 8; low -= 34;
         if (up < low) x = Math.min(x, 110); y = Math.min(y, up < low ? end : up);
       }
       y = Math.max(low, y);

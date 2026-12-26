@@ -5,7 +5,7 @@ import { TYPE_COLORS } from './creatures.js';
 import { U, makeNoiseTexture, rgb, mixRgb, clamp01, lerp, rand, ease, V, TAU, calmMotion } from './gfx/common.js';
 import { Stage, PAD_Y } from './gfx/stage.js';
 import { FX, T } from './gfx/fx.js';
-import { Creature, makeBall, warmCreature } from './gfx/creature.js';
+import { Creature, loadArt, makeBall, warmCreature } from './gfx/creature.js';
 import { Post, AutoQuality, LEVELS } from './gfx/post.js';
 import { playMove } from './gfx/moves.js';
 import { playItem } from './gfx/itemfx.js';
@@ -139,6 +139,31 @@ export class BattleScene {
   }
 
   spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); this._whip(11, 0.34); return this.ally; }
+  // 곧 나올지도 모르는 포켓몬의 그림을 미리 받아 둔다
+  preload(def) { loadArt(def.formArt != null ? def.formArt : def.id).catch(() => {}); }
+  // 교체: 내 포켓몬이 붉은 빛이 되어 볼로 돌아가고(0.5초), 새로 던진 볼(0.68초)에서 다음 포켓몬이 나온다(1초). 때는 swap.js의 SEND·CHANGE와 맞춘다.
+  swapAlly(def) {
+    this._endEvolve(); const old = this.ally; if (!old || !old.loaded || old.dead || old.proc) { this.spawnAlly(def); return; }
+    this.preload(def); const fx = this.fx, hand = V(0.55, 0.5, 4.5), home = old.home, tasks = [], S = (this._swp = { over: false, finish: null }), later = (t, fn) => tasks.push(fx.after(t, fn)); let ball = null, fly = false; this._busy(3);
+    const clean = () => { if (ball) { this.actors.remove(ball.g); ball.dispose(); ball = null; } };
+    const put = (pop) => { old.dispose(); const c = (this.ally = this._place(def, 'ally')); fx.after(1, () => { if (!c.loaded) this.camReset(3.4); }); if (pop) c.ready.then((ok) => { if (ok && !c.dead) c.pose(0.36, (m, p) => { m.scale *= 0.12 + 0.88 * ease.outBack(p); m.y += 0.75 * (1 - ease.outQuad(p)); }); }); };   // 볼 자리에서 커지며 내려선다
+    S.finish = () => { if (S.over) return; S.over = true; this._swp = null; fly = false; for (const q of tasks) q.dead = true; clean(); put(false); this.camReset(4); };
+    // 돌아오기: 손에 든 볼에서 붉은 빛이 뻗어 나가 포켓몬을 감싸 데려온다
+    this.say('ball', 'back'); this.cam({ at: old.center(), k: 0.24, zoom: 1.08, rate: 6 }); this.turn({ yaw: -9, low: 0.3, push: 0.06, w: 5 });
+    fx.beam({ from: hand, to: () => (old.dead ? hand : old.center()), color: '#ff4a3a', core: '#ffd0c4', width: 0.26, grow: 0.09, hold: 0.36, fade: 0.1, rough: 0.9 }); fx.light(old.center(), '#ff6a5a', 1.4, 4, 0.5);
+    fx.emit({ n: 34, tile: T.glow, pos: old.center(), r: old.H * 0.4, to: hand, attract: 20, drag: 3, life: [0.3, 0.5], delay: [0.12, 0.34], size: [0.12, 0.03], color: '#ffb0a0', color2: '#ff3a2a' });
+    old.u.uFlashCol.value.copy(rgb('#ff6a5a')); old.pose(0.4, (m, p) => { const e = ease.inCubic(p); m.flash = Math.min(1, p * 4); m.scale *= 1 - e * 0.96; m.x += (hand.x - home.x) * e * 0.5; m.y += 0.9 * e; m.z += (hand.z - home.z) * e * 0.5; m.shadow *= 1 - e; }, { delay: 0.08, done: () => { old.b.alpha = 0; } });
+    later(0.5, () => { this.say('ball', 'shut'); });
+    // 내보내기: 볼이 포물선으로 날아와 열리고, 볼은 손으로 튕겨 돌아간다
+    later(0.68, () => {
+      ball = makeBall(null); const g = ball.g, B = ball, to = V(home.x, home.y + 1.05, home.z + 0.3); this.actors.add(g); g.position.copy(hand); this.say('ball', 'throw'); this.turn({ yaw: 12, low: 0.36, push: 0.08, w: 6 }); fly = true;
+      fx.trail(() => (fly ? g.position : null), { color: '#ff5a4a', width: 0.12, life: 0.2 });
+      tasks.push(fx.tween(0.34, (p, dt) => { g.position.lerpVectors(hand, to, p); g.position.y += Math.sin(p * Math.PI) * 0.75; g.rotation.x -= dt * 18; }, () => {
+        fly = false; g.rotation.set(0.1, Math.atan2(this.camera.position.x - to.x, this.camera.position.z - to.z), 0); this.say('ball', 'out'); fx.flare({ pos: to, color: '#ffffff', size: 1.7, dur: 0.32 }); fx.ring({ pos: to, color: col(def.type), size: 1.6, dur: 0.4 });
+        S.over = true; this._swp = null; put(true); fx.tween(0.14, (p) => B.open(ease.outBack(p))); fx.tween(0.34, (p) => { g.position.lerpVectors(to, hand, ease.inQuad(p)); g.position.y += Math.sin(p * Math.PI) * 0.6; g.scale.setScalar(1 - 0.6 * p); }, clean, { delay: 0.12 });
+      }));
+    });
+  }
   // 새 포켓몬이 나올 때 무대를 휙 돌아본다. 그림이 늦게 와도 1초 뒤에는 정면으로 돌아온다.
   _whip(yaw, low) { if (!this._wt || this.time - this._wt.at > 0.3) this.say('whip'); const T = (this._wt = { at: this.time }); this.turn({ yaw, low, push: 0.08, w: 9.5 }); this.fx.after(1, () => { if (this._wt === T && !T.done) this.camReset(3.4); }); }
   // place: 무대로 쓸 타입(체육관 대결은 관장의 타입으로 끝까지 같은 무대)
@@ -202,7 +227,7 @@ export class BattleScene {
       fx.emit({ n: 70, tile: [T.star4, T.glow, T.star5], pos: at, out: [2, 5.5], drag: 2.2, grav: 1.5, life: [0.7, 1.3], size: [0.2, 0.03], color: '#ffffff', color2: k, spin: [1, 5] }); fx.light(at, k, 2.4, 8, 0.9); this.setDim(1); this.camReset(2.5); done && done(); };
       if (next) go(); else Promise.race([prep, new Promise((r) => setTimeout(r, 1500))]).then(go); }));
   }
-  _endEvolve() { if (this._evo) this._evo.finish(); }
+  _endEvolve() { if (this._evo) this._evo.finish(); if (this._swp) this._swp.finish(); }      // 진화·교체 장면이 남아 있으면 바로 마무리한다
 
   // ---- 포켓볼 --------------------------------------------------------------
   throwPokeball(onShake, onResult, success, ballType) {

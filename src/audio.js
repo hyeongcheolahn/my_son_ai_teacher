@@ -169,6 +169,9 @@ const CUE = {
     bounce: () => { note(a, t, 0.14, { f0: 300, f1: 140, type: 'triangle', vol: 0.6, rise: 0.002 }); air(a, t, 0.05, { f0: 1200, q: 1, vol: 0.2, rise: 0.002 }); note(a, t + 0.2, 0.1, { f0: 320, f1: 160, type: 'triangle', vol: 0.26, rise: 0.002 }); },
     click: () => { many(2, (i) => note(a, t + i * 0.045, 0.05, { f0: 1700 - i * 500, f1: 900, type: 'square', vol: 0.08, rise: 0.001 })); many(3, (i) => note(a, t + 0.1 + i * 0.07, 0.6, { f0: [1319, 1760, 2637][i], type: 'triangle', vol: 0.1 })); },
     pop: () => boom(a, t, 0.7),
+    back: () => { note(a, t, 0.46, { f0: 1700, f1: 300, vol: 0.15, vib: 55, rate: 18, rise: 0.04 }); air(a, t, 0.46, { f0: 2800, f1: 420, q: 1.5, vol: 0.22, rise: 0.05 }); },                                                       // 빛이 되어 볼로 돌아온다
+    throw: () => air(a, t, 0.34, { f0: 420, mid: 1500, f1: 800, q: 1, vol: 0.44, rise: 0.12 }),                                                                                                                                              // 볼을 휙 던진다
+    out: () => { note(a, t, 0.07, { f0: 760, f1: 1500, type: 'square', vol: 0.14, rise: 0.002 }); note(a, t, 0.4, { f0: 420, f1: 1680, vol: 0.16, vib: 40, rate: 16, rise: 0.03 }); air(a, t, 0.4, { f0: 700, f1: 3600, q: 1.3, vol: 0.3, rise: 0.05 }); },   // 볼이 열리며 튀어나온다
   }[v] || (() => {}))(),
   // 아이템을 찾았다. v: 0 흔함 ~ 3 전설(귀할수록 길고 화려하게)
   loot: (a, t, v = 0) => {
