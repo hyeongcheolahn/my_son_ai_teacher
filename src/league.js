@@ -22,6 +22,7 @@ export class League {
     this.g = game;
     this.match = null;                                       // 지금 하는 대결 { o: 상대, k: 몇 번째 포켓몬, right, wrong, again }
     this.resume = null;                                      // 리그 창을 닫으면 이어서 할 일(뒤에 진행 중인 야생 배틀이 있으면 null)
+    this.ending = null;                                      // 대결이 끝나고 결과 창이 뜨기 전까지 { }. 그 사이에 과목을 바꾸면 비워져 결과 창이 뜨지 않는다
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('league-btn', () => { sfx.tap(); this.open(); });
     on('league-x', () => { sfx.tap(); this.close(); });
@@ -33,8 +34,8 @@ export class League {
 
   // ---- 들어오고 나가기 ---------------------------------------------------------
   // 과목을 옮기면 하던 대결을 그만둔다
-  cancel() { this.match = null; this.resume = null; const v = $('vs'); if (v) v.classList.remove('on'); }
-  open() { if (!this.isOpen) return; if (this.match) this.pause(); else this.board(); }
+  cancel() { this.match = this.resume = this.ending = null; const v = $('vs'); if (v) v.classList.remove('on'); }
+  open() { if (!this.isOpen || this.ending) return; if (this.match) this.pause(); else this.board(); }
   close() { $('league-modal').classList.add('hidden'); const r = this.resume; this.resume = null; if (r) r(); }
 
   // 졸업한 지방에 처음 왔을 때 한 번: 초대장
@@ -116,7 +117,7 @@ export class League {
 
   // ---- 대결 -------------------------------------------------------------------
   start(o, uid) {
-    const g = this.g; this.resume = null; g.hideAllModals(); if (uid !== this.state.activeUid) g.switchTo(uid);
+    const g = this.g; this.resume = null; g.hideAllModals(); if (uid !== this.state.activeUid) g.switchTo(uid); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
     const m = this.match = { o, k: 0, right: 0, wrong: 0, again: o.i < peek(this.state, this.subject).n };
     g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); g.hud.show('battle'); g.refreshTop();
     const ms = this.versus(o); setTimeout(() => { if (this.match === m) this.sendOut(); }, ms);
@@ -141,18 +142,18 @@ export class League {
     const g = this.g, m = this.match; if (!m) return; g.showMessage(`${josa(foe.def.name, '은', '는')} 쓰러졌다!`, '#36d36e', 1200);
     g.scene.faint(g.scene.enemy, () => setTimeout(() => {
       if (g.enemy !== foe || this.match !== m) return; m.k++; $('enemy-team').innerHTML = this.balls();
-      if (m.k < m.o.team.length) { g.enemy = this.foe(m.k, foe); this.sendOut(); } else this.win(foe);
+      if (m.k < m.o.team.length) { g.enemy = this.foe(m.k, foe); this.sendOut(); } else this.win();
     }, 260));
   }
 
-  win(foe) {
+  win() {
     const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, own = g.activeOwned(), first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++;
     const key = own.speciesId + (own.form ? ':' + own.form : ''); if (first) { r.n = o.i + 1; r.used = [...r.used.filter((x) => x !== key), key].slice(-6); }
     if (first && champ) { r.hall.push({ t: Date.now(), round: r.round, team: r.used }); r.used = []; }
     const items = []; if (first) for (let i = 0; i < (champ ? 3 : 1); i++) items.push(g.bag.roll(100, { lucky: true, quiet: true })); else { const x = g.bag.roll(50, { quiet: true }); if (x) items.push(x); }
     const xp = !first ? 5 : champ ? 25 : o.kind === 'elite' ? 15 : 10, sticker = first ? g._grantSticker(champ ? 3 : 2, true) : null;
     sfx.fanfare(); g.showMessage(`🎉 ${josa(o.name, '을', '를')} 이겼다!`, '#ffd23f', 1900); g.scene.screenShake(0.2, 0.4); g.gainXp(xp); g._award({}); g.refreshTop(); storage.save(st);
-    this.resume = () => g.betweenBattle(); setTimeout(() => { if (g.enemy === foe) this.won(o, m, { items, xp, sticker }, first); }, 1700);
+    const end = this.ending = {}; setTimeout(() => { if (this.ending !== end) return; this.ending = null; this.resume = () => g.betweenBattle(); this.won(o, m, { items, xp, sticker }, first); }, 1700);
   }
   won(o, m, got, first) {
     const g = this.g, s = this.subject, r = record(this.state, s), champ = o.kind === 'champ', gym = o.kind === 'gym', nx = r.n < STEPS ? opponent(s, r.n, r.round) : null, hall = r.hall[r.hall.length - 1];
@@ -162,22 +163,21 @@ export class League {
     this.show(`<div class="lg-prize"><i></i>${badgeImg(s, o)}</div><h2>${esc(title)}</h2>${more ? `<p class="lg-more-txt">${more}</p>` : ''}
       ${first && champ && hall ? `<div class="lg-fame big">${hall.team.map((t) => { const [id, f] = t.split(':'), d = findDefAnywhere(id), x = f && superForm(id, f); return d ? pic(x ? { ...d, formArt: x.art, name: x.name } : d, 'lg-mini') : ''; }).join('')}</div>` : ''}
       <p class="modal-sub">맞힌 문제 ${m.right}개${m.wrong ? ` · 틀린 문제 ${m.wrong}개` : ' · 하나도 안 틀렸어요!'}</p>
-      <div class="lg-got">${got.items.map((x) => `<div style="--rc:${rarityColor(x.rarity)}">${itemImg(x.id)}<span>${x.name}${x.n > 1 ? ` ×${x.n}` : ''}</span></div>`).join('')}${got.sticker ? `<div style="--rc:${rarityColor(got.sticker.rarity)}"><u>${got.sticker.emoji}</u><span>${esc(got.sticker.name)} 스티커</span></div>` : ''}<div><u>⭐</u><span>경험치 +${got.xp}</span></div></div>
+      <div class="lg-got">${got.items.map((x) => `<div style="--rc:${rarityColor(x.rarity)}">${itemImg(x.id)}<span>${x.name}${x.n > 1 ? ` ×${x.n}` : ''}</span></div>`).join('')}${got.sticker ? `<div style="--rc:${rarityColor(got.sticker.rarity)}"><u>${got.sticker.emoji}</u><span>${esc(got.sticker.name)} 스티커</span></div>` : ''}<div><u>💪</u><span>경험치 +${got.xp}</span></div></div>
       <button class="big-action lg-go">${nx ? `⚔️ 다음 상대: ${esc(nx.name)}` : '🏆 리그 보기'}</button><button class="lg-wild">🌿 야생 포켓몬 만나러 가기</button>`, {
       '.lg-go': () => { if (nx) this.prep(nx.i); else this.board(); },
       '.lg-wild': () => this.close(),
     }, true);
-    sfx.catch();
   }
 
   // 기회를 다 썼다. 잃는 것은 없다.
-  lose(foe) {
+  lose() {
     const g = this.g, m = this.match; if (!m) return; const o = m.o, used = g.activeOwned(), mine = this.state.owned.map((x) => ({ x, d: g.displayDef(x) })).filter((y) => y.d).sort((a, b) => this.match2(b.d, o) - this.match2(a.d, o) || b.x.lv - a.x.lv)[0], now = this.match2(g.activeDef(), o);
     this.match = null; g.locked = true; g.hud.show('battle'); $('transform-btn').classList.add('hidden'); sfx.escape(); g.showMessage('⏳ 기회를 다 썼어요!', '#ff9a8a', 1500); g.refreshTop(); storage.save(this.state);
     const tip = mine && mine.x !== used && this.match2(mine.d, o) > now ? `<b>${mine.d.name}</b>${josa(mine.d.name, '을', '를').slice(mine.d.name.length)} 내보내면 더 유리해요!` : '틀린 문제는 위쪽 📝 복습에서 다시 볼 수 있어요. 한 번 보고 다시 도전해 봐요!';
-    this.resume = () => g.betweenBattle();
+    const end = this.ending = {};
     setTimeout(() => {
-      if (g.enemy !== foe) return;
+      if (this.ending !== end) return; this.ending = null; this.resume = () => g.betweenBattle();
       this.show(`<div class="lg-prize off">${badgeImg(this.subject, o)}</div><h2>아쉽다! 다음엔 이길 수 있어!</h2><p class="lg-more-txt">쓰러뜨린 포켓몬 ${m.k} / ${o.team.length}</p><div class="teach-explain td-text">💡 ${tip}</div>
         <button class="big-action lg-go">💪 다시 도전!</button><button class="lg-wild">🌿 연습하고 올래요</button>`, { '.lg-go': () => this.prep(o.i), '.lg-wild': () => this.close() }, true);
     }, 1400);

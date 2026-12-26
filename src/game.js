@@ -995,7 +995,7 @@ export class Game {
     this.setEnemyTurns();
     if (this.enemy.turnsLeft <= 0) {                                       // 공격이 가라앉은 뒤에 도망간다
       const foe = this.enemy; this.locked = true;
-      setTimeout(() => { if (this.enemy !== foe) return; if (foe.trainer) this.league.lose(foe); else this.enemyFlees(); }, 400);
+      setTimeout(() => { if (this.enemy !== foe) return; if (foe.trainer) this.league.lose(); else this.enemyFlees(); }, 400);
       return true;
     }
     if (this.enemy.turnsLeft <= 2) this.showMessage(this.enemy.trainer ? `⏳ 남은 기회 ${this.enemy.turnsLeft}번! 힘내자!` : `⚠️ ${C.josa(this.enemy.def.name, '이', '가')} 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
