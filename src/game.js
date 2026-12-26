@@ -14,7 +14,7 @@ import { getStrokes } from './data/strokes.js';
 import { SHAPES_STAGES } from './data/extra4.js';
 import { speak, speakSupported, speakFriendly } from './tts.js';
 import { buildAnalysis, buildReportText, dayKey } from './analytics.js';
-import { explainQuestion, hintQuestion } from './teach.js';
+import { explainQuestion, hintQuestion, speakable } from './teach.js';
 import { ACHIEVEMENTS, checkAchievements, achievementProgress } from './achievements.js';
 import { STICKERS, drawSticker, addSticker, rarityColor, rarityLabel } from './stickers.js';
 import { playRandomMiniGame } from './minigames.js';
@@ -32,6 +32,9 @@ function shuffleArr(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+// 문제 글의 길이에 맞는 글씨 크기, 보기가 길면 한 줄에 하나씩
+const textSize = (t) => { const n = [...String(t)].length + 5 * (String(t).split('\n').length - 1); return n > 62 ? 'tiny long' : n > 34 ? 'tiny' : n > 12 ? 'small' : ''; };
+const longChoices = (cs) => ((cs || []).some((c) => String(c).length > 13) ? ' long' : '');
 const escapeText = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -444,9 +447,7 @@ export class Game {
   // 문제 글 + 읽어주기(🔊) 버튼 표시. 영어 단어/따라쓰기는 자동으로 읽어 준다.
   applyQuestionText(q) {
     const qEl = $('question');
-    const len = String(q.text).length;
-    qEl.classList.toggle('small', len > 12 && len <= 34);
-    qEl.classList.toggle('tiny', len > 34);
+    qEl.className = textSize(q.text);
     const sp = this.questionSpeak(q);
     qEl.innerHTML = escapeText(q.text) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
     if (sp) {
@@ -458,10 +459,11 @@ export class Game {
   // 무엇을 읽어줄지 결정: 영어 단어가 있으면 그 단어(영어 발음), 따라쓰기는 글자, 그 외엔 문제 전체
   questionSpeak(q) {
     if (!speakSupported()) return null;
+    if (q.say) return q.say;
     if (q.kind === 'trace') return { text: q.glyph, lang: /[A-Za-z]/.test(q.glyph) ? 'en-US' : 'ko-KR', auto: true };
     const m = String(q.text).match(/'([A-Za-z][A-Za-z .'-]*)'/);
     if (m) return { text: m[1], lang: 'en-US', auto: true };
-    return { text: q.text, lang: 'ko-KR', auto: false };
+    return { text: speakable(q.text), lang: 'ko-KR', auto: false };
   }
 
   nextQuestion() {
@@ -477,7 +479,7 @@ export class Game {
     if (this.q.kind === 'clock') { this.renderClock(this.q); this.refreshTransformBtn(); this._maybeLesson(); return; }
     const isText = typeof this.q.answer !== 'number';
     const box = $('choices');
-    box.className = 'choices';
+    box.className = 'choices' + longChoices(this.q.choices);
     box.innerHTML = '';
     for (const c of (this.q.choices || [])) {
       const btn = document.createElement('button');
@@ -566,7 +568,7 @@ export class Game {
   showMiniLesson(skill) {
     // 설명 가능한 예시 문제 하나 고르기 (수학은 깔끔한 계산식으로)
     let sample = null;
-    try { if (skill && skill.op != null) sample = mathQuestion((this.engine.state && this.engine.state.current) || 0); } catch {}
+    try { if (skill && skill.op != null) sample = mathQuestion((this.engine.state && this.engine.state.current) || 0, Math.random, 1, 'plain'); } catch {}
     if (!explainQuestion(sample)) {
       for (let i = 0; i < 8; i++) {
         const s = this.engine.nextQuestion();
@@ -584,11 +586,11 @@ export class Game {
   }
 
   showTeach(q, onDone, reveal) {
-    // 기본은 '힌트'만(정답 비공개). 3번 이상 틀리면(reveal) 정답+설명 공개.
-    const ex = reveal ? explainQuestion(q) : hintQuestion(q);
+    // 처음 틀리면 생각할 거리, 두 번째는 조금 더 자세한 힌트(정답 비공개). 3번 이상 틀리면(reveal) 정답+설명 공개.
+    const again = this._wrongCount >= 2, ex = reveal ? explainQuestion(q) : hintQuestion(q, this._wrongCount, this.lastWrong);
     if (!ex) { if (onDone) onDone(); return; } // 설명 없는 유형(따라쓰기 등)은 그냥 진행
     const body = `<div class="teach-explain"><div class="teach-explain-title">${ex.title}</div>${ex.html}</div>`;
-    const title = reveal ? '정답을 같이 볼까? 💡' : '앗! 힌트를 줄게 🤔';
+    const title = reveal ? '정답을 같이 볼까? 💡' : again ? '조금만 더 알려 줄게 🤗' : '앗! 힌트를 줄게 🤔';
     const btn = reveal ? '알겠어! 다시 풀기 ▶' : '힌트 보고 다시! ▶';
     this._openTeach(title, body, btn, onDone, q, this.lastWrong, ex.speak, !reveal);
   }
@@ -1356,9 +1358,9 @@ export class Game {
     const isText = typeof item.answer !== 'number';
     body.innerHTML = `
       <div class="review-progress">${this.reviewPos + 1} / ${session.length}</div>
-      <div class="review-q${String(item.text).length > 12 ? ' small' : ''}">${escapeText(item.text)}</div>
+      <div class="review-q ${textSize(item.text)}">${escapeText(item.text)}</div>
       ${item.clock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
-      <div class="review-choices">
+      <div class="review-choices${longChoices(choices)}">
         ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
       </div>`;
     body.querySelectorAll('.choice').forEach((btn) => {
@@ -1414,13 +1416,12 @@ export class Game {
     const item = this.examQs[this.examPos];
     const choices = shuffleArr([...item.choices]);
     const isText = typeof item.answer !== 'number';
-    const qlen = String(item.text).length;
     const isClock = item.kind === 'clock';
     body.innerHTML = `
       <div class="exam-progress">시험 ${this.examPos + 1} / ${this.examQs.length} · 맞은 개수 ${this.examScore}</div>
-      <div class="review-q${qlen > 34 ? ' tiny' : qlen > 12 ? ' small' : ''}">${escapeText(item.text)}</div>
+      <div class="review-q ${textSize(item.text)}">${escapeText(item.text)}</div>
       ${isClock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
-      <div class="review-choices">
+      <div class="review-choices${longChoices(choices)}">
         ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
       </div>`;
     if (isClock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
