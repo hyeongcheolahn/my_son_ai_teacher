@@ -79,8 +79,9 @@ const BODY_F = /* glsl */`
 
 const ghosts = [];
 export class Creature {
-  constructor(root, def, home, side) {
-    this.def = def; this.home = home.clone(); this.side = side; this.loaded = false; this.dead = false; this.artId = artOf(def);
+  // size: 보스 배틀에서 커다란 보스와 작게 모여 선 세 마리의 크기
+  constructor(root, def, home, side, size = 1) {
+    this.def = def; this.home = home.clone(); this.side = side; this.size = size; this.loaded = false; this.dead = false; this.artId = artOf(def);
     this.H = 2; this.W = 2; this.phase = Math.random() * TAU; this.t = 0; this.hover = def.type === 'flying' || def.type === 'ghost' ? 0.22 : 0; this.big = !!(def.isLegendary || def.formArt != null || (def.scale || 1) > 1.4);
     this.b = { x: 0, y: 0, z: 0, sx: 1, sy: 1, lean: 0, rot: 0, alpha: 0, flash: 0, dissolve: 0, status: 0, tint: 0, scale: 1, shadow: 1, breath: 1 };
     this.m = { ...this.b }; this.poses = []; this.jit = 0; this.base = 0;
@@ -96,7 +97,7 @@ export class Creature {
     this.u = { ...shared, uAlpha: f(1), uFlash: f(0), uDissolve: f(0), uCrystal: f(0), uRimK: f(0.42), uStatus: f(0), uTint: f(0), uGlowPass: U.uGlowPass, uAspect: f(1), uRimDir: f(new THREE.Vector2(0.6, 0.8)), uFlashCol: c('#ffffff'), uRim: c('#ffffff'), uDisCol: c(type), uCrysCol: c(type), uStatusCol: c(type), uTintCol: c('#8a90b8'), uFxPos: U.uFxPos, uFxCol: U.uFxCol };
     const over = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide };
     this.body = new THREE.Mesh(PLANE, new THREE.ShaderMaterial({ ...over, depthWrite: true, uniforms: this.u, vertexShader: BODY_V + 'void main(){ vUv = artUv(position); vH = position.y; vec4 w = modelMatrix * vec4(bodyPos(position), 0.0, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: BODY_F }));
-    this.body.renderOrder = 6; this.body.layers.enable(GLOW_LAYER);
+    this.body.renderOrder = 6; this.body.layers.enable(GLOW_LAYER); this.body.frustumCulled = false;   // 크기는 셰이더에서 정하므로 화면 밖 판정이 틀린다(카메라가 위를 보면 몸이 사라진다)
     // 바닥에 드리운 실루엣 그림자: 발에서 멀수록 흐려진다
     this.shU = { ...shared, uK: f(0.4), uDir: f(new THREE.Vector2(0.45, -0.3)), uLift: f(0) };
     this.shadow = new THREE.Mesh(PLANE, new THREE.ShaderMaterial({ ...over, depthWrite: false, uniforms: this.shU, vertexShader: BODY_V + 'uniform vec2 uDir; uniform float uLift; void main(){ vUv = artUv(position); vH = position.y; vec2 q = bodyPos(position); vec3 o = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz; vec3 r = normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz); float s = length((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz); vec3 w = o + r * q.x * s + vec3(uDir.x, 0.0, uDir.y) * q.y * s; w.y = o.y - uLift + 0.012; gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0); }',
@@ -124,12 +125,12 @@ export class Creature {
     try { const t = await loadArt(this.artId); if (this.dead) return false; hold(this.artId, 1); this.held = this.artId; this._apply(t, this.def); this.loaded = true; return true; } catch { return this.dead ? false : this._fallback(); }
   }
   _apply(t, def) {
-    const b = t.userData.box, w = b.x1 - b.x0, h = b.y1 - b.y0; const far = this.side === 'enemy' ? 1.18 : 1; let k = 2.5 * (def.scale || 1) * far; const mw = (this.big ? 3.1 : 2.75) * far, mh = (this.big ? 3.55 : 3.1) * far; k *= Math.min(1, mw / (k * w), mh / (k * h));
+    const b = t.userData.box, w = b.x1 - b.x0, h = b.y1 - b.y0; const far = this.side === 'enemy' ? 1.18 : 1; let k = 2.5 * (def.scale || 1) * far; const mw = (this.big ? 3.1 : 2.75) * far, mh = (this.big ? 3.55 : 3.1) * far; k *= Math.min(1, mw / (k * w), mh / (k * h)) * this.size;
     this.W = k * w; this.H = k * h; this.su.map.value = t; this.su.uSize.value.set(this.W, this.H); this.su.uBox.value.set(b.x0, 1 - b.y0, b.x1, 1 - b.y1); this.u.uAspect.value = 1; this.su.uFlip.value = facesRight(artOf(def)) === (this.side === 'enemy') ? 0 : 1;
     if (def.tera) this._tera(def); else if (this.crown) { this.group.remove(this.crown); this.crown = null; this.u.uCrystal.value = 0; }
   }
   _fallback() { // 도형 모델(그림 실패 시)
-    const g = buildFallback(this.def); this.proc = g; this.H = 2.1 * (this.def.scale || 1); this.W = 2 * (this.def.scale || 1); this.body.visible = this.shadow.visible = this.aura.visible = false; this.group.add(g); this.loaded = true; return true;
+    const g = buildFallback(this.def); this.proc = g; this.H = 2.1 * (this.def.scale || 1) * this.size; this.W = 2 * (this.def.scale || 1) * this.size; this.body.visible = this.shadow.visible = this.aura.visible = false; this.group.add(g); this.loaded = true; return true;
   }
   // 진화 연출 중 그림만 바꿔 끼우기
   async prepare(def) { const id = artOf(def); const t = await loadArt(id); return { t, def, id }; }
@@ -174,7 +175,7 @@ export class Creature {
     if (this.crown) { this.crown.position.set(0, this.H * m.sy * 0.93 + 0.1 + Math.sin(this.t * 1.6) * 0.045, 0.08); this.crown.visible = m.flash < 0.6 && m.dissolve < 0.2; this.crown.scale.setScalar(clamp01(m.alpha) * Math.min(1.15, 0.45 + this.W * 0.22)); }
   }
   _procUpdate(dt) {
-    const u = this.proc.userData, m = this.m; this.proc.scale.set((this.def.scale || 1) * m.sx, (this.def.scale || 1) * m.sy * (1 + Math.sin(this.t * 2.6) * 0.02), this.def.scale || 1); this.proc.rotation.z = -m.lean * 0.6;
+    const u = this.proc.userData, m = this.m, z = (this.def.scale || 1) * this.size; this.proc.scale.set(z * m.sx, z * m.sy * (1 + Math.sin(this.t * 2.6) * 0.02), z); this.proc.rotation.z = -m.lean * 0.6;
     u.blink -= dt; if (u.blink <= 0) { u.nextBlink -= dt; if (u.nextBlink <= 0) { u.blink = 0.12; u.nextBlink = 2 + Math.random() * 3; } } const es = u.blink > 0 ? 0.1 : 1; for (const e of u.eyes) e.scale.y = e.scale.y * 0.6 + (e === u.eyes[0] || e === u.eyes[3] ? 1.25 : 1) * es * 0.4;
     const a = clamp01(m.alpha * (1 - m.dissolve)); this.proc.traverse((o) => { if (o.isMesh && o.material) { o.material.transparent = a < 0.99; o.material.opacity = a; if (o.material.emissive && !o.material.userData.keep) o.material.emissive.setScalar(clamp01(m.flash) * 0.8); } });
   }

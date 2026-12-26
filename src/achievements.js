@@ -3,6 +3,7 @@
 import { ITEMS, kindsFound } from './data/items.js';
 import { shinyKinds } from './data/shiny.js';
 import { heartsOf } from './data/care.js';
+import { BOSSES, beaten } from './data/boss.js';
 import { BABIES, hatchedKinds } from './data/eggs.js';
 import { LEAGUE_COUNT, badgesTotal, bestBadges, championRegions } from './data/league.js';
 
@@ -37,6 +38,9 @@ export const ACHIEVEMENTS = [
   { id: 'mission_7', icon: '🗝️', title: '미션 마스터', desc: '미션을 모두 이룬 날 7일', check: (s) => (s.missionDays || 0) >= 7 },
   { id: 'care_first', icon: '💗', title: '토닥토닥', desc: '포켓몬을 처음 쓰다듬어 줬어요', check: (s) => (s.pets || 0) >= 1 },
   { id: 'care_best', icon: '💞', title: '최고의 단짝!', desc: '한 포켓몬의 하트 5개를 모두 채웠어요', check: (s) => (s.owned || []).some((o) => heartsOf(o) >= 5) },
+  { id: 'boss_first', icon: '🐲', title: '보스를 이겼다!', desc: '세 마리가 힘을 합쳐 보스를 처음 이겼어요', check: (s) => beaten(s).length >= 1 },
+  { id: 'boss_4', icon: '⚔️', title: '최강의 팀!', desc: '서로 다른 보스 4종 이기기', check: (s) => beaten(s).length >= 4 },
+  { id: 'boss_all', icon: '🐉', title: '전설을 넘어서', desc: `보스 ${BOSSES.length}종 모두 이기기`, check: (s) => beaten(s).length >= BOSSES.length },
   { id: 'exam_pass', icon: '📝', title: '시험 합격!', desc: '종합 시험을 통과했어요', check: (s, c) => !!c.examPassed },
   { id: 'perfect_exam', icon: '💯', title: '만점왕!', desc: '시험에서 모두 맞혔어요', check: (s, c) => !!c.perfectExam },
   { id: 'first_graduate', icon: '🏆', title: '첫 졸업!', desc: '전설을 잡고 졸업했어요', check: (s) => Object.keys(s.graduated || {}).length >= 1 },

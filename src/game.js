@@ -15,6 +15,8 @@ import { Egg } from './egg.js';
 import { Mission } from './mission.js';
 import { Care } from './care.js';
 import { heartsOf } from './data/care.js';
+import { Boss } from './boss.js';
+import { TIRED } from './data/boss.js';
 import { POWER, Power } from './power.js';
 import { artOf, artUrl } from './data/dex.js';
 import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
@@ -87,6 +89,7 @@ export class Game {
     this.power = new Power(this);     // 센 기술 도전: 어려운 문제를 맞히면 힘이 두 배
     this.mission = new Mission(this); // 오늘의 미션 세 개와 선물 상자
     this.care = new Care(this);       // 포켓몬 돌보기: 쓰다듬기·열매·하트
+    this.boss = new Boss(this);       // 보스 배틀: 내 포켓몬 셋이 커다란 전설과 싸운다
     this.bindUI();
     this.applyProfile();
     this.updateReviewBadge();
@@ -224,7 +227,7 @@ export class Game {
     const mine = this.state.owned.filter((o) => subject === 'random' || o.subject === cs || o.subject === 'egg');      // 알에서 태어난 포켓몬은 어느 지방에나 함께 간다
     if (mine.length && !mine.some((o) => o.uid === this.state.activeUid)) this.state.activeUid = (mine.find((o) => left && o.uid === left.lead) || mine.find((o) => o.subject === cs) || mine[0]).uid;
 
-    this.league.cancel(); this.egg.stop(); this.mission.stop(); this.care.stop();
+    this.league.cancel(); this.egg.stop(); this.mission.stop(); this.care.stop(); this.boss.stop();
     this.hideAllModals();
     if (left) this.swap.put(left);
     this.setActiveAlly(left ? left.hp : 100);
@@ -342,7 +345,7 @@ export class Game {
     const foe = this.enemy, wasOpen = !this.locked;
     this.locked = true;
     this.hud.show('battle');
-    this.hud.setAlly(disp);
+    this.hud.setAlly(disp); this.boss.draw();
     this.scene.evolveAlly(disp, () => sfx.levelup());
     const card = this.skill.learned(o, was, 2300);                        // 모습이 드러나면 '○○를 배웠다!'
     setTimeout(() => {
@@ -411,6 +414,7 @@ export class Game {
     chance *= Math.max(0.3, 1 - (enemy.lv || 1) * 0.025);    // 고레벨 페널티 강화
     if (enemy.isLegendary) chance *= 0.3;                    // 전설은 훨씬 낮음
     if (enemy.shiny) chance *= SHINY_CATCH;                  // 색이 다른 포켓몬은 조금 더 잘 잡힌다
+    if (enemy.boss) chance *= TIRED;                         // 보스는 싸우느라 지쳐 있다
     return Math.max(0.04, Math.min(0.85, chance));
   }
 
@@ -427,7 +431,7 @@ export class Game {
 
   // 상대 foe에게 한 번 맞을 때 내 포켓몬 o가 잃는 체력
   hurtBy(o, foe) {
-    const d = this.displayDef(o), eff = d ? C.effectiveness(foe.def.type, d.type) : 1;
+    const d = this.displayDef(o), eff = d ? C.effectiveness(foe.def.type, d.type) : 1; if (foe.boss) return this.boss.hurt(eff);
     return 15 * eff * Math.max(0.6, Math.min(1.7, 1 + ((foe.lv || 1) - (o ? o.lv : 1)) * 0.05));
   }
 
@@ -440,8 +444,9 @@ export class Game {
 
   // 지금 문제 단계에 맞는 야생의 레벨(알에서 태어난 포켓몬도 이 레벨부터)
   wildLevel() { return 3 + (this.engine.state.current || 0) * 2 + Math.floor(Math.random() * 3); }
+  comeHome() { const back = this.swap.home(); if (back != null) this.setActiveAlly(back); }
   spawnWild() {
-    const back = this.swap.home(); if (back != null) this.setActiveAlly(back);   // 지난 배틀에서 교체했으면 원래 포켓몬이 돌아온다
+    this.comeHome();   // 지난 배틀에서 교체했으면 원래 포켓몬이 돌아온다
     const subject = this.state.currentSubject;
     const cs = C.creatureSubject(subject);
     const graduation = this.graduating();
@@ -495,12 +500,12 @@ export class Game {
 
   // 상대 정보창(이름·타입·체력·남은 기회, 리그 대결이면 남은 포켓몬)을 지금 상대에 맞춘다
   showEnemy() {
-    const { def, lv, trainer } = this.enemy, badge = $('enemy-type'), team = $('enemy-team');
+    const { def, lv, trainer, boss } = this.enemy, badge = $('enemy-type'), team = $('enemy-team');
     this.hud.tint('enemy-panel', def.type);
-    $('enemy-name').textContent = tagOf(def, lv);
+    $('enemy-name').textContent = (boss ? '👑 ' : '') + tagOf(def, lv);
     badge.textContent = C.typeLabel(def.type) + (!trainer && this.mission.wants(def) ? ' 🎯' : '');      // 🎯 오늘의 미션에서 찾는 타입
     badge.style.background = C.typeColor(def.type);
-    if (team) { team.classList.toggle('hidden', !trainer); team.innerHTML = trainer ? this.league.balls() : ''; }
+    if (team) { team.className = trainer ? '' : boss ? 'stars' : 'hidden'; team.innerHTML = trainer ? this.league.balls() : boss ? this.boss.stars() : ''; }
     this.setEnemyEnergy();
     this.setEnemyTurns();
   }
@@ -530,8 +535,9 @@ export class Game {
     if (this.exit.hold(() => this.nextQuestion())) return;   // 나가기 창이 떠 있으면 닫을 때까지 기다린다
     if (this.skill.hold(() => this.nextQuestion())) return;  // 방금 배운 기술이 있으면 먼저 보여 준다
     // 단계 정답을 다 모았으면 → 다음 일반 문제 대신 "종합 시험" 시작
-    if (this.pendingExam && !this.inExam && !this.league.match) { this.pendingExam = false; this.startExam(); return; }   // 리그 대결 중이면 끝난 뒤에
+    if (this.pendingExam && !this.inExam && !this.league.match && !this.boss.on) { this.pendingExam = false; this.startExam(); return; }   // 리그 대결이나 보스 배틀 중이면 끝난 뒤에
     if (this.swap.before()) return;   // 불리한 상대면 누구로 바꿀지 먼저 묻는다
+    this.boss.before();               // 보스 배틀이면 다음 친구가 앞으로 나온다
     bankOptions.listen = speakSupported() && !sfx.isMuted();   // 듣기 문제는 들을 수 있을 때만
     this.q = this.league.match ? this.league.question() : this.engine.nextQuestion();
     if (this.enemy) this.enemy.q = this.q;
@@ -602,7 +608,7 @@ export class Game {
     if (this.state.log.length > 1000) this.state.log.shift();
     const res = correct || !hard ? this.engine.record(this.q.skillId, correct, time) : null;      // 도전하다 틀린 것은 단원 성적에 넣지 않는다
     const promoted = null;
-    if (res && res.exam) { this.pendingExam = true; if (!this.league.match) this.showMessage('이번 단계 끝! 종합 시험 도전! 📝', '#ffd23f', 1500); }
+    if (res && res.exam) { this.pendingExam = true; if (!this.league.match && !this.boss.on) this.showMessage('이번 단계 끝! 종합 시험 도전! 📝', '#ffd23f', 1500); }
     if (correct) {
       this.state.totalCorrect++;
       if (this.enemy && !hard) this.enemy.q = null;   // 맞힌 문제는 이어 할 때 다시 내지 않는다(도전 문제를 맞혔으면 풀던 문제가 남아 있다)
@@ -966,7 +972,7 @@ export class Game {
     const allyType = (allyDef && allyDef.type) || 'normal'; // 공격은 공격자(내 포켓몬) 특성으로
     const eff = C.effectiveness(allyType, foe.def.type);                  // 타입 상성
     const o = this.activeOwned();
-    const dmg = (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1) * (hard ? POWER : 1);   // boost: 플러스파워
+    const dmg = foe.boss ? this.boss.damage(eff, hard ? POWER : 1) : (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1) * (hard ? POWER : 1);   // boost: 플러스파워
     const willFaint = foe.energy - dmg <= 0, fin = willFaint || hard;
     const power = (eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 타격음 크기
     const move = this.skill.pick(o, fin), look = move.type || allyType; // 마지막 일격은 필살기. look: 다른 타입인 전설의 기술(에어로블라스트 등)은 그 타입의 빛깔로
@@ -975,20 +981,17 @@ export class Game {
       if (this.enemy !== foe) { done(false); return; }                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
       const r = this.scene.attack('ally', look, () => {
         if (this.enemy !== foe) return;
-        sfx.hit(look, power, fin);
-        foe.energy = Math.max(0, foe.energy - dmg);
-        this.setEnemyEnergy(true);
+        const was = foe.energy; sfx.hit(look, power, fin);
+        foe.energy = Math.max(0, was - dmg);
+        this.setEnemyEnergy(true); if (foe.boss) this.boss.cracked(was);
         this.hud.damage('enemy', dmg, fin ? 2 : eff); if (eff >= 2) this.mission.hit('super');
         const lab = C.effectivenessLabel(eff);
         if (lab && foe.energy > 0 && look === allyType) this.showMessage(lab.text, lab.color, 1000);
         if (foe.energy <= 0 && foe.trainer) setTimeout(() => { if (this.enemy === foe) this.league.down(foe); }, Math.max(900, r.total - r.impact - 250));
-        else if (foe.energy <= 0) {
-          this.showMessage(foe.isLegendary ? '지금이야! 볼을 골라 던져!' : '기절 직전! 볼을 골라 던져!', '#36d36e', 2000);
-          setTimeout(() => { if (this.enemy === foe) { this.scene.weaken(); this.bag.won(foe); this.showCatch(); } }, Math.max(900, r.total - r.impact - 250));
-        }
+        else if (foe.energy <= 0) this.downed(foe, Math.max(900, r.total - r.impact - 250));
       }, { finisher: fin, power: power * this.skill.grand(o) * (hard ? 1.2 : 1), move });
       sfx.cast(look, r.impact / 1000, fin);
-      setTimeout(() => done(this.enemy === foe), Math.max(r.impact + 450, r.total - 220)); // 연기가 걷히는 동안 다음 문제를 준비
+      setTimeout(() => { if (foe.boss && this.enemy === foe) this.boss.after(hard, done); else done(this.enemy === foe); }, Math.max(r.impact + 450, r.total - 220)); // 연기가 걷히는 동안 다음 문제를 준비
     };
     // 정답 표시를 잠깐 보여 준 뒤 문제창을 내리고 공격한다. 필살기는 컷인이 먼저 나온다.
     this.hud.show('battle', 170); if (hard) this.scene.charged(false);
@@ -999,6 +1002,15 @@ export class Game {
       this.showMessage(`${who}의 ${move.name}!`, '#fff', 1300);
       setTimeout(attack, 140);
     }
+  }
+
+  // 야생 포켓몬의 체력이 다 떨어졌다 → ms 뒤에 볼 고르는 창. 보스를 이겼으면 셋이 기뻐하는 장면부터
+  downed(foe, ms) {
+    const on = () => this.enemy === foe, name = foe.def.name; this.showMessage(foe.boss ? `🎉 ${C.josa(name, '을', '를')} 이겼다!` : foe.isLegendary ? '지금이야! 볼을 골라 던져!' : '기절 직전! 볼을 골라 던져!', foe.boss ? '#ffd23f' : '#36d36e', foe.boss ? 2400 : 2000);
+    setTimeout(() => {
+      if (!on()) return; this.scene.weaken(); this.bag.won(foe); if (!foe.boss) { this.showCatch(); return; } storage.save(this.state);
+      setTimeout(() => { if (!on()) return; this.showCatch(); this.showMessage(`${C.josa(name, '은', '는')} 지쳤어! 볼을 골라 던져!`, '#36d36e', 2000); }, 1700);
+    }, ms);
   }
 
   enemyCounter(done) {
@@ -1022,6 +1034,7 @@ export class Game {
         if (this.allyHP <= 0) {
           setTimeout(() => {
             if (this.enemy !== foe || this.care.endure(foe) || this.bag.revive()) return;           // 친해진 포켓몬은 가끔, 기력의조각이 있으면 언제나 버텨 낸다
+            if (foe.boss) { this.boss.fell(foe); return; }                                              // 보스 배틀에서는 쉬러 가고 다음 친구가 나온다
             foe.fainted = true;
             this.scene.faint(this.scene.ally, () => {
               if (this.enemy !== foe) return;
@@ -1064,15 +1077,15 @@ export class Game {
 
   // 질문 한도를 1 줄이고, 다 떨어지면 야생을 도망시킨다(도망시켰으면 true).
   _consumeTurn() {
-    if (!this.enemy || this.inExam || (this.pendingExam && !this.enemy.trainer)) return false;
-    this.enemy.turnsLeft = (this.enemy.turnsLeft || 0) - 1;
+    if (!this.enemy || this.inExam || (this.pendingExam && !this.enemy.trainer && !this.enemy.boss)) return false;
+    this.enemy.turnsLeft = Math.max(0, (this.enemy.turnsLeft || 0) - 1);
     this.setEnemyTurns();
     if (this.enemy.turnsLeft <= 0) {                                       // 공격이 가라앉은 뒤에 도망간다
       const foe = this.enemy; this.locked = true;
-      setTimeout(() => { if (this.enemy !== foe) return; if (foe.trainer) this.league.lose(); else this.enemyFlees(); }, 400);
+      setTimeout(() => { if (this.enemy !== foe) return; if (foe.trainer) this.league.lose(); else if (foe.boss) this.boss.lose(); else this.enemyFlees(); }, 400);
       return true;
     }
-    if (this.enemy.turnsLeft <= 2) this.showMessage(this.enemy.trainer ? `⏳ 남은 기회 ${this.enemy.turnsLeft}번! 힘내자!` : `⚠️ ${C.josa(this.enemy.def.name, '이', '가')} 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
+    if (this.enemy.turnsLeft <= 2) this.showMessage(this.enemy.trainer || this.enemy.boss ? `⏳ 남은 기회 ${this.enemy.turnsLeft}번! 힘내자!` : `⚠️ ${C.josa(this.enemy.def.name, '이', '가')} 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
     return false;
   }
 
@@ -1086,11 +1099,12 @@ export class Game {
     const foe = this.enemy; if (foe) foe.over = true; storage.save(this.state);
     const nm = foe ? foe.def.name : '야생 포켓몬';
     const wasLegend = foe && foe.isLegendary;
-    this.showMessage(`💨 ${C.josa(nm, '이', '가')} 도망쳤다!`, '#9fb3e0', 1800);
+    this.showMessage(foe && foe.boss ? `${C.josa(nm, '이', '가')} 하늘로 돌아갔다!` : `💨 ${C.josa(nm, '이', '가')} 도망쳤다!`, '#9fb3e0', 1800);
     this.scene.fleeEnemy(() => {
       setTimeout(() => {
         if (this.enemy !== foe) return;                                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
-        if (wasLegend) this.showMessage('더 강해진 뒤에 다시 도전하자! 💪', '#7fe3e0', 1700);
+        if (foe.boss) this.showMessage(`그래도 보스를 이겼어! ${C.josa(nm, '과', '와')} 또 만나자!`, '#7fe3e0', 1900);
+        else if (wasLegend) this.showMessage('더 강해진 뒤에 다시 도전하자! 💪', '#7fe3e0', 1700);
         this.betweenBattle();
       }, 300);
     });
@@ -1166,7 +1180,7 @@ export class Game {
     } else if (enemy.shiny) {
       sfx.fanfare(); this.showMessage(`✨ 색이 다른 ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#fff29a', 2400);
     } else if (enemy.isLegendary) {
-      this.showMessage(`✨ 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획!`, '#ffd23f', 2400);
+      this.showMessage(enemy.boss ? `👑 ${C.josa(enemy.def.name, '이', '가')} 친구가 됐다! Lv.${enemy.lv}` : `✨ 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획!`, '#ffd23f', 2400);
     } else {
       this.showMessage(`🎒 Lv.${enemy.lv} ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#36d36e', 1800);
     }
@@ -1194,9 +1208,10 @@ export class Game {
   betweenBattle() {
     if (this.exit.hold(() => this.betweenBattle())) return;
     if (this.skill.hold(() => this.betweenBattle())) return;
-    if (this.egg.hold(() => this.betweenBattle())) return;   // 깨어날 알이나 새로 찾은 알이 있으면 먼저
-    if (this.mission.hold(() => this.betweenBattle())) return;   // 오늘의 미션: 선물 상자나 새 미션
-    if (this.care.hold(() => this.betweenBattle())) return;      // 하루에 한 번, 내 포켓몬이 놀고 싶어 한다
+    if (this.scene.mates) this.comeHome();                     // 보스와 싸운 셋은 돌아가고, 함께 다니던 포켓몬만 남는다
+    // 깨어날 알이나 새로 찾은 알 → 오늘의 미션(선물 상자·새 미션) → 하루에 한 번 놀고 싶어 하는 포켓몬
+    if ([this.egg, this.mission, this.care].some((x) => x.hold(() => this.betweenBattle()))) { if (this.enemy) this.enemy.busy = true; return; }
+    if (this.boss.hold(() => this.betweenBattle())) return;      // 보스가 나타날 때가 됐으면(위의 창이 하나도 뜨지 않았을 때만)
     this.maybeEvolveThen(() => this.maybeMiniGame(() => this.maybePokemonQuiz(() => this.spawnWild())));
   }
 

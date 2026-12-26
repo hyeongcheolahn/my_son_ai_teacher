@@ -32,7 +32,7 @@ export class Swap {
   get isOpen() { return !!this.then; }
   // 배틀마다 먼저 나오는 포켓몬
   get leadUid() { const s = this.state; return this.next != null ? this.next : s.leadUid != null ? s.leadUid : s.activeUid; }
-  get live() { const f = this.g.enemy; return !!f && f.energy > 0 && !f.over; }
+  get live() { const f = this.g.enemy; return !!f && !f.boss && f.energy > 0 && !f.over; }      // 보스 배틀에서는 셋이 저절로 번갈아 나간다(boss.js)
 
   // ---- 상성 -----------------------------------------------------------------
   // 이 포켓몬의 공격이 지금 상대에게 몇 배로 통하는지
@@ -46,7 +46,7 @@ export class Swap {
   // 지금 불리한데 더 잘 싸울 친구가 있는지
   bad() { const e = this.eff(this.g.activeOwned()); if (e >= 1) return false; const best = this.list()[0]; return !!best && best.e > e; }
   // 가방의 포켓몬 칸에 붙일 표시: 지금 싸우는지, 지금 상대에게 유리한지
-  tag(o) { if (!this.live) return ''; const e = this.eff(o); return `<div class="pfit">${o === this.g.activeOwned() ? '<em>배틀 중</em>' : ''}${e === 1 ? '' : TAG(e)}</div>`; }
+  tag(o) { const b = this.g.boss.foe; if (b && !b.over && b.boss.team.some((t) => t.uid === o.uid)) return '<div class="pfit"><em>배틀 중</em></div>'; if (!this.live) return ''; const e = this.eff(o); return `<div class="pfit">${o === this.g.activeOwned() ? '<em>배틀 중</em>' : ''}${e === 1 ? '' : TAG(e)}</div>`; }
   // 이 포켓몬이 나갔을 때 상대의 가득 찬 체력
   full(o, d, f = this.g.enemy) { return f.trainer ? this.g.league.energy(o, d, f.def) : Math.max(40, Math.round(this.g.avgDmg(o, f.lv) * f.hits)); }
   // 이 포켓몬이면 정답 몇 번쯤에 이기는지
@@ -111,6 +111,7 @@ export class Swap {
   // 가방에서 함께 다닐 포켓몬을 골랐다. 이제부터 배틀마다 이 포켓몬이 먼저 나온다.
   lead(uid) {
     const g = this.g, s = this.state, then = this.then, was = this.leadUid; if (then) this.close();                                  // 고르는 창의 '모두 보기'로 왔을 수도 있다
+    if (g.boss.on) { s.leadUid = uid === s.activeUid ? null : uid; storage.save(s); if (uid !== was) g.showMessage('보스 배틀이 끝나면 함께 가자!', '#7fe3e0', 1500); return; }
     if (this.live && uid !== s.activeUid) {
       if (then || (!g.locked && !g.power.on)) this.play(uid, then || this.sameQuestion(), true);
       else { this.next = uid; g.showMessage('공격이 끝나면 나갈게!', '#7fe3e0', 1300); }
@@ -125,7 +126,7 @@ export class Swap {
 
   // 새 배틀을 시작하기 전: 교체했던 포켓몬은 쉬고 원래 포켓몬이 돌아온다. 돌아왔으면 그 포켓몬의 체력을 돌려준다(화면은 부른 쪽에서 맞춘다).
   home() {
-    const s = this.state, uid = this.leadUid, hp = this.rest.get(uid), back = uid !== s.activeUid && s.owned.some((o) => o.uid === uid);
-    this.close(); this.next = this.now = null; this.rest.clear(); s.leadUid = null; if (!back) return null; s.activeUid = uid; return hp == null ? 100 : hp;
+    const s = this.state, uid = this.leadUid, hp = this.rest.get(uid), back = uid !== s.activeUid && s.owned.some((o) => o.uid === uid), team = this.g.boss.leave();      // 보스와 싸운 셋이 서 있었으면 혼자 다시 선다
+    this.close(); this.next = this.now = null; this.rest.clear(); s.leadUid = null; if (!back) return team ? 100 : null; s.activeUid = uid; return hp == null ? 100 : hp;
   }
 }

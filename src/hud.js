@@ -79,9 +79,14 @@ export class BattleHud {
     const img = $('cut-art'); if (!img || !def) return; const a = artOf(def), url = artUrl(a); img.classList.toggle('flip', facesRight(a));
     if (url && img.getAttribute('src') !== url) { img.style.visibility = 'hidden'; img.onload = () => { img.style.visibility = ''; }; img.src = url; }
   }
+  // 합동 공격: 셋이 나란히 나오는 컷인
+  cutTeam(defs, name) {
+    const box = $('cut-team'); if (!box) return 0; box.innerHTML = defs.map((d) => { const a = artOf(d); return `<img${facesRight(a) ? ' class="flip"' : ''} src="${artUrl(a)}" alt="" />`; }).join('');
+    return this.cutIn(['', '힘을 모아', '둘이 함께', '셋이 함께'][defs.length] || '', name, defs[0].teraType || defs[0].type, true);
+  }
   // 컷인을 재생하고, 공격을 시작하면 좋은 시점(ms)을 돌려준다.
-  cutIn(who, name, type) {
-    const el = $('cutin'); if (!el) return 0; el.style.setProperty('--c', TYPE_COLORS[type] || '#ffb347'); $('cut-who').textContent = who; $('cut-name').textContent = name + '!'; $('cut-name').style.fontSize = `min(clamp(36px, 11.4vw, 66px), ${(87 / (name.length + 0.45)).toFixed(2)}vw)`;      // 이름이 긴 기술도 화면 안에
+  cutIn(who, name, type, team = false) {
+    const el = $('cutin'); if (!el) return 0; el.classList.toggle('team', team); el.style.setProperty('--c', TYPE_COLORS[type] || '#ffb347'); $('cut-who').textContent = who; $('cut-name').textContent = name + '!'; $('cut-name').style.fontSize = `min(clamp(36px, 11.4vw, 66px), ${(87 / (name.length + 0.45)).toFixed(2)}vw)`;      // 이름이 긴 기술도 화면 안에
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(this._cutT); this._cutT = setTimeout(() => el.classList.remove('on'), 1050); return 560;
   }
 }

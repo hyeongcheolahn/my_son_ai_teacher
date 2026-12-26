@@ -57,6 +57,7 @@ export class Keep {
     } else def = wildDef({ id, from });
     if (!def || def.id !== id || (foe.graduation && !g.graduating())) return null;
     if (foe.shiny) def = { ...def, shiny: true };
+    if (foe.boss) { const b = g.boss.restore(foe.boss, uid); if (!b) return null; foe.boss = b.boss; uid = b.uid; def = { ...def, boss: true }; }
     if (!isQ(foe.q)) foe.q = null;
     return { foe: { ...foe, at, def }, match: m, uid, lead, hp: num(hp) ? hp : 100, rest: Array.isArray(rest) ? rest.filter(Array.isArray) : [], combo: num(combo) ? combo : 0 };
   }
@@ -64,7 +65,7 @@ export class Keep {
   // ---- 이어 하기 --------------------------------------------------------------
   back({ foe, match, combo }) {
     const g = this.g, who = match ? match.o.name : foe.def.name; g.locked = true; foe.tries = (foe.tries || 0) + 1; this.pending = foe; g.enemy = foe; g.league.match = match; if (!this.played) g.bag.combo = combo;      // 연속 정답 수는 새로 열었을 때만 되살린다
-    g.hud.show('battle'); g.scene.spawnEnemy(foe.def, (match && match.o.type) || foe.def.type); g.showEnemy(); g.refreshTop(); g.bag.closeCatch(); storage.save(g.state);
+    g.hud.show('battle'); if (foe.boss) g.boss.enter(g.allyHP); g.scene.spawnEnemy(foe.def, (match && match.o.type) || foe.def.type); g.showEnemy(); g.refreshTop(); g.bag.closeCatch(); storage.save(g.state);
     g.showMessage(foe.caught ? `🎉 아까 잡은 ${who}!` : foe.energy <= 0 && !match ? `${C.josa(who, '을', '를')} 잡을 차례!` : `⚔️ ${C.josa(who, '과', '와')} 이어서 대결!`, '#ffd23f', 1500);
     setTimeout(() => { if (g.enemy !== foe) return; this.pending = null; this.go(foe); delete foe.tries; storage.saveLocal(g.state); }, foe.isLegendary ? 2300 : 1400);
   }

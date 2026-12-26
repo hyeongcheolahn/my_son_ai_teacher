@@ -47,7 +47,7 @@ export class Bag {
   answered(correct, hard) { this.combo = correct ? this.combo + 1 : hard ? this.combo : 0; const f = this.g.enemy; if (f) f.used = (f.used || 0) + 1; }
   hit() { this.roll(correctChance(this.combo)); }
   won(foe) {
-    foe.looted = true; this.g.mission.hit('win'); this.g.care.won(); const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
+    foe.looted = true; this.g.mission.hit('win'); this.g.care.won(); this.g.boss.tick(); if (foe.boss) this.g.boss.won(foe); const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
     if (foe.pinap) this.roll(100, { lucky });
   }
 

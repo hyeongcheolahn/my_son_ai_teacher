@@ -13,9 +13,12 @@ import './gfx/moves2.js';
 import { playItem } from './gfx/itemfx.js';
 import { EggShow } from './gfx/eggfx.js';
 import { playCharge, playFizzle, setCharged } from './gfx/powerfx.js';
+import { playCheer, playJoint, playRise, playRoar, playStagger } from './gfx/bossfx.js';
 
 const ENEMY_POS = V(-1.5, PAD_Y, -2.9);    // 멀리 왼쪽 위
 const ALLY_POS = V(1.3, PAD_Y, 1.05);      // 가까이 오른쪽 아래
+// 보스 배틀: 내 포켓몬 셋이 서는 자리(앞·오른쪽 뒤·왼쪽 뒤)와 크기, 보스의 크기
+const SPOTS = [ALLY_POS, V(2.6, 0.02, -0.35), V(-0.35, 0.02, 0.75)], SMALL = [0.8, 0.7, 0.7], BIG = 1.42, BOSS_POS = V(-1.05, PAD_Y, -2.9);
 const col = (type) => TYPE_COLORS[type] || '#ffffff';
 
 export class BattleScene {
@@ -34,7 +37,7 @@ export class BattleScene {
     this.stage = new Stage(this.scene, this.fx.P.mesh.material.uniforms.uAtlas.value, [ENEMY_POS, ALLY_POS]);
     this.stage.fx = this.fx; this.stage.say = (k) => this.say('nature', k); this.post = new Post(this.renderer);
     this.actors = new THREE.Group(); this.scene.add(this.actors);
-    this.ally = null; this.enemy = null;
+    this.ally = null; this.enemy = null; this.mates = null;      // mates: 보스 배틀에서 곁에 선 포켓몬들(그 밖에는 null)
 
     // 카메라: 기본 구도 + 연출 샷(부드럽게 따라감) + 흔들림
     this.shot = { x: 0, y: 1.3, z: 0, k: 0, zoom: 1, roll: 0 }; this.shotT = { x: 0, y: 1.3, z: 0, k: 0, zoom: 1, roll: 0, rate: 6 };
@@ -74,11 +77,14 @@ export class BattleScene {
   setSafeArea(top, bottom, clear = null) {
     const A = this.area; if (A && A.top === top && A.bottom === bottom && (A.clear ? A.clear.y : 0) === (clear ? clear.y : 0)) return; this.area = { top, bottom, clear }; if (!this.areaNow) this.areaNow = { top, bottom }; this._headroom(); this._busy(0.9);
   }
-  _lens(w, rh, fit) { const asp = w / rh, tall = clamp01((1.22 - asp) / 0.55); return { asp, cy: lerp(2.7, 5.1, tall), cz: lerp(9.6, 9.2, tall), ly: lerp(1.55, 1.05, tall), vt: Math.max(0.232, fit / asp) }; }
+  // 보스 배틀에서는 카메라를 낮춰 올려다본다(보스가 훨씬 거대해 보인다)
+  _lens(w, rh, fit, low = this.mates ? 1 : 0) { const asp = w / rh, tall = clamp01((1.22 - asp) / 0.55); return { asp, cy: lerp(lerp(2.7, 5.1, tall), lerp(1.9, 2.5, tall), low), cz: lerp(9.6, 9.2, tall), ly: lerp(lerp(1.55, 1.05, tall), lerp(1.95, 2.35, tall), low), vt: Math.max(0.232, fit / asp) }; }
   // 그래도 가려질 만큼 크면(거북왕, 거다이맥스 등) 문제를 푸는 동안에만 내 포켓몬을 조금 작게 보여 준다.
   _headroom() {
-    const A = this.area, a = this.ally; this.drop = 0; if (a) a.fitT = 1; if (!A || !A.clear || !a || !a.loaded) return;
-    const rh = Math.max(150, A.bottom - A.top), L = this._lens(this.w, rh, this.fitT || this.fit), n = Math.hypot(L.ly - L.cy, L.cz), fy = (L.ly - L.cy) / n, fz = -L.cz / n, z = a.home.z - L.cz, far = (y) => ((y - L.cy) * fy + z * fz) * L.vt, px = (y) => A.top + (rh / 2) * (1 - (z * fy - (y - L.cy) * fz) / far(y));
+    const A = this.area, a = this.ally, e = this.enemy; this.drop = 0; if (a) a.fitT = 1; if (e) e.fitT = 1; if (!A) return;
+    const rh = Math.max(150, A.bottom - A.top), L = this._lens(this.w, rh, this.fitT || this.fit), n = Math.hypot(L.ly - L.cy, L.cz), fy = (L.ly - L.cy) / n, fz = -L.cz / n; let z = 0; const far = (y) => ((y - L.cy) * fy + z * fz) * L.vt, px = (y) => A.top + (rh / 2) * (1 - (z * fy - (y - L.cy) * fz) / far(y));
+    if (e && e.loaded && e.def.boss) { z = e.home.z - L.cz; const head = px(e.home.y + e.hover + e.H), over = A.top + 5 - head; if (over > 0) e.fitT = Math.max(0.6, 1 - over / (px(e.home.y) - head)); }          // 보스의 머리가 위쪽 줄 뒤로 숨지 않게(가로 화면)
+    if (!A.clear || !a || !a.loaded) return; z = a.home.z - L.cz;
     const top = a.home.y + a.hover + a.H + (a.crown ? 0.35 : 0); if (((a.home.x + a.W * 0.3) / (far(top) * L.asp) * 0.5 + 0.5) * this.w < A.clear.x) return;                      // 넓은 화면: 애초에 겹치지 않는다
     const head = px(top), need = A.clear.y + 4 - head; this.drop = Math.max(0, Math.min(30, need)); if (need > this.drop) a.fitT = Math.max(0.7, 1 - (need - this.drop) / (px(a.home.y) - head));
   }
@@ -108,10 +114,13 @@ export class BattleScene {
   say(kind, v) { if (this.onCue) { try { this.onCue(kind, v); } catch (e) { console.error('소리 오류(무시):', e); } } }
 
   // ---- 배치·등장 ------------------------------------------------------------
-  _place(def, side) {
-    const c = new Creature(this.actors, def, side === 'ally' ? ALLY_POS : ENEMY_POS, side); c.setLight(this.stage.rim, U.uSunDir.value); this._baseAura(c, def);
-    this.stage.padColor(side === 'ally' ? 1 : 0, col(def.type)); this._busy(2); c.ready.then((ok) => { if (ok && !c.dead) { this._refit(); this._appear(c, side); } }); return c;
+  // spot: 보스 배틀에서 서는 자리(0 앞, 1·2 곁)
+  _place(def, side, spot = 0) {
+    const mine = side === 'ally', c = new Creature(this.actors, def, mine ? SPOTS[spot] : def.boss ? BOSS_POS : ENEMY_POS, side, mine ? (this.mates ? SMALL[spot] : 1) : def.boss ? BIG : 1); c.setLight(this.stage.rim, U.uSunDir.value); this._baseAura(c, def); c.spot = spot;
+    if (!spot) this.stage.padColor(mine ? 1 : 0, col(def.type)); this._busy(2); c.ready.then((ok) => { if (ok && !c.dead) { this._refit(); this._appear(c, side); } }); return c;
   }
+  // 무대에 있는 포켓몬 모두
+  get cast() { return [this.enemy, this.ally, ...(this.mates || [])].filter(Boolean); }
   _baseAura(c, def) {
     if (def.tera) { c.auraBase = 0.36; c.setAura('#9fe8ff', 0, 0.16, mixRgb(col(def.teraType || def.type), '#ff9ae8', 0.35)); }
     else if (def.formArt != null && (def.scale || 1) > 1.6) { c.auraBase = 0.75; c.setAura('#ff3a4a', 0, 0.3, '#a8102e'); }       // 거다이맥스: 붉은 기운
@@ -119,7 +128,7 @@ export class BattleScene {
     else if (def.isLegendary) { c.auraBase = 0.42; c.setAura('#ffd76a', 0, 0.26, col(def.type)); }                              // 전설: 금빛
   }
   // 두 포켓몬이 어떤 화면 비율에서도 잘리지 않도록 화각을 맞춘다
-  _refit() { let f = 0.262; for (const c of [this.ally, this.enemy]) if (c && c.loaded) f = Math.max(f, (Math.abs(c.home.x) + c.W * 0.5 + 0.06) / (9.6 - c.home.z)); this.fitT = Math.min(0.36, f); if (!this._fitted) { this.fit = this.fitT; this._fitted = true; } this._headroom(); }
+  _refit() { let f = 0.262; for (const c of [this.ally, this.enemy]) if (c && c.loaded) f = Math.max(f, (Math.abs(c.home.x) + c.W * 0.5 + 0.06) / (9.6 - c.home.z)); this.fitT = this.mates ? 0.36 : Math.min(0.36, f); if (!this._fitted) { this.fit = this.fitT; this._fitted = true; } this._headroom(); }
 
   _appear(c, side) {
     const fx = this.fx, k = col(c.def.type), foot = c.foot(), big = c.def.isLegendary, d = big ? 0.95 : 0; c.b.alpha = 1; this._busy(2.2 + d); c.u.uDisCol.value.copy(rgb(k));
@@ -129,7 +138,7 @@ export class BattleScene {
       fx.emit({ n: 46, tile: T.glow, pos: c.center(), r: 2.6, shape: 'shell', to: c.center(), attract: 7, drag: 1.5, life: [0.6, 0.9], delay: [0, 0.35], size: [0.13, 0.03], color: '#ffe9a8', color2: k });
       fx.beam({ from: V(foot.x, 9, foot.z), to: foot, color: '#ffd76a', width: 0.55, grow: 0.16, hold: 0.55, fade: 0.4, flat: true, flow: -1.2, delay: 0.55 }); fx.light(c.center(), '#ffe2a0', 2.2, 8, 1.3, { delay: 0.55 }); fx.after(0.62, () => { this.shake(0.5); this.flash('#fff0c0', 0.32, 0.5); }); fx.after(d + 0.5, () => { this.setDim(1); this.camReset(3); });
     }
-    else { this.cam({ at: c.center(), k: 0.26, zoom: 1.1, rate: 7 }); fx.after(swing + 0.14, () => { if (!c.dead) this.camReset(3.4); }); }
+    else if (!c.spot) { this.cam({ at: c.center(), k: 0.26, zoom: 1.1, rate: 7 }); fx.after(swing + 0.14, () => { if (!c.dead) this.camReset(3.4); }); }
     fx.after(d, () => {
       if (c.dead) return; c.b.alpha = 1; const H = c.H, D = 0.62; this.say('land', { big: big && side === 'enemy' });
       c.pose(D, (m, p) => { m.dissolve = Math.max(0, 1 - p * 1.35); m.flash = Math.max(m.flash, p < 0.55 ? 0.9 : 0.9 * (1 - (p - 0.55) / 0.45)); const e = p < 0.5 ? ease.outCubic(p * 2) : 1; m.sy *= (0.6 + 0.4 * e) * (1 + 0.12 * Math.sin(clamp01((p - 0.5) * 2) * Math.PI)); m.sx *= 1 + 0.16 * (1 - e) - 0.07 * Math.sin(clamp01((p - 0.5) * 2) * Math.PI); });
@@ -137,7 +146,7 @@ export class BattleScene {
       fx.ring({ pos: V(foot.x, foot.y + 0.04, foot.z), color: k, size: 2.5, dur: 0.6, ground: true, width: 0.35, fill: 0.5 }); fx.ring({ pos: V(foot.x, foot.y + 0.05, foot.z), color: '#ffffff', size: 1.7, dur: 0.42, ground: true, delay: 0.07 });
       fx.emit({ n: 30, tile: [T.glow, T.star4], pos: V(foot.x, foot.y + 0.1, foot.z), shape: 'ring', r: 1.0, vel: V(0, 2.6, 0), velR: 0.7, drag: 1.6, life: [0.5, 0.95], size: [0.12, 0.02], color: '#ffffff', color2: k, delay: [0, 0.18] });
       fx.emit({ n: 12, tile: T.smokeA, add: 0, pos: foot, shape: 'ring', r: 0.8, out: [1.1, 1.9], life: [0.45, 0.75], size: [0.16, 0.42], alpha: 0.5, color: '#f4f2ee', drag: 3 });
-      fx.light(c.center(), k, 1.5, 5, 0.7); this.stage.padPulse(side === 'ally' ? 1 : 0, 1); if (side === 'ally' || big) fx.after(0.05, () => this.shake(0.12));
+      fx.light(c.center(), k, 1.5, 5, 0.7); if (!c.spot) this.stage.padPulse(side === 'ally' ? 1 : 0, 1); if (side === 'ally' || big) fx.after(0.05, () => this.shake(0.12));
       fx.emit({ n: 8, tile: T.star4, pos: c.center(), r: H * 0.45, life: [0.3, 0.55], size: [0.05, 0.22], color: '#ffffff', delay: [0.3, 0.55], spin: [1, 3] });
       if (c.def.shiny) fx.after(0.62, () => this.twinkle(c));
     });
@@ -149,9 +158,10 @@ export class BattleScene {
     fx.emit({ n: 26, tile: [T.star4, T.star5], pos: at, out: [1.6, 3.8], drag: 2.4, grav: 1.2, life: [0.6, 1.1], size: [0.24, 0.03], colors: ['#ffffff', '#ffe14d', '#9fe8ff', '#ffb0e0'], spin: [1, 4], delay: [0.52, 0.6] }); fx.ring({ pos: at, color: '#fff0a0', size: 1.9, dur: 0.5, delay: 0.52 });
   }
   // 서 있는 동안에도 가끔 반짝인다
-  _shinyTick(dt) { for (const c of [this.enemy, this.ally]) if (c && c.def.shiny && c.loaded && !c.dead && c.m.alpha > 0.9 && (c.glint = (c.glint == null ? 1.6 : c.glint) - dt) < 0) { c.glint = this.calm ? 2.4 : 0.5 + Math.random() * 0.6; this.fx.emit({ n: 1, exact: true, tile: T.star4, pos: c.center(), r: Math.min(c.W, c.H) * 0.5, life: 0.62, size: [0.06, 0.34], color: Math.random() < 0.5 ? '#ffffff' : '#ffe98a', spin: [1, 2], fadeOut: 0.6 }); } }
+  _shinyTick(dt) { for (const c of this.cast) if (c.def.shiny && c.loaded && !c.dead && c.m.alpha > 0.9 && (c.glint = (c.glint == null ? 1.6 : c.glint) - dt) < 0) { c.glint = this.calm ? 2.4 : 0.5 + Math.random() * 0.6; this.fx.emit({ n: 1, exact: true, tile: T.star4, pos: c.center(), r: Math.min(c.W, c.H) * 0.5, life: 0.62, size: [0.06, 0.34], color: Math.random() < 0.5 ? '#ffffff' : '#ffe98a', spin: [1, 2], fadeOut: 0.6 }); } }
 
-  spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); this._whip(11, 0.34); return this.ally; }
+  spawnAlly(def) { this._endEvolve(); this._ally(def); this._whip(11, 0.34); return this.ally; }
+  _ally(def) { const old = this.ally; if (old) old.dispose(); return (this.ally = Object.assign(this._place(def, 'ally'), { key: old && old.key })); }      // key: 보스 배틀에서 누구인지
   // 곧 나올지도 모르는 포켓몬의 그림을 미리 받아 둔다
   preload(def) { loadArt(artOf(def)).catch(() => {}); }
   // 교체: 내 포켓몬이 붉은 빛이 되어 볼로 돌아가고(0.5초), 새로 던진 볼(0.68초)에서 다음 포켓몬이 나온다(1초). 때는 swap.js의 SEND·CHANGE와 맞춘다.
@@ -181,20 +191,47 @@ export class BattleScene {
   _whip(yaw, low) { if (!this._wt || this.time - this._wt.at > 0.3) this.say('whip'); const T = (this._wt = { at: this.time }); this.turn({ yaw, low, push: 0.08, w: 9.5 }); this.fx.after(1, () => { if (this._wt === T && !T.done) this.camReset(3.4); }); }
   // place: 무대로 쓸 타입(체육관 대결은 관장의 타입으로 끝까지 같은 무대)
   spawnEnemy(def, place = def.type) {
-    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); this._whip(def.isLegendary ? -27 : -21, def.isLegendary ? 0.7 : 0.5); const go = () => { this.stage.set(place); this.say('place', this.stage.key); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
+    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); this._whip(def.isLegendary ? -27 : -21, def.isLegendary ? 0.7 : 0.5); const go = () => { this.stage.set(place); this.say('place', this.stage.key); for (const c of this.cast) c.setLight(this.stage.rim, U.uSunDir.value); };
     const c = this._placeLater(def); if (this.stage.key === place) go(); else { const tok = this._envTok = {}; this._busy(1.5); this.fx.tween(0.16, (p) => { this.env = Math.min(this.env, 1 - p); }, () => { if (this._envTok !== tok) return; go(); this.fx.tween(0.5, (p) => { if (this._envTok === tok) this.env = p; }); }); } return c;
   }
   _placeLater(def) { return (this.enemy = this._place(def, 'enemy')); }
   removeEnemy() { this.weak = null; if (this.enemy) { this.enemy.dispose(); this.enemy = null; } }
+
+  // ---- 보스 배틀: 내 포켓몬 셋이 함께 선다 -------------------------------------------
+  // list: [{ def, key }]. 맨 앞이 this.ally(공격·회복·센 기술은 모두 이 포켓몬), 나머지는 곁(this.mates)에 선다.
+  party(list) {
+    this._endEvolve(); this.solo(); if (this.ally) this.ally.dispose(); this.mates = []; const put = (x, i) => Object.assign(this._place(x.def, 'ally', i), { key: x.key });
+    this.ally = put(list[0], 0); for (let i = 1; i < list.length; i++) this.mates.push(put(list[i], i)); this._whip(11, 0.34);
+  }
+  // 곁에 선 포켓몬들을 보낸다. 앞에 선 포켓몬(작은 크기)은 부른 쪽에서 다시 세운다
+  solo() { if (!this.mates) return; for (const c of this.mates) c.dispose(); this.mates = null; this._refit(); }
+  // 곁에 있던 포켓몬 key가 앞으로 뛰어나오고, 앞에 있던 포켓몬은 그 자리로 물러난다(쓰러졌으면 쉬러 간다)
+  front(key) {
+    const c = this.mates && this.mates.find((x) => x.key === key), a = this.ally; if (!c) return; this._endEvolve(); setCharged(this, false); this.mates = this.mates.filter((x) => x !== c); this.ally = c; const back = c.spot; c.fitT = 1; this._move(c, 0);
+    if (a && a.b.alpha > 0.02) { a.b.scale = 1; this.mates.push(a); this._move(a, back); } else if (a) a.dispose(); this.stage.padColor(1, col(c.def.type)); this.fx.after(0.4, () => { if (this.ally === c) { this.stage.padPulse(1, 1); this.say('land'); } }); this._headroom();
+  }
+  // 새 자리로 깡충 뛴다. 뛰는 도중에 공격이 시작되면 _settle이 바로 제자리에 세운다
+  _move(c, spot) { const p = c.home.clone(), q = SPOTS[spot]; c.spot = spot; if (c.going) c.going.dead = true; this._busy(0.8); c.going = this.fx.tween(0.42, (k) => { c.home.lerpVectors(p, q, ease.inOut(k)); }, () => { c.going = null; }); c.pose(0.42, (m, k) => { const h = Math.sin(k * Math.PI); m.y += h * 0.5; m.sy *= 1 + 0.07 * h; m.sx *= 1 - 0.05 * h; }); }
+  _settle() { for (const c of this.cast) if (c.going) { c.going.dead = true; c.going = null; c.home.copy(SPOTS[c.spot]); } }
+  // 셋이 한꺼번에 공격한다. attack처럼 { impact, total } (ms)을 돌려준다
+  joint(onImpact) {
+    this._endEvolve(); this._settle(); let fired = false; const fire = () => { if (fired) return; fired = true; try { onImpact && onImpact(); } catch (e) { console.error('타격 처리 오류:', e); } }; if (!this.enemy || !this.enemy.loaded || !this.ally || !this.ally.loaded) { setTimeout(fire, 250); return { impact: 250, total: 700 }; }
+    let r; try { r = playJoint(this); } catch (e) { console.error('합동 공격 연출 오류(무시):', e); this.setDim(1); this.camReset(); setTimeout(fire, 200); return { impact: 200, total: 700 }; }
+    this.fx.after(r.impact, fire); setTimeout(fire, r.impact * 1000 + 500); this._busy(r.total + 1.2); return { impact: r.impact * 1000, total: r.total * 1000 };
+  }
+  // 보스가 포효한다 / 체력 한 칸을 잃고 휘청거린다 / 이겨서 셋이 함께 기뻐한다
+  roar() { playRoar(this); }
+  stagger() { playStagger(this); }
+  cheer() { playCheer(this); }
 
   // 포켓몬 알을 상대 자리에 놓는다 → tap() 두드리기, hatch(def, done) 깨어나기, join(done) 내 곁으로
   egg(type) { return new EggShow(this, type); }
 
   // 도망: 놀라 움찔 → 먼지를 일으키며 화면 밖으로 깡총깡총
   fleeEnemy(done) {
-    const c = this.enemy; if (!c) { done && done(); return; } this.weak = null; c.b.tint = 0; this._busy(2.4); this.say('flee'); let n = 0; const fx = this.fx; this.cam({ at: V(c.home.x - 0.9, c.home.y + 0.6, c.home.z), k: 0.34, zoom: 1.12, rate: 5 }); this.turn({ yaw: 12, low: 0.3, push: 0.06, w: 4.5 }); fx.after(0.85, () => this.camReset(3));
+    const c = this.enemy; if (!c) { done && done(); return; } this.weak = null; c.b.tint = 0; const end = () => { if (this.enemy === c) this.removeEnemy(); done && done(); }; if (c.def.boss) { playRise(this, end); return; } this._busy(2.4); this.say('flee'); let n = 0; const fx = this.fx; this.cam({ at: V(c.home.x - 0.9, c.home.y + 0.6, c.home.z), k: 0.34, zoom: 1.12, rate: 5 }); this.turn({ yaw: 12, low: 0.3, push: 0.06, w: 4.5 }); fx.after(0.85, () => this.camReset(3));
     c.pose(0.16, (m, p) => { m.sy *= 1 - 0.16 * Math.sin(p * Math.PI); m.sx *= 1 + 0.12 * Math.sin(p * Math.PI); });
-    c.pose(0.85, (m, p) => { const hop = Math.abs(Math.sin(p * Math.PI * 4)); m.x -= ease.inQuad(p) * 5.2; m.y += hop * 0.55; m.sy *= 1 + (hop - 0.5) * 0.14; m.sx *= 1 - (hop - 0.5) * 0.12; m.lean += 0.12; m.alpha *= clamp01((1 - p) * 4); const s = Math.floor(p * 4); if (s >= n) { n = s + 1; fx.emit({ n: 7, tile: T.smokeA, add: 0, pos: V(c.home.x + m.x, c.home.y, c.home.z), r: 0.25, out: [0.5, 1.2], up: 0.8, life: [0.35, 0.6], size: [0.14, 0.4], alpha: 0.65, color: '#efe8dc', drag: 3 }); } }, { delay: 0.16, done: () => { if (this.enemy === c) this.removeEnemy(); done && done(); } });
+    c.pose(0.85, (m, p) => { const hop = Math.abs(Math.sin(p * Math.PI * 4)); m.x -= ease.inQuad(p) * 5.2; m.y += hop * 0.55; m.sy *= 1 + (hop - 0.5) * 0.14; m.sx *= 1 - (hop - 0.5) * 0.12; m.lean += 0.12; m.alpha *= clamp01((1 - p) * 4); const s = Math.floor(p * 4); if (s >= n) { n = s + 1; fx.emit({ n: 7, tile: T.smokeA, add: 0, pos: V(c.home.x + m.x, c.home.y, c.home.z), r: 0.25, out: [0.5, 1.2], up: 0.8, life: [0.35, 0.6], size: [0.14, 0.4], alpha: 0.65, color: '#efe8dc', drag: 3 }); } }, { delay: 0.16, done: end });
   }
 
   // 기절 직전(포획 가능) 상태: 축 처지고 머리 위로 별이 돈다
@@ -215,7 +252,7 @@ export class BattleScene {
   // ---- 공격 ---------------------------------------------------------------
   // 반환: { impact, total } (ms). 맞는 순간 onImpact를 정확히 한 번 부른다.
   attack(fromSide, type, onImpact, opts = {}) {
-    this._endEvolve(); const A = fromSide === 'ally' ? this.ally : this.enemy, B = fromSide === 'ally' ? this.enemy : this.ally; let fired = false; const fire = () => { if (fired) return; fired = true; try { onImpact && onImpact(); } catch (e) { console.error('타격 처리 오류:', e); } };
+    this._endEvolve(); this._settle(); const A = fromSide === 'ally' ? this.ally : this.enemy, B = fromSide === 'ally' ? this.enemy : this.ally; let fired = false; const fire = () => { if (fired) return; fired = true; try { onImpact && onImpact(); } catch (e) { console.error('타격 처리 오류:', e); } };
     if (!A || !B || !A.loaded || !B.loaded) { setTimeout(fire, 250); return { impact: 250, total: 700 }; }      // 그림이 아직 안 뜬 경우에도 게임은 계속
     let r; try { r = playMove(this, A, B, { type, move: opts.move, fin: !!opts.finisher, power: opts.power || 1 }); } catch (e) { console.error('공격 연출 오류(무시):', e); this.setDim(1); this.camReset(); setTimeout(fire, 200); return { impact: 200, total: 700 }; }
     this.fx.after(r.impact, fire); setTimeout(fire, r.impact * 1000 + 500);                                       // 화면이 멈춰 있어도(앱 전환 등) 판정은 보장
@@ -243,7 +280,7 @@ export class BattleScene {
     const swaps = [0.55, 0.95, 1.3, 1.62], from = { t: c.su.map.value, def: c.def }; let on = false;
     for (const t of swaps) tasks.push(fx.after(t, () => { if (next) { on = !on; c.wear(on ? next : from); } st.sq = 1.12; tasks.push(fx.tween(0.22, (p) => { st.sq = 1 + 0.12 * (1 - p); })); fx.ring({ pos: c.center(), color: k, size: 1.5 + t * 0.5, dur: 0.4 }); }));
     tasks.push(fx.after(1.95, () => { const go = () => { if (st.over) return; st.over = true; this._evo = null; for (const q of poses) q.dead = true; const at = c.center();
-      this.say('burst'); this.flash('#ffffff', 0.45, 0.6); this.shake(0.55); this.ally.dispose(); this.ally = this._place(def, 'ally'); fx.flare({ pos: at, color: '#ffffff', size: 2.5, dur: 0.45 }); for (let i = 0; i < 3; i++) fx.ring({ pos: at, color: i ? k : '#ffffff', size: 2.4 + i, dur: 0.6 + i * 0.12, delay: i * 0.07, width: 0.25 });
+      this.say('burst'); this.flash('#ffffff', 0.45, 0.6); this.shake(0.55); this._ally(def); fx.flare({ pos: at, color: '#ffffff', size: 2.5, dur: 0.45 }); for (let i = 0; i < 3; i++) fx.ring({ pos: at, color: i ? k : '#ffffff', size: 2.4 + i, dur: 0.6 + i * 0.12, delay: i * 0.07, width: 0.25 });
       fx.emit({ n: 70, tile: [T.star4, T.glow, T.star5], pos: at, out: [2, 5.5], drag: 2.2, grav: 1.5, life: [0.7, 1.3], size: [0.2, 0.03], color: '#ffffff', color2: k, spin: [1, 5] }); fx.light(at, k, 2.4, 8, 0.9); this.setDim(1); this.camReset(2.5); done && done(); };
       if (next) go(); else Promise.race([prep, new Promise((r) => setTimeout(r, 1500))]).then(go); }));
   }
@@ -292,8 +329,8 @@ export class BattleScene {
 
   // ---- 카메라 --------------------------------------------------------------
   _camera(dt) {
-    const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); const D = this.drop || 0; N.top += (A.top + D - N.top) * q; N.bottom += (A.bottom + D - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3)); if (this.ally) this.ally.b.scale += ((this.ally.fitT || 1) - this.ally.b.scale) * q;
-    const rh = Math.max(150, N.bottom - N.top), L = this._lens(w, rh, this.fit), asp = L.asp, s = this.shot, t = this.shotT, r = 1 - Math.exp(-t.rate * dt); for (const k of ['x', 'y', 'z', 'k', 'zoom', 'roll']) s[k] += (t[k] - s[k]) * r;
+    const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); const D = this.drop || 0; N.top += (A.top + D - N.top) * q; N.bottom += (A.bottom + D - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3)); for (const c of [this.ally, this.enemy]) if (c) c.b.scale += ((c.fitT || 1) - c.b.scale) * q;
+    this.lowK = (this.lowK || 0) + ((this.mates ? 1 : 0) - (this.lowK || 0)) * (1 - Math.exp(-dt * 2.6)); const rh = Math.max(150, N.bottom - N.top), L = this._lens(w, rh, this.fit, this.lowK), asp = L.asp, s = this.shot, t = this.shotT, r = 1 - Math.exp(-t.rate * dt); for (const k of ['x', 'y', 'z', 'k', 'zoom', 'roll']) s[k] += (t[k] - s[k]) * r;
     const o = this.orb, g = this.orbT, ew = Math.exp(-g.w * dt); for (const k in o.v) { const d = o[k] - g[k], c = (o.v[k] + g.w * d) * dt; o[k] = g[k] + (d + c) * ew; o.v[k] = (o.v[k] - g.w * c) * ew; }   // 부드럽게 출발해 부드럽게 멈춘다
     const { cy, cz, ly } = L, vt = L.vt / s.zoom, cam = this.camera, side = Math.min(1, Math.abs(o.yaw) * 3.8), k = Math.min(0.94, s.k * (1 + 0.45 * side));   // 옆으로 돌수록 주인공을 더 가운데로
     cam.position.set(s.x * k * 0.35 + Math.sin(this.time * 0.23) * 0.05, cy + (s.y - ly) * k * 0.12 + Math.sin(this.time * 0.31) * 0.03, cz); const lk = _v.set(s.x * k, lerp(ly, s.y, k), s.z * k * 0.6);
@@ -309,7 +346,7 @@ export class BattleScene {
     let dt = real; if (this.stop > 0) { this.stop -= real; dt = 0; } else if (this.slowT > 0) { this.slowT -= real; dt = real * this.slow; }
     this.time += dt; U.uTime.value = this.time % 600; this.dim += (this.dimT - this.dim) * (1 - Math.exp(-real * (this.dimT > this.dim ? 3.6 : 9)));   // 어두워질 땐 빠르게, 밝아질 땐 천천히
     U.uDim.value = this.dim * this.env;
-    this.fx.update(dt, this.time); for (const c of [this.enemy, this.ally]) if (c) c.update(dt, this.camera, real); this._weakTick(dt); this._shinyTick(dt); this.stage.update(dt, this.calm); this._camera(real);
+    this.fx.update(dt, this.time); for (const c of this.cast) c.update(dt, this.camera, real); this._weakTick(dt); this._shinyTick(dt); this.stage.update(dt, this.calm); this._camera(real);
   }
   render() { this.renderer.info.reset(); this.post.render(this.scene, this.camera); }
 

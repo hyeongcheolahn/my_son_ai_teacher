@@ -2,6 +2,7 @@
 // NAS(LLM) 리포트에도 이 결과를 그대로 보낸다.
 import { makeEngine } from './stages.js';
 import { hasLeague, leagueText, peek, regionOf } from './data/league.js';
+import { beaten } from './data/boss.js';
 
 // 이 기기의 날짜(YYYY-MM-DD). 세계 표준시로 세면 한국에서는 아침 9시에 날짜가 바뀐다.
 export function dayKey(t = Date.now()) { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
@@ -48,6 +49,7 @@ export function buildAnalysis(state) {
     학습한날수: days.size,
     어려운문제도전: { 도전: state.powerTry || 0, 성공: state.powerWins || 0 },
     오늘의미션: { 성공: state.missionWins || 0, 모두이룬날: state.missionDays || 0 },
+    보스배틀: { 이긴횟수: (state.boss && state.boss.n) || 0, 이긴보스: beaten(state).map((d) => d.name) },
     포켓몬리그: Object.keys(state.graduated || {}).filter((s) => state.graduated[s] && hasLeague(s)).map((s) => ({ 지방: regionOf(s), 진행: leagueText(state, s), 이긴대결: peek(state, s).wins })),
   };
 }
@@ -69,6 +71,7 @@ export function buildReportText(a, name) {
   else L.push('\n📌 아직 취약한 단원이 뚜렷이 없어요. 잘하고 있어요!');
   if (a.어려운문제도전.도전) L.push(`\n💥 어려운 문제 도전: ${a.어려운문제도전.도전}번 중 ${a.어려운문제도전.성공}번 성공`);
   if (a.오늘의미션.성공) L.push(`🎯 오늘의 미션: ${a.오늘의미션.성공}개 성공${a.오늘의미션.모두이룬날 ? ` (세 개를 모두 이룬 날 ${a.오늘의미션.모두이룬날}일)` : ''}`);
+  if (a.보스배틀.이긴횟수) L.push(`👑 보스 배틀: ${a.보스배틀.이긴횟수}번 이김 (${a.보스배틀.이긴보스.join(', ')})`);
   if (a.포켓몬리그.length) L.push('\n🏆 포켓몬 리그: ' + a.포켓몬리그.map((r) => `${r.지방} ${r.진행}`).join(' · '));
   if (a.전체.총문제수 < 20) L.push('\n(아직 데이터가 적어요. 조금 더 풀면 분석이 정확해져요.)');
   return L.join('\n');

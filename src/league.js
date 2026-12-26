@@ -39,6 +39,7 @@ export class League {
   open() {
     const f = this.g.enemy; if (!this.isOpen || this.ending) return; if (this.match) { this.pause(); return; }
     if (f && !f.over && (f.throwing || f.caught)) { this.g.showMessage('포켓몬을 데려온 다음에 가요!', '#ffd23f', 1500); return; }      // 볼이 날아가는 중에 떠나면 잡은 포켓몬을 놓친다
+    if (this.g.boss.on && !f.over) { this.g.showMessage('보스 배틀이 끝난 다음에 가요!', '#ffd23f', 1500); return; }
     this.board();
   }
   close() { $('league-modal').classList.add('hidden'); const r = this.resume; this.resume = null; if (r) r(); }
@@ -122,7 +123,7 @@ export class League {
 
   // ---- 대결 -------------------------------------------------------------------
   start(o, uid) {
-    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); g.swap.home(); this.state.activeUid = uid; if (uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
+    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); const moved = g.swap.home() != null; this.state.activeUid = uid; if (moved || uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
     const m = this.match = { o, k: 0, right: 0, wrong: 0, mine: new Set([uid]), again: o.i < peek(this.state, this.subject).n };       // mine: 이 대결에서 싸운 내 포켓몬
     g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); storage.save(this.state); g.hud.show('battle'); g.refreshTop();
     const ms = this.versus(o); setTimeout(() => { if (this.match === m) this.sendOut(); }, ms);
@@ -153,7 +154,7 @@ export class League {
   }
 
   win() {
-    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++; g.mission.hit('win'); g.care.won();
+    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++; g.mission.hit('win'); g.care.won(); g.boss.tick();
     const keys = [...m.mine].map((u) => st.owned.find((x) => x.uid === u)).filter(Boolean).map((x) => x.speciesId + (x.form || x.shiny ? ':' + (x.form || '') : '') + (x.shiny ? ':1' : '')); if (first) { r.n = o.i + 1; r.used = [...new Set([...r.used.filter((x) => !keys.includes(x)), ...keys])].slice(-6); }
     if (first && champ) { r.hall.push({ t: Date.now(), round: r.round, team: r.used }); r.used = []; }
     const items = []; if (first) for (let i = 0; i < (champ ? 3 : 1); i++) items.push(g.bag.roll(100, { lucky: true, quiet: true })); else { const x = g.bag.roll(50, { quiet: true }); if (x) items.push(x); }
