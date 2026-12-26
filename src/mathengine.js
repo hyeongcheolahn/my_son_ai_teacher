@@ -82,6 +82,15 @@ export class MathEngine {
     return mathQuestion(idx, this.rng, tier, null, this.name);          // 계산
   }
   _tier(idx) { return tierOf(this.state, SKILLS[idx].id, idx); }
+  // 포켓몬 리그: lo~hi 단계에서 여러 번 생각하는 문제만. 틀린 문제는 여기서도 다시 나온다.
+  leagueQuestion(lo, hi) {
+    if (this._repeat) return this.nextQuestion();
+    return freshQuestion(this, () => {
+      const idx = lo + Math.floor(this.rng() * (hi - lo + 1)), r = this.rng(), at = { skillId: SKILLS[idx].id, skillIdx: idx };
+      if (r < 0.12) return { ...shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), this.rng, 3, this.name), ...at };
+      return r < 0.8 ? storyQuestion(idx, this.rng, this.name, 3) : mathQuestion(idx, this.rng, 3, null, this.name);
+    });
+  }
 
   // 도형·시계 문제(현재 진도에 맞춰 난이도 선택). 진도는 현재 수학 단계로 기록된다.
   shapesQuestion() {

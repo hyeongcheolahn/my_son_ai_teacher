@@ -1,7 +1,7 @@
 // 실제 포켓몬 지방 데이터 위의 API 레이어.
 // 외형은 절차적 스타일라이즈드 3D로 근사(공식 모델 미포함).
 import { REGIONS } from './data/regions.js';
-import { EXTRA_WILD } from './data/wild_extra.js';
+import { EXTRA_WILD, RIVALS } from './data/wild_extra.js';
 
 export const SUBJECTS = [
   { key: 'math', label: '수학 (+도형·시계)', region: '관동', emoji: '➕' },
@@ -207,6 +207,9 @@ export function findDefAnywhere(id) {
   }
   return null;
 }
+
+// 포켓몬 리그에서만 나오는 포켓몬
+export function rivalDef(id) { const e = RIVALS.find((x) => x.id === id); return e ? { ...toDef(e, 'league'), scale: 1.15 } : null; }
 
 export function starterDef(subject) {
   return getCreatureDef(subject, REGIONS[subject].starterId);

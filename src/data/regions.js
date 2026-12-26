@@ -516,7 +516,7 @@ export const REGIONS = {
       },
       {
         "id": "diggersby",
-        "ko": "굴토스",
+        "ko": "파르토",
         "en": "Diggersby",
         "type": "normal",
         "stage": 2,
@@ -1001,7 +1001,7 @@ export const REGIONS = {
       },
       {
         "id": "zigzagoon",
-        "ko": "지그재구리",
+        "ko": "지그제구리",
         "en": "Zigzagoon",
         "type": "normal",
         "stage": 1,
@@ -1049,7 +1049,7 @@ export const REGIONS = {
       },
       {
         "id": "kirlia",
-        "ko": "키르리아",
+        "ko": "킬리아",
         "en": "Kirlia",
         "type": "psychic",
         "stage": 2,

@@ -38,6 +38,7 @@
       </button>
       <div class="stage-info">
         <button id="region-btn" class="region-chip">🗺️ 지방</button>
+        <button id="league-btn" class="region-chip league hidden">🏆 리그</button>
         <span id="stage-name">시작 전</span>
         <div class="stage-bar"><div id="stage-fill"></div></div>
       </div>
@@ -58,6 +59,7 @@
       <div class="hpbar"><i class="ghost"></i><div id="enemy-energy" class="hp"></div></div>
       <span id="enemy-type" class="type-badge"></span>
       <span id="enemy-turns" class="turns-badge"></span>
+      <div id="enemy-team" class="hidden"></div>
     </div>
 
     <!-- 내 몬스터 정보 -->
@@ -98,6 +100,19 @@
         <div class="cut-shine"></div>
       </div>
       <div class="cut-text"><span id="cut-who"></span><b id="cut-name"></b></div>
+    </div>
+
+    <!-- 포켓몬 리그: 대결 시작 연출 -->
+    <div id="vs" aria-hidden="true">
+      <div class="vs-side me"><img id="vs-me" alt="" /><b id="vs-me-name"></b></div>
+      <div class="vs-side foe"><img id="vs-foe" alt="" /><b id="vs-foe-name"></b></div>
+      <i class="vs-mark">VS</i>
+    </div>
+
+    <!-- 포켓몬 리그(졸업한 지방): 배지 상자 · 상대와 내 포켓몬 고르기 · 대결 결과 -->
+    <div id="league-modal" class="modal hidden">
+      <button class="modal-x" id="league-x" aria-label="닫기">✕</button>
+      <div class="modal-box"><div id="league-body"></div></div>
     </div>
 
     <!-- 도감 모달 -->

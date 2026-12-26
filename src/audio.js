@@ -240,6 +240,12 @@ export const sfx = {
   throw() { tone(380, 0.2, 'sine', 0.15, 700); },
   catch() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, 'triangle', 0.2, null, i * 0.11)); },
   escape() { tone(300, 0.3, 'sawtooth', 0.18, 120); },
+  // 리그 승리: 트럼펫처럼 밝은 팡파르(직접 만든 가락)
+  fanfare() {
+    const a = battleBus(); if (!a) return; const t = a.currentTime + 0.01;
+    for (const [at, f, d] of [[0, 523, 0.13], [0.14, 523, 0.13], [0.28, 523, 0.13], [0.42, 698, 0.3], [0.74, 587, 0.13], [0.88, 698, 0.13], [1.02, 880, 0.75]]) { note(a, t + at, d + 0.12, { f0: f, f1: f, type: 'triangle', vol: 0.34, rise: 0.012 }); note(a, t + at, d + 0.05, { f0: f * 0.75, f1: f * 0.75, type: 'square', vol: 0.05, rise: 0.02 }); }
+    note(a, t, 0.4, { f0: 131, f1: 131, type: 'triangle', vol: 0.3 }); note(a, t + 0.42, 0.5, { f0: 175, f1: 175, type: 'triangle', vol: 0.3 }); note(a, t + 1.02, 0.9, { f0: 220, f1: 220, type: 'triangle', vol: 0.3 }); air(a, t + 1.02, 0.9, { type: 'highpass', f0: 5200, f1: 7000, vol: 0.12, rise: 0.02 });
+  },
   levelup() { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'triangle', 0.22, null, i * 0.09)); },
 };
 // 소리를 내다가 오류가 나도 전투가 멈추지 않게 감싼다

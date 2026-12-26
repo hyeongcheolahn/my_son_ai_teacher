@@ -361,6 +361,68 @@ body {
 .odds-bar { display: flex; height: 30px; border-radius: 10px; overflow: hidden; } .odds-bar i { min-width: 0; font-style: normal; font-weight: 900; color: #10142c; display: flex; align-items: center; justify-content: center; }
 .odds-key { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; margin-top: 8px; font-size: 13px; font-weight: 700; } .odds-key span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; background: var(--rc); }
 
+/* ---- 포켓몬 리그 ---- */
+.region-chip.league { margin-left: 4px; background: linear-gradient(180deg, #ffe07a, #f2a71e); color: #4a2c00; font-weight: 800; text-shadow: none; }
+.s-league { margin-top: 3px; font-size: 13px; font-weight: 800; color: #ffd23f; }
+/* 상대의 남은 포켓몬(볼 모양) */
+#enemy-team { position: absolute; right: 8px; top: calc(100% + 5px); display: flex; align-items: center; gap: 4px; padding: 2px 9px 3px 10px; border: 1.5px solid rgba(255,255,255,.35); border-radius: 999px; background: rgba(14,18,42,.88); font-size: 12px; white-space: nowrap; }
+#enemy-team b { margin-right: 3px; }
+#enemy-team i, .lg-foes .out::after { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #171a2b; background: linear-gradient(180deg, #ee3b3b 42%, #171a2b 42% 58%, #f6f7fc 58%); box-shadow: 0 0 0 1px rgba(255,255,255,.45); }
+#enemy-team i.out { filter: grayscale(1) brightness(.55); }
+
+#league-modal .modal-box { --p: 20px; padding: var(--p); max-height: calc(100% - 8px); }
+#league-modal.must .modal-x { display: none; }
+#league-body h2 { margin-bottom: 8px; word-break: keep-all; } #league-body h2 small { font-size: 15px; color: #ffd23f; white-space: nowrap; }
+#league-body h3 { display: flex; align-items: center; gap: 8px; margin: 14px 0 7px; font-size: 15px; text-align: left; color: #cdd6ee; }
+#league-body .modal-sub { margin-bottom: 10px; line-height: 1.45; word-break: keep-all; } #league-body .modal-sub.lg-note { opacity: 1; color: #ffd23f; font-weight: 700; }
+#league-modal .big-action { margin: 14px auto 12px; padding: 13px 24px 14px; font-size: 21px; white-space: nowrap; }
+/* 배지 상자 */
+.lg-case { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 9px 7px; border-radius: 18px; background: linear-gradient(180deg, #2b3569, #1b234a); box-shadow: inset 0 2px 9px rgba(0,0,0,.5); }
+.lg-case.five { grid-template-columns: repeat(5, 1fr); gap: 3px; padding: 8px 5px; } .lg-case.small { margin-bottom: 12px; } .lg-case.small .lg-cell { padding: 3px 0; }
+.lg-badge { display: block; width: 48px; height: 48px; margin: 0 auto; pointer-events: none; }
+.lg-cell { min-width: 0; padding: 7px 0 6px; border: 2px solid transparent; border-radius: 14px; background: none; color: #fff; font-family: inherit; line-height: 1.2; cursor: pointer; }
+.lg-cell .lg-badge { margin-bottom: 4px; filter: grayscale(1) brightness(.4); } .lg-cell b { display: block; font-size: 13px; letter-spacing: -.4px; white-space: nowrap; } .lg-cell span { font-size: 11px; font-weight: 700; color: var(--tc); filter: brightness(1.25); }
+.lg-cell.won .lg-badge { filter: drop-shadow(0 3px 5px rgba(0,0,0,.55)); }
+.lg-cell.next { border-color: #ffd23f; background: rgba(255,210,63,.15); animation: lg-next 1.3s ease-in-out infinite; } .lg-cell.next .lg-badge { filter: grayscale(.5) brightness(.85); }
+.lg-cell:not(.won):not(.next) b, .lg-cell:not(.won):not(.next) span { opacity: .55; }
+.lg-cell:active { transform: scale(.95); }
+@keyframes lg-next { 50% { box-shadow: 0 0 0 3px rgba(255,210,63,.32), 0 0 18px rgba(255,210,63,.5); } }
+.lg-case.five .lg-badge { width: 42px; height: 42px; } .lg-case.five .lg-cell b { font-size: 12px; letter-spacing: -.7px; }
+.lg-fame { display: flex; align-items: center; justify-content: flex-end; gap: 2px; margin-bottom: 6px; padding: 5px 9px; border-radius: 12px; background: rgba(255,210,63,.13); font-size: 13px; font-weight: 700; } .lg-fame span { flex: 1; text-align: left; line-height: 1.25; } .lg-fame small { font-weight: 400; opacity: .75; } .lg-fame .lg-mini { width: 36px; height: 36px; }
+.lg-fame.big { justify-content: center; background: none; } .lg-fame.big .lg-mini { width: 46px; height: 46px; }
+/* 상대 살펴보기, 내보낼 포켓몬 고르기 */
+.lg-back { float: left; width: 38px; height: 38px; margin: 14px 6px 0 -8px; padding: 0 3px 4px 0; border: none; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; font-family: inherit; font-size: 26px; font-weight: 700; line-height: 1; cursor: pointer; }
+.lg-who { display: flex; align-items: center; gap: 10px; text-align: left; } .lg-who .lg-badge { flex: none; width: 62px; height: 62px; margin: 0; } .lg-who small { font-size: 13px; font-weight: 800; color: #ffd23f; } .lg-who h2 { margin: 0 !important; line-height: 1.2; } .lg-who p { font-size: 14px; opacity: .85; line-height: 1.4; word-break: keep-all; }
+.lg-foes { display: flex; justify-content: center; gap: 4px; margin: 10px 0 6px; } .lg-foes > div { position: relative; flex: 1 1 0; min-width: 0; max-width: 104px; line-height: 1.3; } .lg-foes b { display: block; font-size: 13px; letter-spacing: -.4px; white-space: nowrap; } .lg-foes span { font-size: 12px; white-space: nowrap; } .lg-foes.four .lg-type { display: table; margin: 2px auto 0; }
+.lg-mon { display: block; width: 76px; max-width: 100%; aspect-ratio: 1; margin: 0 auto; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(0,0,0,.45)); } .lg-foes .out { opacity: .42; } .lg-foes .out .lg-mon { filter: grayscale(1); } .lg-foes .out::after { display: none; }
+.lg-mini { width: 50px; height: 50px; object-fit: contain; }
+.lg-type { padding: 1px 6px 2px; border-radius: 8px; color: #14182e; font-size: 11px; font-weight: 800; font-style: normal; white-space: nowrap; }
+.lg-info { padding: 7px 10px; border-radius: 12px; background: rgba(255,255,255,.07); font-size: 14px; } .lg-info b { color: #ffd23f; }
+.lg-say { width: 32px; height: 32px; border: none; border-radius: 50%; background: #ffd23f; font-size: 15px; line-height: 1; cursor: pointer; } .lg-strong { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 8px; font-size: 14px; text-align: left; } .lg-strong .lg-type { font-size: 12px; }
+.lg-mine { display: flex; gap: 7px; margin: 0 calc(var(--p) * -1); padding: 2px var(--p) 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; } .lg-mine::-webkit-scrollbar { display: none; }
+.lg-pick { flex: 0 0 90px; min-width: 0; padding: 6px 2px 7px; border: 2px solid rgba(255,255,255,.14); border-radius: 14px; background: rgba(255,255,255,.06); color: #fff; font-family: inherit; line-height: 1.35; cursor: pointer; }
+.lg-pick b { display: block; font-size: 12.5px; letter-spacing: -.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .lg-pick span { display: block; font-size: 12px; white-space: nowrap; } .lg-pick em { display: inline-block; margin-top: 3px; font-size: 12px; font-weight: 800; font-style: normal; color: #cdd6ee; } .lg-pick em.hi { color: #7dffae; } .lg-pick em.low { color: #ff9a8a; }
+.lg-pick.on { border-color: #ffd23f; background: rgba(255,210,63,.2); } .lg-pick:active { transform: scale(.96); }
+.lg-more { font-size: 14px; font-weight: 700; } .lg-wild { width: 100%; margin-top: 8px; padding: 14px; border: none; border-radius: 14px; background: #2e3a63; color: #fff; font-family: inherit; font-size: 17px; font-weight: 700; cursor: pointer; }
+.lg-foot { position: sticky; bottom: calc(var(--p) * -1); z-index: 2; margin: 12px calc(var(--p) * -1) calc(var(--p) * -1); padding: 9px 14px 14px; border-radius: 0 0 20px 20px; background: #202a52; box-shadow: 0 -8px 16px rgba(22,29,54,.9); font-size: 14px; } .lg-foot b { color: #ffd23f; } #league-modal .lg-foot .big-action { margin: 8px auto 6px; }
+/* 대결 결과 */
+.lg-prize { position: relative; display: grid; place-items: center; width: 168px; height: 168px; margin: 0 auto 4px; } .lg-prize .lg-badge { position: relative; width: 124px; height: 124px; animation: loot-pop .7s cubic-bezier(.2,1.6,.4,1) both; filter: drop-shadow(0 6px 10px rgba(0,0,0,.55)); }
+.lg-prize i { position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(rgba(255,224,122,.8) 0 12deg, transparent 12deg 30deg); -webkit-mask: radial-gradient(closest-side, #000 30%, transparent 98%); mask: radial-gradient(closest-side, #000 30%, transparent 98%); animation: loot-ray 9s linear infinite; }
+.lg-prize.off { height: 118px; } .lg-prize.off .lg-badge { width: 92px; height: 92px; animation: none; filter: grayscale(1) brightness(.55); }
+.lg-more-txt { margin: 0 0 6px; font-size: 17px; font-weight: 800; color: #ffd23f; word-break: keep-all; }
+.lg-got { display: flex; justify-content: center; flex-wrap: wrap; gap: 7px; } .lg-got > div { flex: 0 1 min(92px, calc(33.3% - 7px)); min-width: 0; padding: 7px 4px 8px; border: 2px solid var(--rc, #7fc4ff); border-radius: 14px; background: rgba(255,255,255,.06); font-size: 12px; font-weight: 700; line-height: 1.25; word-break: keep-all; } .lg-got u { display: block; font-size: 32px; line-height: 44px; text-decoration: none; }
+/* 대결 시작: 위아래로 갈라져 마주 본다 */
+#vs { --a: #3b9eff; --b: #ff6b35; position: absolute; inset: 0; z-index: 19; overflow: hidden; visibility: hidden; pointer-events: none; }
+#vs.on { visibility: visible; animation: vs-all 2.1s linear forwards; } @keyframes vs-all { 0%, 100% { opacity: 0; } 7%, 87% { opacity: 1; } }
+.vs-side { position: absolute; left: 0; right: 0; height: 58%; text-shadow: 0 3px 0 rgba(10,14,34,.75), 0 0 14px rgba(10,14,34,.6); }
+.vs-side.foe { top: 0; background: linear-gradient(200deg, rgba(8,12,30,0) 30%, rgba(8,12,30,.72)), var(--b); clip-path: polygon(0 0, 100% 0, 100% 72.500%, 0 100%); } .vs-side.me { bottom: 0; background: linear-gradient(20deg, rgba(8,12,30,0) 30%, rgba(8,12,30,.72)), var(--a); clip-path: polygon(0 27.500%, 100% 0, 100% 100%, 0 100%); }
+.vs-side img { position: absolute; height: 66%; max-width: 66%; object-fit: contain; filter: drop-shadow(0 10px 12px rgba(0,0,0,.45)); } .vs-side img.flip { rotate: y 180deg; }
+.vs-side.foe img { right: 4%; top: 10%; } .vs-side.me img { left: 4%; bottom: 8%; }
+.vs-side b { position: absolute; max-width: 62%; font-size: clamp(26px, 8.400vw, 48px); font-weight: 900; line-height: 1.12; word-break: keep-all; } .vs-side small { display: block; margin-bottom: 3px; font-size: .5em; color: #fff3bf; text-shadow: 0 2px 0 rgba(10,14,34,.9), 0 0 8px rgba(10,14,34,.9); } .vs-side.foe b { left: 6%; top: 34%; } .vs-side.me b { right: 6%; bottom: 30%; text-align: right; }
+.vs-mark { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-9deg); font-size: clamp(64px, 21vw, 118px); font-weight: 900; line-height: 1; color: #fff; -webkit-text-stroke: 3px #10142c; text-shadow: 0 7px 0 #10142c, 0 0 30px rgba(255,226,122,.9); }
+.on .vs-side.foe { animation: vs-foe .34s cubic-bezier(.2,.9,.3,1) both; } .on .vs-side.me { animation: vs-me .34s cubic-bezier(.2,.9,.3,1) both; } .on .vs-mark { animation: vs-mark .3s .3s cubic-bezier(.2,1.5,.4,1) both; }
+@keyframes vs-foe { from { transform: translateX(100%); } } @keyframes vs-me { from { transform: translateX(-100%); } } @keyframes vs-mark { from { opacity: 0; transform: translate(-50%, -50%) rotate(-9deg) scale(2.6); } }
+
 /* 지방 칩 + 부제 */
 .region-chip { font-size: 12px; font-weight: 700; background: rgba(255,255,255,.18); border: none; color: #fff; padding: 3px 10px; border-radius: 999px; cursor: pointer; margin-bottom: 4px; }
 .region-chip:active { transform: scale(.95); }
@@ -586,7 +648,7 @@ body {
 .ach-toast {
   position: fixed; top: 14px; left: 50%; z-index: 30000;
   transform: translate(-50%, -120%); opacity: 0; transition: transform .35s cubic-bezier(.2,.9,.3,1), opacity .35s;
-  display: flex; align-items: center; gap: 12px; max-width: 92vw;
+  display: flex; align-items: center; gap: 12px; width: max-content; max-width: 92vw;
   background: rgba(16,22,42,.96); border: 2px solid var(--ac, #ffd23f); border-radius: 16px;
   padding: 12px 18px 12px 14px; box-shadow: 0 10px 30px rgba(0,0,0,.5);
 }
@@ -628,6 +690,7 @@ body {
   .td-chain { gap: 3px; font-size: 15px; } .td-chain b { min-width: 32px; padding: 4px 5px; } .teach-foot { margin-top: 12px; gap: 8px; } .teach-speak { width: 46px; height: 46px; font-size: 20px; } #teach-modal .big-action { font-size: 18px; padding: 12px 16px; } .td-shape { font-size: 46px; margin: 0 0 6px; } #teach-body .clock-canvas { width: 104px; height: 104px; margin-bottom: 8px; }
 }
 @media (max-width: 374px) {
+  #league-modal { padding: 10px; } #league-modal .modal-box { --p: 14px; } #league-body .lg-title { padding: 0 34px 0 0; font-size: 21px; } .lg-info { font-size: 12.5px; letter-spacing: -.3px; } #league-body h3 { margin: 9px 0 5px; } .lg-foes { margin: 6px 0 5px; } .lg-mon { width: 62px; } .lg-badge { width: 40px; height: 40px; } .lg-case.five .lg-badge { width: 34px; height: 34px; } .lg-case.five .lg-cell b { font-size: 11px; letter-spacing: -1px; } #league-modal .big-action { font-size: 18px; padding: 11px 18px 12px; } .lg-mini { width: 42px; height: 42px; }
   #bag-detail { flex-wrap: wrap; } .it-tx { flex-basis: 110px; } .use-btn { flex: 1 0 100%; padding: 10px; }
   .item-grid.gift { grid-template-columns: repeat(3, 1fr); } #razz-btn { padding-right: 8px; font-size: 11px; }
 }
@@ -644,6 +707,13 @@ body {
   #profile-chip .avatar { font-size: 22px; }
   #profile-chip .tname { max-width: 56px; font-size: 13px; }
   #topbar .caught { font-size: 15px; }
+}
+/* 키가 작은 폰: 시계와 문제 글을 줄여 포켓몬이 보이게 */
+@media (orientation: portrait) and (max-height: 620px) { #quiz .clock-canvas { width: 126px; height: 126px; } #question { font-size: 29px; } }
+/* 화면이 아주 좁아도 위쪽 단추 다섯 개가 한 줄에 들어가게 */
+@media (max-width: 374px) {
+  #topbar { gap: 4px; padding: 6px 6px 10px; } .icon-btn { width: 34px; height: 34px; font-size: 17px; } .region-chip { padding: 6px 13px; }
+  #profile-chip { padding: 3px 5px 3px 4px; gap: 4px; } #profile-chip .avatar { font-size: 20px; } #profile-chip .tname { max-width: 42px; }
 }
 
 /* 태블릿·컴퓨터: 멀리서도 보이게 체력바를 크게 */
@@ -674,6 +744,7 @@ body {
   #question.long { font-size: 16px; line-height: 1.35; } #teach-title { font-size: 18px; margin-bottom: 6px; } .td-shape { font-size: 34px; margin: 0 0 4px; } .teach-explain-title { margin-bottom: 6px; }
   #teach-body.with-clock { display: flex; align-items: center; gap: 14px; } #teach-body.with-clock .teach-explain { flex: 1; } #teach-body .clock-canvas { width: 120px; height: 120px; margin: 0; }
   .cine #ally-panel { bottom: 12px; }
+  .lg-foot { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 5px 14px 9px; } #league-modal .lg-foot .big-action { margin: 0; padding: 8px 24px 10px; font-size: 19px; } .lg-prize { width: 120px; height: 120px; } .lg-prize .lg-badge { width: 92px; height: 92px; } .vs-side img { height: 74%; } .vs-side.foe b { top: 22%; } .vs-side.me b { bottom: 16%; }
   #catch-dock:not(.hidden) { display: flex; align-items: center; padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); } #ball-row { flex: 1; min-width: 0; padding: 8px 10px 4px; } .ball .item-ic { width: 32px; height: 32px; }
 }
 
@@ -681,6 +752,7 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .mon-panel.hit, .on .cut-lines, .on .cut-shine, #catch-dock, .icon-btn.bump { animation: none; } #quick-item { animation: none; }
   .loot { animation: calm-loot calc(var(--hold, 900ms) + .5s) linear forwards; } .loot-y, .loot-pic, .loot b, .loot-ray { animation: none; } @keyframes calm-loot { 0%, 100% { opacity: 0; } 14%, 82% { opacity: 1; } }
+  .on .vs-side.foe, .on .vs-side.me, .on .vs-mark, .lg-cell.next, .lg-prize .lg-badge, .lg-prize i { animation: none; }
   .cut-band { transform: skewY(-7deg) scaleY(1); opacity: 0; } .cut-art, .cut-art.flip { transform: skewY(7deg); } .cut-text { transform: rotate(-7deg); }
   .on .cut-band, .on .cut-text { animation: calm-fade 1.02s linear forwards; } .on .cut-art, .on .cut-art.flip { animation: none; }
   @keyframes calm-fade { 0%, 100% { opacity: 0; } 22%, 78% { opacity: 1; } }

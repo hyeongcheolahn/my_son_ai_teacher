@@ -141,9 +141,10 @@ export class BattleScene {
   spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); this._whip(11, 0.34); return this.ally; }
   // 새 포켓몬이 나올 때 무대를 휙 돌아본다. 그림이 늦게 와도 1초 뒤에는 정면으로 돌아온다.
   _whip(yaw, low) { if (!this._wt || this.time - this._wt.at > 0.3) this.say('whip'); const T = (this._wt = { at: this.time }); this.turn({ yaw, low, push: 0.08, w: 9.5 }); this.fx.after(1, () => { if (this._wt === T && !T.done) this.camReset(3.4); }); }
-  spawnEnemy(def) {
-    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); this._whip(def.isLegendary ? -27 : -21, def.isLegendary ? 0.7 : 0.5); const go = () => { this.stage.set(def.type); this.say('place', this.stage.key); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
-    const c = this._placeLater(def); if (this.stage.key === def.type) go(); else { const tok = this._envTok = {}; this._busy(1.5); this.fx.tween(0.16, (p) => { this.env = Math.min(this.env, 1 - p); }, () => { if (this._envTok !== tok) return; go(); this.fx.tween(0.5, (p) => { if (this._envTok === tok) this.env = p; }); }); } return c;
+  // place: 무대로 쓸 타입(체육관 대결은 관장의 타입으로 끝까지 같은 무대)
+  spawnEnemy(def, place = def.type) {
+    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); this._whip(def.isLegendary ? -27 : -21, def.isLegendary ? 0.7 : 0.5); const go = () => { this.stage.set(place); this.say('place', this.stage.key); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
+    const c = this._placeLater(def); if (this.stage.key === place) go(); else { const tok = this._envTok = {}; this._busy(1.5); this.fx.tween(0.16, (p) => { this.env = Math.min(this.env, 1 - p); }, () => { if (this._envTok !== tok) return; go(); this.fx.tween(0.5, (p) => { if (this._envTok === tok) this.env = p; }); }); } return c;
   }
   _placeLater(def) { return (this.enemy = this._place(def, 'enemy')); }
   removeEnemy() { this.weak = null; if (this.enemy) { this.enemy.dispose(); this.enemy = null; } }

@@ -1,6 +1,7 @@
 // 학습 분석(오프라인). 세이브 상태에서 취약점·강점·속도·추세를 계산한다.
 // NAS(LLM) 리포트에도 이 결과를 그대로 보낸다.
 import { makeEngine } from './stages.js';
+import { hasLeague, leagueText, peek, regionOf } from './data/league.js';
 
 // 이 기기의 날짜(YYYY-MM-DD). 세계 표준시로 세면 한국에서는 아침 9시에 날짜가 바뀐다.
 export function dayKey(t = Date.now()) { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
@@ -45,6 +46,7 @@ export function buildAnalysis(state) {
     속도: { 정답평균초: avg(cl), 오답평균초: avg(wl) },
     추세: { 최근30정답률: acc(recent), 직전30정답률: acc(prev) },
     학습한날수: days.size,
+    포켓몬리그: Object.keys(state.graduated || {}).filter((s) => state.graduated[s] && hasLeague(s)).map((s) => ({ 지방: regionOf(s), 진행: leagueText(state, s), 이긴대결: peek(state, s).wins })),
   };
 }
 
@@ -63,6 +65,7 @@ export function buildReportText(a, name) {
   if (a.잘하는단원.length) { L.push('\n💪 잘하는 것:'); a.잘하는단원.forEach((w) => L.push(`  ✓ ${w.과목} · ${w.단원} (${w.정답률}%)`)); }
   if (a.취약단원.length) { L.push('\n📌 더 연습하면 좋은 것:'); a.취약단원.forEach((w) => L.push(`  • ${w.과목} · ${w.단원} (${w.정답률}%)`)); }
   else L.push('\n📌 아직 취약한 단원이 뚜렷이 없어요. 잘하고 있어요!');
+  if (a.포켓몬리그.length) L.push('\n🏆 포켓몬 리그: ' + a.포켓몬리그.map((r) => `${r.지방} ${r.진행}`).join(' · '));
   if (a.전체.총문제수 < 20) L.push('\n(아직 데이터가 적어요. 조금 더 풀면 분석이 정확해져요.)');
   return L.join('\n');
 }

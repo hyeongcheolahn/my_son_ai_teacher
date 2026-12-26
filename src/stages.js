@@ -6,6 +6,7 @@ import { SHAPE_STAGES, shapeQuestion } from './shapes.js';
 import { BankEngine } from './bankengine.js';
 import { RandomEngine } from './randomengine.js';
 import { buildBank, bankQuestion } from './bankq.js';
+import { leagueText } from './data/league.js';
 import { sfx } from './audio.js';
 import * as storage from './storage.js';
 
@@ -50,7 +51,7 @@ export function renderStages(g, subject, note = '') {
   const s = g.state, wrap = $('parent-stats'), meta = SUBJECTS.find((x) => x.key === subject), rows = stageRows(s, subject), now = rows.find((r) => r.current), name = g.kidName();
   const tc = s.totalCorrect, tw = s.totalWrong;
   wrap.innerHTML = `<div class="st-tabs">${SUBJECTS.map((x) => `<button class="st-tab${x.key === subject ? ' active' : ''}" data-s="${x.key}">${short(x)}</button>`).join('')}</div>
-    <div class="parent-summary">${subject === 'random' ? '여러 과목 섞기' : `${meta.region}지방`}${s.graduated[subject] ? ' · 👑 졸업' : ''} · 현재 단계 <b>${esc(now.label)}</b><br>
+    <div class="parent-summary">${subject === 'random' ? '여러 과목 섞기' : `${meta.region}지방`}${s.graduated[subject] ? ` · 👑 졸업 · ${leagueText(s, subject)}` : ''} · 현재 단계 <b>${esc(now.label)}</b><br>
       전체 정답 ${tc} · 오답 ${tw} · 정답률 <b>${tc + tw ? Math.round((tc / (tc + tw)) * 100) : 0}%</b> · 포켓몬 ${s.owned.length}마리</div>
     <p class="st-note${note ? ' done' : ''}">${note || '문제가 너무 쉽거나 어려우면 <b>‘이 단계로’</b>를 눌러 시작할 단계를 바꿔 주세요.'}</p>
     ${rows.map((r, i) => `<div class="skill-row${r.current ? ' now' : ''}"><div>

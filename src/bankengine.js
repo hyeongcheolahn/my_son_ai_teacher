@@ -40,6 +40,12 @@ export class BankEngine {
     return { ...bankQuestion(lvl, this.rng, tierOf(this.state, lvl.id, idx), this.name), skillId: lvl.id, skillIdx: idx };
   }
 
+  // 포켓몬 리그: lo~hi 단계에서 가장 어려운 문제만(따라쓰기 제외). 틀린 문제는 여기서도 다시 나온다.
+  leagueQuestion(lo, hi) {
+    if (this._repeat) return this.nextQuestion();
+    return freshQuestion(this, () => { const idx = lo + Math.floor(this.rng() * (hi - lo + 1)), l = this.levels[idx]; return { ...bankQuestion(l, this.rng, 3, this.name, false), skillId: l.id, skillIdx: idx }; });
+  }
+
   markWrong(q) { if (q) this._repeat = q; }
 
   record(skillId, correct, timeMs) {

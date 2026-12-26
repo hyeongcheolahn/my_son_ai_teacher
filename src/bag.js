@@ -33,10 +33,11 @@ export class Bag {
 
   // ---- 찾기 -----------------------------------------------------------------
   // percent(%)로 찾아 보고, 찾으면 하나를 뽑아 가방에 넣고 화면에 보여 준다.
-  roll(percent, { lucky = false, side = 'enemy' } = {}) {
+  // quiet: 화면 연출 없이 가방에만 넣는다(결과 창에서 따로 보여 줄 때)
+  roll(percent, { lucky = false, side = 'enemy', quiet = false } = {}) {
     if (Math.random() * 100 >= percent) return null;
     const s = this.state, it = drawItem(Math.random, lucky), fresh = !s.itemsFound[it.id], rank = RANK.indexOf(it.rarity);
-    addItem(s, it.id, it.n); storage.save(s);
+    addItem(s, it.id, it.n); storage.save(s); if (quiet) { this.badge(); return it; }
     this.g.hud.loot({ img: itemImg(it.id, ''), name: it.name + (it.n > 1 ? ` ×${it.n}` : ''), rank, color: rarityColor(it.rarity), fresh, side }, () => {
       sfx.cue('loot', rank); this.badge();
     }, () => this.g._award({}));          // 아이템 업적은 연출이 끝난 뒤에 알린다
@@ -58,6 +59,7 @@ export class Bag {
     if (id === 'revive') return '내 포켓몬이 쓰러질 때 저절로 써져요';
     if (!this.has(id)) return '지금은 하나도 없어요';
     if (!f || g.inExam || (g.locked && !this.catching)) return '문제를 풀 차례에 쓸 수 있어요';
+    if (f.trainer && x.kind === 'berry') return '야생 포켓몬에게만 줄 수 있어요';
     if (x.hp) return g.allyHP >= 100 ? '체력이 이미 가득해요' : '';
     if (id === 'razz') return f.razz ? '이미 라즈열매를 먹었어요' : '';
     if (ko && (x.kind === 'berry' || id === 'xattack')) return '다음 배틀에서 쓸 수 있어요';
@@ -142,7 +144,7 @@ export class Bag {
     if (g.allyHP <= 60) {                                                          // 모자란 만큼을 채우는 가장 작은 약, 없으면 가장 센 약
       const own = ['potion', 'superpotion', 'maxpotion'].filter((id) => this.has(id)), id = own.find((k) => itemById(k).hp >= 100 - g.allyHP) || own.pop(); if (id) return id;
     }
-    if (f.turnsLeft <= 3 && this.has('nanab')) return 'nanab';
+    if (f.turnsLeft <= 3 && !f.trainer && this.has('nanab')) return 'nanab';
     const me = g.activeDef(); if (this.has('xattack') && !f.boost && (f.isLegendary || (me && effectiveness(me.type, f.def.type) < 1))) return 'xattack';
     return null;
   }
