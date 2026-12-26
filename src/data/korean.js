@@ -237,5 +237,5 @@ export const KOREAN = [
   { id: 'k2', label: '보통 - 글자 합치기', items: K2, trace: 'ㅏㅑㅓㅕㅗㅛㅜㅠㅡㅣ' },
   { id: 'k3', label: '보통+ - 낱말 읽기', items: K3, trace: '' },
   { id: 'k4', label: '어려움 - 반대말·비슷한말', items: K4, trace: '' },
-  { id: 'k5', label: '도전 - 문장 빈칸 채우기', items: K5, trace: '' },
+  { id: 'k5', label: '도전 - 문장과 짧은 글 읽기', items: K5, trace: '' },
 ];
