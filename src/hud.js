@@ -53,6 +53,7 @@ export class BattleHud {
   // ---- 필살기 컷인 -----------------------------------------------------------
   // 출전 포켓몬이 바뀔 때 그림을 미리 받아 둔다(필살기 순간에 빈 띠가 나오지 않게).
   setAlly(def) {
+    if (def) $('ally-panel').classList.toggle('long', def.name.length > 7);
     const img = $('cut-art'); if (!img || !def) return; const a = artOf(def), url = artUrl(a); img.classList.toggle('flip', FACES_RIGHT.has(a));
     if (url && img.getAttribute('src') !== url) { img.style.visibility = 'hidden'; img.onload = () => { img.style.visibility = ''; }; img.src = url; }
   }

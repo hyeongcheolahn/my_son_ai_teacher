@@ -70,11 +70,12 @@ export class BattleScene {
     const A = this.area; if (A && A.top === top && A.bottom === bottom && (A.clear ? A.clear.y : 0) === (clear ? clear.y : 0)) return; this.area = { top, bottom, clear }; if (!this.areaNow) this.areaNow = { top, bottom }; this._headroom(); this._busy(0.9);
   }
   _lens(w, rh, fit) { const asp = w / rh, tall = clamp01((1.22 - asp) / 0.55); return { asp, cy: lerp(2.7, 5.1, tall), cz: lerp(9.6, 9.2, tall), ly: lerp(1.55, 1.05, tall), vt: Math.max(0.232, fit / asp) }; }
+  // 그래도 가려질 만큼 크면(거북왕, 거다이맥스 등) 문제를 푸는 동안에만 내 포켓몬을 조금 작게 보여 준다.
   _headroom() {
-    const A = this.area, a = this.ally; this.drop = 0; if (!A || !A.clear || !a || !a.loaded) return;
-    const rh = Math.max(150, A.bottom - A.top), L = this._lens(this.w, rh, this.fitT || this.fit), n = Math.hypot(L.ly - L.cy, L.cz), fy = (L.ly - L.cy) / n, fz = -L.cz / n, y = a.home.y + a.hover + a.H + (a.crown ? 0.35 : 0) - L.cy, z = a.home.z - L.cz, far = (y * fy + z * fz) * L.vt;
-    if (((a.home.x + a.W * 0.3) / (far * L.asp) * 0.5 + 0.5) * this.w < A.clear.x) return;                      // 넓은 화면: 애초에 겹치지 않는다
-    this.drop = Math.max(0, Math.min(30, A.clear.y + 4 - (A.top + (rh / 2) * (1 - (z * fy - y * fz) / far))));
+    const A = this.area, a = this.ally; this.drop = 0; if (a) a.fitT = 1; if (!A || !A.clear || !a || !a.loaded) return;
+    const rh = Math.max(150, A.bottom - A.top), L = this._lens(this.w, rh, this.fitT || this.fit), n = Math.hypot(L.ly - L.cy, L.cz), fy = (L.ly - L.cy) / n, fz = -L.cz / n, z = a.home.z - L.cz, far = (y) => ((y - L.cy) * fy + z * fz) * L.vt, px = (y) => A.top + (rh / 2) * (1 - (z * fy - (y - L.cy) * fz) / far(y));
+    const top = a.home.y + a.hover + a.H + (a.crown ? 0.35 : 0); if (((a.home.x + a.W * 0.3) / (far(top) * L.asp) * 0.5 + 0.5) * this.w < A.clear.x) return;                      // 넓은 화면: 애초에 겹치지 않는다
+    const head = px(top), need = A.clear.y + 4 - head; this.drop = Math.max(0, Math.min(30, need)); if (need > this.drop) a.fitT = Math.max(0.7, 1 - (need - this.drop) / (px(a.home.y) - head));
   }
   // 포켓몬 몸 위의 화면 좌표(CSS px). 피해 숫자처럼 HTML로 띄우는 효과의 위치로 쓴다. up: 0 발 ~ 1 머리
   screenPos(side, up = 0.78) { const c = side === 'ally' ? this.ally : this.enemy; if (!c || !c.loaded || c.dead) return null; c.center(_v).setY(c.home.y + c.hover + c.H * up).project(this.camera); return { x: (_v.x * 0.5 + 0.5) * this.w, y: (0.5 - _v.y * 0.5) * this.h }; }
@@ -241,7 +242,7 @@ export class BattleScene {
 
   // ---- 카메라 --------------------------------------------------------------
   _camera(dt) {
-    const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); const D = this.drop || 0; N.top += (A.top + D - N.top) * q; N.bottom += (A.bottom + D - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3));
+    const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); const D = this.drop || 0; N.top += (A.top + D - N.top) * q; N.bottom += (A.bottom + D - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3)); if (this.ally) this.ally.b.scale += ((this.ally.fitT || 1) - this.ally.b.scale) * q;
     const rh = Math.max(150, N.bottom - N.top), L = this._lens(w, rh, this.fit), asp = L.asp, s = this.shot, t = this.shotT, r = 1 - Math.exp(-t.rate * dt); for (const k of ['x', 'y', 'z', 'k', 'zoom', 'roll']) s[k] += (t[k] - s[k]) * r;
     const o = this.orb, g = this.orbT, ew = Math.exp(-g.w * dt); for (const k in o.v) { const d = o[k] - g[k], c = (o.v[k] + g.w * d) * dt; o[k] = g[k] + (d + c) * ew; o.v[k] = (o.v[k] - g.w * c) * ew; }   // 부드럽게 출발해 부드럽게 멈춘다
     const { cy, cz, ly } = L, vt = L.vt / s.zoom, cam = this.camera, side = Math.min(1, Math.abs(o.yaw) * 3.8), k = Math.min(0.94, s.k * (1 + 0.45 * side));   // 옆으로 돌수록 주인공을 더 가운데로

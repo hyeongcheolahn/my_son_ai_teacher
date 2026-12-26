@@ -64,6 +64,7 @@ body {
   50% { transform: translate(-5px, 2px); } 70% { transform: translate(3px, -1px); } 100% { transform: translate(0, 0); }
 }
 .mon-panel span:first-child { font-weight: 800; font-size: 17px; }
+.mon-panel.long span:first-child { font-size: 14px; white-space: nowrap; }   /* '거다이맥스 이상해꽃'처럼 긴 이름이 두 줄로 커져 상대를 가리지 않게 */
 .hpbar { position: relative; height: 14px; background: #0c1024; border: 2px solid #04060e; border-radius: 9px; margin-top: 6px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.22); }
 .hpbar .hp, .hpbar .ghost { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: 0 5px 5px 0; }
 .hpbar .hp { background: linear-gradient(180deg, #a9ffc4, #35d873 45%, #1fa956); transition: width .16s ease-out; }
@@ -508,6 +509,7 @@ body {
 @media (min-width: 700px) and (min-height: 700px) {
   .mon-panel { min-width: 250px; padding: 11px 18px 13px 23px; border-radius: 22px 8px 22px 8px; }
   .mon-panel span:first-child { font-size: 24px; }
+  .mon-panel.long span:first-child { font-size: 20px; }
   .hpbar { height: 20px; } .xpbar { height: 10px; } .xp-label { font-size: 13px; }
   .type-badge, .turns-badge { font-size: 16px; margin-top: 9px; }
   #transform-btn { font-size: 18px; } #transform-btn .tf-ic { font-size: 36px; }
