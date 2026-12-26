@@ -1,5 +1,7 @@
 // 업적(배지) 시스템. 게임 상태 + 그 순간의 이벤트(ctx)를 보고 달성 여부를 판정한다.
 // 달성하면 state.achievements[id] = 달성시각(ms) 으로 기록한다.
+import { ITEMS, kindsFound } from './data/items.js';
+
 const REAL = ['math', 'english', 'hanja', 'science'];
 
 export function caughtTotal(s) { return Object.values(s.dexCaught || {}).reduce((a, c) => a + c, 0); }
@@ -28,6 +30,9 @@ export const ACHIEVEMENTS = [
   { id: 'streak_7', icon: '🗓️', title: '일주일 개근!', desc: '7일 연속으로 공부했어요', check: (s) => (s.streak || 0) >= 7 },
   { id: 'minigame_win', icon: '🕹️', title: '미니게임 승리!', desc: '미니게임에서 이겼어요', check: (s, c) => !!c.minigameWin },
   { id: 'sticker_10', icon: '🎉', title: '스티커 수집가', desc: '스티커 10장 모으기', check: (s) => stickerTotal(s) >= 10 },
+  { id: 'item_10', icon: '🧺', title: '아이템 탐험가', desc: '아이템 10종 찾기', check: (s) => kindsFound(s) >= 10 },
+  { id: 'item_all', icon: '🎁', title: '가방 완성!', desc: `아이템 ${ITEMS.length}종 모두 찾기`, check: (s) => kindsFound(s) >= ITEMS.length },
+  { id: 'item_master', icon: '🟣', title: '최고의 볼!', desc: '마스터볼을 찾았어요', check: (s) => !!(s.itemsFound && s.itemsFound.master) },
 ];
 
 // 아직 못 받은 업적 중 지금 조건을 만족하는 것을 모두 해금하고, 새로 해금된 목록을 돌려준다.

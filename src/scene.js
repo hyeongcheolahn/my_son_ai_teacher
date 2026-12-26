@@ -8,6 +8,7 @@ import { FX, T } from './gfx/fx.js';
 import { Creature, makeBall, warmCreature } from './gfx/creature.js';
 import { Post, AutoQuality, LEVELS } from './gfx/post.js';
 import { playMove } from './gfx/moves.js';
+import { playItem } from './gfx/itemfx.js';
 
 const ENEMY_POS = V(-1.5, PAD_Y, -2.9);    // 멀리 왼쪽 위
 const ALLY_POS = V(1.3, PAD_Y, 1.05);      // 가까이 오른쪽 아래
@@ -178,6 +179,9 @@ export class BattleScene {
     this.fx.after(r.impact, fire); setTimeout(fire, r.impact * 1000 + 500);                                       // 화면이 멈춰 있어도(앱 전환 등) 판정은 보장
     this._busy(r.total + 1.2); return { impact: r.impact * 1000, total: Math.max(r.total * 1000, r.impact * 1000 + 520) };
   }
+
+  // 아이템을 쓰는 장면: heal power candy revive(내 포켓몬) / love calm lucky(야생). 게임은 기다리지 않는다.
+  useItem(kind, big) { playItem(this, kind, big); }
 
   // ---- 진화 ---------------------------------------------------------------
   // 하얀 실루엣이 새 모습과 번갈아 바뀌다가(1초에 3번 이하) 빛과 함께 드러난다.

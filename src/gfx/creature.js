@@ -204,12 +204,17 @@ export function warmCreature(root) {
 // ---- 포켓볼(위아래가 열리는 공) ------------------------------------------------
 const BALL_F = /* glsl */`
   uniform vec3 uTop, uAcc; uniform float uPat, uBtn, uUp; varying vec3 vL, vN, vW;
+  float band(float d, float w) { return smoothstep(0.02, 0.0, abs(d) - w); }
   void main() {
     vec3 n = normalize(vN), v = normalize(cameraPosition - vW), l = normalize(vec3(0.45, 0.85, 0.6)); float d = max(dot(n, l), 0.0);
-    vec3 c = uUp > 0.5 ? uTop : vec3(0.96, 0.97, 1.0);
+    vec3 c = uUp > 0.5 ? uTop : uPat > 6.5 ? vec3(0.78, 0.91, 1.0) : vec3(0.96, 0.97, 1.0); float ax = abs(vL.x);
     if (uUp > 0.5) {
       if (uPat > 0.5 && uPat < 1.5) c = mix(c, uAcc, smoothstep(0.02, 0.0, abs(abs(vL.x) - 0.5 - vL.y * 0.12) - 0.13) * step(0.12, vL.y));
       else if (uPat > 1.5 && uPat < 2.5) { c = uAcc; c = mix(c, uTop, max(smoothstep(0.02, 0.0, abs(abs(vL.x) - 0.4) - 0.1), smoothstep(0.02, 0.0, abs(vL.y - 0.72) - 0.09) * step(abs(vL.x), 0.42))); }
+      else if (uPat > 6.5) { c = mix(c, uAcc, band(length(vL.xy) - 0.68, 0.075)); }                                                       // 힐볼: 하얀 고리
+      else if (uPat > 5.5) { c = mix(vec3(0.96, 0.97, 1.0), uTop, band(ax - 0.24 - vL.y * 0.1, 0.085)); c = mix(c, uAcc, band(ax - 0.6 - vL.y * 0.1, 0.09)); }   // 타이머볼: 빨강·검정 줄
+      else if (uPat > 4.5) { vec2 q = vec2(atan(vL.x, vL.z), asin(clamp(vL.y, -1.0, 1.0))); q = abs(fract(vec2(q.x + q.y, q.x - q.y) * 1.7) - 0.5); c = mix(c, uAcc, smoothstep(0.4, 0.45, max(q.x, q.y))); }   // 네트볼: 그물
+      else if (uPat > 3.5) { float r = length(vL.xy), k = atan(vL.y, ax); c = mix(c, uAcc, max(band((k - 0.5) * r, 0.075), band((k - 1.12) * r, 0.075))); }   // 퀵볼: 노란 줄
       else if (uPat > 2.5) { c = mix(c, uAcc, smoothstep(0.03, 0.0, length(vec2(abs(vL.x) - 0.56, vL.y - 0.5)) - 0.2)); float mz = min(abs(abs(vL.x) - 0.17), abs(vL.y - 0.62 + (0.17 - abs(vL.x)) * 0.9) + step(0.17, abs(vL.x)) * 9.0); c = mix(c, vec3(1.0), smoothstep(0.045, 0.02, mz) * step(0.4, vL.y) * step(vL.y, 0.7) * step(0.0, vL.z)); }
     }
     c = mix(c, vec3(0.09, 0.1, 0.14), smoothstep(0.085, 0.07, abs(vL.y)));
@@ -219,7 +224,7 @@ const BALL_F = /* glsl */`
     gl_FragColor = vec4(c, 1.0);
   }`;
 export function makeBall(type) {
-  const id = (type && type.id) || 'poke', g = new THREE.Group(), R = 0.36, pat = { poke: 0, great: 1, ultra: 2, master: 3 }[id] || 0;
+  const g = new THREE.Group(), R = 0.36, pat = (type && type.pat) || 0;
   const btn = { value: 0 }, top = rgb(type && type.top != null ? type.top : 0xee3b3b), acc = rgb(type && type.accent != null ? type.accent : 0x888888);
   const mat = (up) => new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uTop: { value: top }, uAcc: { value: acc }, uPat: { value: pat }, uBtn: btn, uUp: { value: up } }, vertexShader: `varying vec3 vL, vN, vW; void main(){ vL = position / ${R.toFixed(2)}; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`, fragmentShader: BALL_F });
   const hinge = new THREE.Group(); hinge.position.set(0, 0, -R); const t = new THREE.Mesh(new THREE.SphereGeometry(R, 28, 12, 0, TAU, 0, Math.PI / 2), mat(1)); t.position.z = R; hinge.add(t);

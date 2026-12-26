@@ -20,6 +20,7 @@ const DEFAULT = () => ({
   log: [],                     // [{ t, subject, skillId, correct, ms, kind }] — 문제별 기록(분석용)
   achievements: {},            // { achId: 달성시각(ms) } — 업적(배지)
   stickers: {},                // { stickerId: 개수 } — 스티커 앨범
+  // items / itemsFound / bagSeen(가방)은 여기 두지 않는다 → 없으면 '처음 받은 가방'으로 보고 시작 선물을 준다(data/items.js)
   streak: 0,                   // 연속 학습 일수
   lastPlayDay: null,           // 마지막으로 논 날(YYYY-MM-DD)
 });
@@ -124,7 +125,7 @@ export function save(state) {
   }
 }
 
-// 학습 진도만 초기화. 보유 포켓몬·레벨·도감은 그대로 유지한다.
+// 학습 진도만 초기화. 보유 포켓몬·레벨·도감·가방은 그대로 유지한다.
 export function reset() {
   const cur = load();
   const fresh = DEFAULT();
@@ -133,6 +134,7 @@ export function reset() {
   fresh.uidSeq = cur.uidSeq || 1;
   fresh.dexSeen = cur.dexSeen || {};       // 도감 기록 유지
   fresh.dexCaught = cur.dexCaught || {};
+  for (const k of ['items', 'itemsFound', 'bagSeen']) if (cur[k] != null) fresh[k] = cur[k];   // 가방 유지
   try { localStorage.setItem(saveKey(), JSON.stringify(fresh)); setLocalU(saveKey(), Date.now()); } catch {}
   const id = activeProfileId();
   if (syncOn() && id) pushSaveId(id, fresh, Date.now());

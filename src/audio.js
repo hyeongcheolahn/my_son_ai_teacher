@@ -170,6 +170,23 @@ const CUE = {
     click: () => { many(2, (i) => note(a, t + i * 0.045, 0.05, { f0: 1700 - i * 500, f1: 900, type: 'square', vol: 0.08, rise: 0.001 })); many(3, (i) => note(a, t + 0.1 + i * 0.07, 0.6, { f0: [1319, 1760, 2637][i], type: 'triangle', vol: 0.1 })); },
     pop: () => boom(a, t, 0.7),
   }[v] || (() => {}))(),
+  // 아이템을 찾았다. v: 0 흔함 ~ 3 전설(귀할수록 길고 화려하게)
+  loot: (a, t, v = 0) => {
+    const up = [[784, 1175], [784, 1047, 1397], [659, 880, 1109, 1319, 1760], [523, 659, 784, 1047, 1319, 1568, 2093]][v] || [784, 1175], step = [0.08, 0.08, 0.085, 0.1][v] || 0.08;
+    up.forEach((f, i) => { note(a, t + i * step, 0.3 + v * 0.1, { f0: f, type: 'triangle', vol: 0.21, rise: 0.004 }); note(a, t + i * step, 0.2 + v * 0.08, { f0: f * 2, vol: 0.07, rise: 0.004 }); });
+    if (v >= 2) { air(a, t, 0.9, { type: 'highpass', f0: 5200, f1: 8200, vol: 0.07, rise: 0.4 }); many(6, (i) => note(a, t + 0.45 + i * 0.07, 0.35, { f0: jit(3000, 0.5), type: 'triangle', vol: 0.035 })); }
+    if (v >= 3) many(3, (i) => note(a, t + 0.72, 1.6 - i * 0.2, { f0: [523, 784, 1319][i], type: 'triangle', vol: 0.11, rise: 0.02 }));
+  },
+  // 아이템을 썼다
+  item: (a, t, v) => ({
+    heal: () => { [523, 659, 880, 1047, 1319].forEach((f, i) => note(a, t + i * 0.085, 0.5, { f0: f, type: 'triangle', vol: 0.13, rise: 0.01 })); air(a, t, 0.9, { f0: 1800, f1: 5200, q: 1.6, vol: 0.09, rise: 0.5 }); },
+    power: () => { note(a, t, 0.7, { f0: 92, f1: 260, type: 'sawtooth', vol: 0.14, rise: 0.45, vib: 10, rate: 22 }); air(a, t, 0.7, { f0: 260, f1: 2400, vol: 0.34, rise: 0.5 }); [392, 587, 784].forEach((f, i) => note(a, t + 0.5 + i * 0.05, 0.4, { f0: f, type: 'square', vol: 0.06, rise: 0.005 })); },
+    candy: () => { [659, 831, 988, 1319, 1661].forEach((f, i) => note(a, t + i * 0.07, 0.35, { f0: f, type: 'triangle', vol: 0.13, rise: 0.005 })); many(5, (i) => note(a, t + 0.35 + i * 0.06, 0.25, { f0: jit(2800, 0.5), type: 'triangle', vol: 0.05 })); },
+    revive: () => { many(4, (i) => note(a, t, 1.3, { f0: [262, 392, 523, 659][i], type: 'triangle', vol: 0.09, rise: 0.35 })); [784, 1047, 1319, 1568].forEach((f, i) => note(a, t + 0.35 + i * 0.09, 0.5, { f0: f, type: 'triangle', vol: 0.11, rise: 0.005 })); air(a, t, 1.1, { f0: 900, f1: 4800, q: 1.2, vol: 0.14, rise: 0.5 }); },
+    love: () => { many(2, (i) => { note(a, t + i * 0.17, 0.16, { f0: 520 + i * 130, f1: 900 + i * 160, vol: 0.2, rise: 0.01 }); note(a, t + i * 0.17, 0.12, { f0: 1040 + i * 260, type: 'triangle', vol: 0.05, rise: 0.01 }); }); },
+    calm: () => { [880, 740, 587, 494].forEach((f, i) => note(a, t + i * 0.2, 0.6, { f0: f, vol: 0.13, rise: 0.05, vib: 5, rate: 5 })); },
+    lucky: () => { [1175, 1568, 1175, 1976].forEach((f, i) => note(a, t + i * 0.09, 0.3, { f0: f, type: 'triangle', vol: 0.12, rise: 0.003 })); },
+  }[v] || (() => {}))(),
 };
 
 const amb = new Ambience();
