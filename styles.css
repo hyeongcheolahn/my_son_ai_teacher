@@ -282,6 +282,7 @@ body {
 .subject-cell:active { transform: scale(.96); }
 .subject-cell:hover { border-color: rgba(255,210,63,.6); }
 .s-emoji { font-size: 38px; }
+.s-hanja { width: 45px; height: 45px; margin: 0 auto 5px; font-size: 31px; font-weight: 900; line-height: 45px; border-radius: 10px; background: linear-gradient(180deg, #ff7a5c, #d93a3a); box-shadow: inset 0 2px 0 rgba(255,255,255,.35); }
 .s-label { font-weight: 800; font-size: 19px; margin-top: 4px; }
 .s-region { font-size: 13px; opacity: .7; }
 

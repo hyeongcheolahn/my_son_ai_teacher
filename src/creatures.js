@@ -12,10 +12,16 @@ export const SUBJECTS = [
   { key: 'math', label: '수학 (+도형·시계)', region: '관동', emoji: '➕' },
   { key: 'korean', label: '한글 (글자·낱말)', region: '한글마을', emoji: '📖' },
   { key: 'english', label: '영어', region: '칼로스', emoji: '🔤' },
-  { key: 'hanja', label: '한자', region: '성도', emoji: '㐀' },
+  { key: 'hanja', label: '한자', region: '성도', emoji: '漢' },
   { key: 'science', label: '과학', region: '호연', emoji: '🔬' },
   { key: 'random', label: '랜덤', region: '믹스', emoji: '🎲' },
 ];
+
+// 받침에 맞는 조사를 붙인다: josa('피카츄', '이', '가') → 피카츄가, josa('리자몽', '으로', '로') → 리자몽으로
+export function josa(word, withFinal, without) {
+  const c = word.charCodeAt(word.length - 1) - 0xac00, f = c >= 0 && c < 11172 ? c % 28 : 0;
+  return word + (f && !(f === 8 && without === '로') ? withFinal : without);
+}
 
 // 실제 지방(수학~과학) 키. 랜덤 모드 제외.
 export const REAL_SUBJECTS = ['math', 'english', 'hanja', 'science'];
@@ -102,7 +108,7 @@ export function makePokemonQuiz(rng = Math.random) {
     const ans = ev.name;
     const set = new Set([ans]);
     let g = 0; while (set.size < 4 && g++ < 50) set.add(pick().name);
-    return { q: `${d.name}은(는) 무엇으로 진화할까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
+    return { q: `${josa(d.name, '은', '는')} 무엇으로 진화할까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
   }
   const ans = d.name;
   const set = new Set([ans]);

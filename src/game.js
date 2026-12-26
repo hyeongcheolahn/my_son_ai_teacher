@@ -170,7 +170,7 @@ export class Game {
       const grad = this.state.graduated[s.key];
       const cell = document.createElement('button');
       cell.className = 'subject-cell';
-      cell.innerHTML = `<div class="s-emoji">${s.emoji}</div>
+      cell.innerHTML = `<div class="s-emoji s-${s.key}">${s.emoji}</div>
         <div class="s-label">${s.label}</div>
         <div class="s-region">${s.region}지방${grad ? ' 👑' : ''}</div>`;
       cell.onclick = () => { sfx.tap(); this.enterSubject(s.key); };
@@ -288,7 +288,7 @@ export class Game {
     if (t.kind === 'evolve') {
       const next = C.evolveDef(o.subject, o.speciesId);
       o.speciesId = next.id; this.state.dexSeen[next.id] = true;
-      this.showMessage(`✨ ${next.name}(으)로 진화!`, '#ffd23f', 1900);
+      this.showMessage(`✨ ${C.josa(next.name, '으로', '로')} 진화!`, '#ffd23f', 1900);
       this._award({ evolved: true });
     } else if (t.kind === 'tera') {
       o.tera = true;
@@ -979,7 +979,7 @@ export class Game {
       setTimeout(() => { if (this.enemy === foe) this.enemyFlees(); }, 400);
       return true;
     }
-    if (this.enemy.turnsLeft <= 2) this.showMessage(`⚠️ ${this.enemy.def.name}이(가) 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
+    if (this.enemy.turnsLeft <= 2) this.showMessage(`⚠️ ${C.josa(this.enemy.def.name, '이', '가')} 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
     return false;
   }
 
@@ -994,7 +994,7 @@ export class Game {
     const foe = this.enemy;
     const nm = foe ? foe.def.name : '야생 포켓몬';
     const wasLegend = foe && foe.isLegendary;
-    this.showMessage(`💨 ${nm}이(가) 도망쳤다!`, '#9fb3e0', 1800);
+    this.showMessage(`💨 ${C.josa(nm, '이', '가')} 도망쳤다!`, '#9fb3e0', 1800);
     this.scene.fleeEnemy(() => {
       setTimeout(() => {
         if (this.enemy !== foe) return;                                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
@@ -1076,7 +1076,7 @@ export class Game {
     } else if (enemy.isLegendary) {
       this.showMessage(`✨ 전설의 ${enemy.def.name} 포획!`, '#ffd23f', 2400);
     } else {
-      this.showMessage(`🎒 ${enemy.def.name}을(를) 데려왔다!`, '#36d36e', 1800);
+      this.showMessage(`🎒 ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#36d36e', 1800);
     }
     this.refreshTop();
     storage.save(this.state);
@@ -1175,7 +1175,7 @@ export class Game {
     if (!next) return;
     o.speciesId = next.id;
     this.state.dexSeen[next.id] = true;
-    this.showMessage(`✨ ${next.name}(으)로 진화!`, '#ffd23f', 1800);
+    this.showMessage(`✨ ${C.josa(next.name, '으로', '로')} 진화!`, '#ffd23f', 1800);
     if (uid !== this.state.activeUid) sfx.levelup();
     else {
       this.hud.show('battle');
