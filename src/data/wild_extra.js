@@ -85,7 +85,7 @@ const KALOS = fams(
   [[669, '플라베베', 'Flabebe', 'fairy'], [670, '플라엣테', 'Floette', 'fairy'], [671, '플라제스', 'Florges', 'fairy']],
   [[674, '판짱', 'Pancham', 'fighting'], [675, '부란다', 'Pangoro', 'fighting']],
   [[677, '냐스퍼', 'Espurr', 'psychic'], [678, '냐오닉스', 'Meowstic', 'psychic']],
-  [[679, '단칼빙', 'Honedge', 'steel'], [680, '양도가위', 'Doublade', 'steel'], [681, '킬가르도', 'Aegislash', 'steel']],
+  [[679, '단칼빙', 'Honedge', 'steel'], [680, '쌍검킬', 'Doublade', 'steel'], [681, '킬가르도', 'Aegislash', 'steel']],
   [[682, '슈쁘', 'Spritzee', 'fairy'], [683, '프레프티르', 'Aromatisse', 'fairy']],
   [[684, '나룸퍼프', 'Swirlix', 'fairy'], [685, '나루림', 'Slurpuff', 'fairy']],
   [[686, '오케이징', 'Inkay', 'dark'], [687, '칼라마네로', 'Malamar', 'dark']],
@@ -95,10 +95,10 @@ const KALOS = fams(
   [[694, '목도리키텔', 'Helioptile', 'electric'], [695, '일레도리자드', 'Heliolisk', 'electric']],
   [[696, '티고라스', 'Tyrunt', 'rock'], [697, '견고라스', 'Tyrantrum', 'dragon']],
   [[698, '아마루스', 'Amaura', 'rock'], [699, '아마루르가', 'Aurorus', 'ice']],
-  [[704, '미끄메라', 'Goomy', 'dragon'], [705, '미끈둥', 'Sliggoo', 'dragon'], [706, '미끄래곤', 'Goodra', 'dragon']],
+  [[704, '미끄메라', 'Goomy', 'dragon'], [705, '미끄네일', 'Sliggoo', 'dragon'], [706, '미끄래곤', 'Goodra', 'dragon']],
   [[708, '나목령', 'Phantump', 'ghost'], [709, '대로트', 'Trevenant', 'ghost']],
   [[710, '호바귀', 'Pumpkaboo', 'ghost'], [711, '펌킨인', 'Gourgeist', 'ghost']],
-  [[712, '빙벌래', 'Bergmite', 'ice'], [713, '크레베이스', 'Avalugg', 'ice']],
+  [[712, '꽁어름', 'Bergmite', 'ice'], [713, '크레베이스', 'Avalugg', 'ice']],
   [[714, '음뱃', 'Noibat', 'flying'], [715, '음번', 'Noivern', 'dragon']],
   // 단독
   [[673, '고고트', 'Gogoat', 'grass']], [[676, '트리미앙', 'Furfrou', 'normal']], [[700, '님피아', 'Sylveon', 'fairy']],
@@ -115,7 +115,7 @@ const JOHTO = fams(
   [[177, '네이티', 'Natu', 'psychic'], [178, '네이티오', 'Xatu', 'psychic']],
   [[187, '통통코', 'Hoppip', 'grass'], [188, '두코', 'Skiploom', 'grass'], [189, '솜솜코', 'Jumpluff', 'grass']],
   [[191, '해너츠', 'Sunkern', 'grass'], [192, '해루미', 'Sunflora', 'grass']],
-  [[194, '우파', 'Wooper', 'water'], [195, '늪지밸', 'Quagsire', 'water']],
+  [[194, '우파', 'Wooper', 'water'], [195, '누오', 'Quagsire', 'water']],
   [[204, '피콘', 'Pineco', 'bug'], [205, '쏘콘', 'Forretress', 'steel']],
   [[209, '블루', 'Snubbull', 'fairy'], [210, '그랑블루', 'Granbull', 'fairy']],
   [[216, '깜지곰', 'Teddiursa', 'normal'], [217, '링곰', 'Ursaring', 'normal']],
@@ -148,11 +148,11 @@ const HOENN = fams(
   [[287, '게을로', 'Slakoth', 'normal'], [288, '발바로', 'Vigoroth', 'normal'], [289, '게을킹', 'Slaking', 'normal']],
   [[293, '소곤룡', 'Whismur', 'normal'], [294, '노공룡', 'Loudred', 'normal'], [295, '폭음룡', 'Exploud', 'normal']],
   [[296, '마크탕', 'Makuhita', 'fighting'], [297, '하리뭉', 'Hariyama', 'fighting']],
-  [[300, '살짝눈', 'Skitty', 'normal'], [301, '델케티', 'Delcatty', 'normal']],
+  [[300, '에나비', 'Skitty', 'normal'], [301, '델케티', 'Delcatty', 'normal']],
   [[304, '가보리', 'Aron', 'steel'], [305, '갱도라', 'Lairon', 'steel'], [306, '보스로라', 'Aggron', 'steel']],
   [[307, '요가랑', 'Meditite', 'fighting'], [308, '요가램', 'Medicham', 'fighting']],
   [[309, '썬더라이', 'Electrike', 'electric'], [310, '썬더볼트', 'Manectric', 'electric']],
-  [[316, '꿀꺽몬', 'Gulpin', 'poison'], [317, '꿀꺽몰', 'Swalot', 'poison']],
+  [[316, '꼴깍몬', 'Gulpin', 'poison'], [317, '꿀꺽몬', 'Swalot', 'poison']],
   [[318, '샤프니아', 'Carvanha', 'water'], [319, '샤크니아', 'Sharpedo', 'water']],
   [[320, '고래왕자', 'Wailmer', 'water'], [321, '고래왕', 'Wailord', 'water']],
   [[322, '둔타', 'Numel', 'fire'], [323, '폭타', 'Camerupt', 'fire']],
@@ -162,11 +162,11 @@ const HOENN = fams(
   [[339, '미꾸리', 'Barboach', 'water'], [340, '메깅', 'Whiscash', 'water']],
   [[341, '가재군', 'Corphish', 'water'], [342, '가재장군', 'Crawdaunt', 'water']],
   [[345, '릴링', 'Lileep', 'rock'], [346, '릴리요', 'Cradily', 'rock']],
-  [[347, '아노딕스', 'Anorith', 'rock'], [348, '아말도', 'Armaldo', 'rock']],
+  [[347, '아노딥스', 'Anorith', 'rock'], [348, '아말도', 'Armaldo', 'rock']],
   [[349, '빈티나', 'Feebas', 'water'], [350, '밀로틱', 'Milotic', 'water']],
   [[353, '어둠대신', 'Shuppet', 'ghost'], [354, '다크펫', 'Banette', 'ghost']],
   [[361, '눈꼬마', 'Snorunt', 'ice'], [362, '얼음귀신', 'Glalie', 'ice']],
-  [[363, '대굴레오', 'Spheal', 'ice'], [364, '씨레오', 'Sealeo', 'ice'], [365, '씰벼슬', 'Walrein', 'ice']],
+  [[363, '대굴레오', 'Spheal', 'ice'], [364, '씨레오', 'Sealeo', 'ice'], [365, '씨카이저', 'Walrein', 'ice']],
   [[366, '진주몽', 'Clamperl', 'water'], [367, '헌테일', 'Huntail', 'water']],
   [[371, '아공이', 'Bagon', 'dragon'], [372, '쉘곤', 'Shelgon', 'dragon'], [373, '보만다', 'Salamence', 'dragon']],
   [[374, '메탕', 'Beldum', 'steel'], [375, '메탕구', 'Metang', 'steel'], [376, '메타그로스', 'Metagross', 'steel']],
@@ -183,6 +183,16 @@ const SP = fams(
   [[384, '레쿠쟈', 'Rayquaza', 'dragon']],
 ).map((e) => ({ ...e, legendary: true }));
 const SP_NO_RAY = SP.filter((e) => e.id !== 'rayquaza'); // 호연은 레쿠쟈가 이미 보스라 중복 제외
+
+// 야생에는 없고 포켓몬 리그의 관장·사천왕·챔피언만 쓰는 포켓몬
+export const RIVALS = fams(
+  ...[[34, '니드킹', 'Nidoking', 'ground'], [106, '시라소몬', 'Hitmonlee', 'fighting'], [107, '홍수몬', 'Hitmonchan', 'fighting'], [135, '쥬피썬더', 'Jolteon', 'electric'], [169, '크로뱃', 'Crobat', 'poison'],
+    [197, '블래키', 'Umbreon', 'dark'], [199, '야도킹', 'Slowking', 'psychic'], [208, '강철톤', 'Steelix', 'steel'], [212, '핫삼', 'Scizor', 'steel'], [230, '킹드라', 'Kingdra', 'dragon'], [299, '코코파스', 'Nosepass', 'rock'],
+    [303, '입치트', 'Mawile', 'fairy'], [337, '루나톤', 'Lunatone', 'psychic'], [338, '솔록', 'Solrock', 'psychic'], [356, '미라몽', 'Dusclops', 'ghost'], [387, '모부기', 'Turtwig', 'grass'], [392, '초염몽', 'Infernape', 'fire'],
+    [405, '렌트라', 'Luxray', 'electric'], [407, '로즈레이드', 'Roserade', 'grass'], [408, '두개도스', 'Cranidos', 'rock'], [411, '바리톱스', 'Bastiodon', 'steel'], [419, '플로젤', 'Floatzel', 'water'], [429, '무우마직', 'Mismagius', 'ghost'],
+    [437, '동탁군', 'Bronzong', 'psychic'], [445, '한카리아스', 'Garchomp', 'dragon'], [448, '루카리오', 'Lucario', 'fighting'], [450, '하마돈', 'Hippowdon', 'ground'], [460, '눈설왕', 'Abomasnow', 'ice'], [561, '심보러', 'Sigilyph', 'psychic'],
+    [587, '에몽가', 'Emolga', 'electric'], [615, '프리지오', 'Cryogonal', 'ice'], [663, '파이어로', 'Talonflame', 'fire'], [666, '비비용', 'Vivillon', 'bug']].map((m) => [m]),
+);
 
 export const EXTRA_WILD = {
   math: [...KANTO, ...SP],

@@ -1,169 +1,232 @@
-// 배움(설명) 엔진 — 문제 하나를 초등 저학년 눈높이로 "왜 그런지" 설명한다.
-// 두 곳에서 함께 사용:
-//   (1) 개념 미니레슨: 새 단계 첫 문제 전, 예시 문제를 풀이와 함께 보여줌
-//   (2) 틀렸을 때 가르치기: 방금 틀린 문제를 그림+말로 설명한 뒤 다시 풀게 함
+// 배움(힌트·풀이) 엔진 — 문제 하나하나에 맞는 힌트를 만든다.
+//   hintQuestion(q, 1)  처음 틀렸을 때: 상황 그림 + 어떻게 생각할지 (답은 알려 주지 않는다)
+//   hintQuestion(q, 2)  또 틀렸을 때 : 식의 첫걸음, 또는 보기를 둘로 줄여 준다
+//   explainQuestion(q)  세 번째·새 단계 첫 설명: 왜 그런지와 정답
+// 출력: { title, html, speak } 또는 null(따라쓰기처럼 설명이 없는 문제)
 //
-// 출력: { title, html, speak } 또는 null(설명 생략 — 예: 따라쓰기)
-//   - html : 화면에 보일 그림/설명
-//   - speak: 친숙한 목소리로 읽어 줄 깔끔한 문장
+// 글 안에서 *굵게*, [[정답]] 표시를 쓴다. 읽어 주는 말(speak)은 같은 글에서 자동으로 만든다.
+import { jo, boxed } from './mathq.js';
 
 const COLORS = ['#3b9eff', '#ff6b35'];
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const md = (s) => esc(s).replace(/\[\[(.+?)\]\]/g, '<b class="td-ans">$1</b>').replace(/\*(.+?)\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
 
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// 화면 글 → 읽어 주는 말: 기호는 말로 바꾸고 그림 글자는 뺀다.
+export function speakable(text) {
+  return String(text).replace(/\[\[|\]\]|\*/g, '').replace(/‘([-+×÷=])’/g, (_, c) => ({ '+': '더하기 표시', '-': '빼기 표시', '×': '곱하기 표시', '÷': '나누기 표시', '=': '등호' }[c])).replace(/[\p{Extended_Pictographic}\u200d\ufe0f‘’“”●○]/gu, '')
+    .replace(/(\d+|[☐□])\s*=\s*\?/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} 얼마일까요?`)
+    .replace(/(\d+|[☐□])\s*=\s*/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} `)
+    .replace(/^[\s\S]*$/, boxed).replace(/×/g, ' 곱하기 ').replace(/÷/g, ' 나누기 ').replace(/ \+ /g, ' 더하기 ').replace(/ [-－] /g, ' 빼기 ')
+    .replace(/(\d)\s*cm/g, '$1센티미터').replace(/(\d)\s*m(?![a-z])/g, '$1미터').replace(/\s*→\s*/g, ', ').replace(/\s*\n\s*/g, '. ').replace(/([.?!])\.\s/g, '$1 ').replace(/\s{2,}/g, ' ').trim();
 }
+const lo = (n) => n + (/[036]$/.test(String(n)) ? '으로' : '로');   // 0 영으로, 3 삼으로, 6 육으로 / 1 일로, 7 칠로, 8 팔로
+const card = (title, pic, lines) => { const t = lines.filter(Boolean); return { title, html: `${pic ? `<div class="td-visual">${pic}</div>` : ''}<div class="td-text">${t.map(md).join('<br>')}</div>`, speak: speakable(t.join('\n')) }; };
 
-function dots(n, color) {
-  let s = '';
-  for (let i = 0; i < n; i++) s += `<span class="td-dot" style="background:${color}"></span>`;
-  return s;
-}
-function group(n, color) {
-  return `<span class="td-group">${dots(n, color)}</span>`;
-}
-function takeAway(a, b) {
-  let s = '<span class="td-group">';
-  for (let i = 0; i < a; i++) {
-    const gone = i >= a - b;
-    s += `<span class="td-dot${gone ? ' td-gone' : ''}" style="background:${gone ? '#9aa6c4' : COLORS[0]}"></span>`;
+// ── 그림 ────────────────────────────────────────────────────────────────
+const dot = (c, gone) => `<span class="td-dot${gone ? ' td-gone' : ''}" style="background:${gone ? '#9aa6c4' : c}"></span>`;
+const group = (n, c = COLORS[0]) => `<span class="td-group">${dot(c).repeat(n)}</span>`;
+const op = (s) => `<span class="td-op">${s}</span>`;
+const ansBox = (x) => `<b class="td-ans">${x}</b>`;
+const takeAway = (a, b) => `<span class="td-group">${dot(COLORS[0]).repeat(a - b)}${dot('', true).repeat(b)}</span>`;
+const grid = (a, b) => `<span class="td-grid" style="--n:${a}">${dot(COLORS[0]).repeat(a * b)}</span>`;
+// 막대 한 줄: [[길이, 글, 모양] …] — 글이 잘리지 않게 짧은 칸은 조금 넓혀 그린다
+const segs = (parts) => { const sum = parts.reduce((t, [n]) => t + n, 0); return `<div class="td-bar">${parts.map(([n, l, c = '']) => `<i class="${c}" style="flex:${Math.max(n, c === 'none' ? n : sum * Math.min(0.42, 0.06 * String(l).length + 0.08))}">${esc(l)}</i>`).join('')}</div>`; };
+// 전체와 부분 막대: 부분들 + 아래에 전체
+const bar = (parts, whole) => `${segs(parts)}${whole != null ? `<div class="td-brace">모두 ${esc(whole)}</div>` : ''}`;
+// 두 쪽 견주기 막대: [[이름, [[길이, 글, 모양] …]] …]
+const cmp = (rows) => `<div class="td-cmp">${rows.map(([name, parts]) => `<span>${esc(name)}</span>${segs(parts)}`).join('')}</div>`;
+const chain = (xs) => `<div class="td-chain">${xs.map((x, i) => (i % 2 ? `<i>${x}</i>` : `<b>${x}</b>`)).join('')}</div>`;
+const line = (n, marks) => `<div class="td-line">${Array.from({ length: n }, (_, i) => `<i class="${marks.includes(i) ? 'me' : ''}"></i>`).join('')}</div>`;
+
+// ── 수마다 다른 계산 요령(답은 말하지 않는다) ───────────────────────────
+function tip(o, a, b) {
+  const oa = a % 10, ob = b % 10, ta = a - oa, tb = b - ob;
+  if (o === '+') {
+    if (!a || !b) return '0을 더하면 수가 그대로야.';
+    if (a < 10 && b < 10 && a + b > 10) { const big = Math.max(a, b), sm = Math.min(a, b), p = 10 - big; return `${big}에 *${jo(p, '을', '를')}* 먼저 더하면 10! ${sm}에서 ${jo(p, '을', '를')} 떼어 냈으니, 남은 *${jo(sm - p, '을', '를')}* 10에 더해 봐.`; }
+    if (a === b) return `똑같은 수를 *두 번* 더하는 거야. 양손에 ${a}씩!`;
+    if (ta && tb && (!oa || !ob)) return `일의 자리는 *${oa + ob}* 그대로! 십의 자리끼리 *${ta} + ${tb}*만 더해 봐.`;
+    if (ta && tb) return oa + ob >= 10 ? `십의 자리끼리 *${ta} + ${tb}*, 일의 자리끼리 *${oa} + ${ob}*. 일의 자리가 10을 넘으니까 십의 자리가 하나 늘어나!` : `십의 자리끼리 *${ta} + ${tb}*, 일의 자리끼리 *${oa} + ${ob}*를 따로 더해 봐.`;
+    if (Math.max(a, b) > 10) return `일의 자리끼리 *${oa} + ${ob}*${jo(ob, '을', '를').slice(-1)} 먼저 더해 봐.`;
+    return `큰 수 *${Math.max(a, b)}*에서 시작해서 *${Math.min(a, b)}번* 더 세어 봐.`;
   }
-  return s + '</span>';
+  if (o === '-') {
+    if (a === b) return '똑같은 수를 빼면 무엇이 남을까?';
+    if (tb && !ob) return `일의 자리는 그대로야! 십의 자리만 *${ta} - ${tb}* 해 봐.`;
+    if (!oa && !tb && a > 10) return `${jo(a, '을', '를')} *${a - 10}과 10*으로 갈라 봐. 10에서 ${jo(b, '을', '를')} 빼고, 남은 것을 ${a - 10}에 더하면 돼.`;
+    if (a - b <= 3) return `두 수가 아주 가까워! ${b} 다음부터 *${a}까지* 몇 번 세는지 봐.`;
+    if (b < 4 || a <= 10) return `${a}에서 *거꾸로 ${b}번* 세어 봐.`;
+    if (a < 20 && b < 10 && b > oa) return `${a}에서 *${jo(oa, '을', '를')}* 먼저 빼면 10! 아직 *${b - oa}*만큼 더 빼야 해.`;
+    if (tb && ob) return ob <= oa ? `십의 자리끼리 *${ta} - ${tb}*, 일의 자리끼리 *${oa} - ${ob}*${jo(ob, '을', '를').slice(-1)} 따로 빼 봐.` : `${a}에서 *${jo(tb, '을', '를')}* 먼저 빼면 ${a - tb}. 거기서 *${ob}*만큼 더 빼 봐.`;
+    return ob > oa ? `${a}에서 *${oa}*만큼 먼저 빼면 ${ta}. 거기서 *${b - oa}*만큼 더 빼 봐.` : `일의 자리 *${oa} - ${ob}*${jo(ob, '을', '를').slice(-1)} 먼저 빼 봐.`;
+  }
+  if (o === '×') {
+    if (b === 1) return `${jo(a, '이', '가')} *한 번*만 있는 거야.`;
+    if (a === 9 && b > 2) return `9단 요령: *${b}0에서 ${jo(b, '을', '를')} 빼면* 돼!`;
+    if (a === 5 && b > 2) return `5단은 시계의 긴바늘처럼 5씩 뛰어. *5, 10…* 하고 ${b}번까지 세어 봐.`;
+    return b > 2 ? `${a} × ${b - 1} = ${a * (b - 1)}${jo(a * (b - 1), '이', '').slice(String(a * (b - 1)).length)}야. 거기에 *${jo(a, '을', '를')} 한 번 더* 더하면?` : `${jo(a, '을', '를')} *두 번* 더해 봐: ${a} + ${a}`;
+  }
+  return `*${b}단*을 외워 봐: ${b} × □ = ${a}`;
 }
+// 식 한 줄. 답을 가리면 '?'
+const eq = (e, r) => `${e} = ${r}`;
+const parse = (e) => { const m = String(e).match(/^(\d+) ([-+×÷]) (\d+)$/); return m ? tip(m[2], +m[1], +m[3]) : ''; };
+const D = 20;   // 점 그림은 20개까지, 그보다 크면 막대
 
-// 도형 이름 → 이모지 + 아이 눈높이 설명
-const SHAPE_INFO = {
-  '원': { emoji: '⭕', desc: '동그란 모양이에요. 동전이나 시계처럼 생겼죠!' },
-  '삼각형': { emoji: '🔺', desc: '뾰족한 꼭짓점 3개, 곧은 변 3개로 이루어져요.' },
-  '사각형': { emoji: '⬜', desc: '변 4개, 꼭짓점 4개인 모양이에요.' },
-  '정사각형': { emoji: '⬜', desc: '네 변의 길이가 모두 똑같은 사각형이에요.' },
-  '직사각형': { emoji: '▭', desc: '마주 보는 변끼리 길이가 같은 사각형이에요. 문이나 책처럼요!' },
-  '오각형': { emoji: '⬠', desc: '변이 5개인 모양이에요.' },
-  '육각형': { emoji: '⬡', desc: '변이 6개예요. 벌집이 이 모양이에요! 🐝' },
-  '별': { emoji: '⭐', desc: '반짝반짝 별 모양이에요.' },
-  '마름모': { emoji: '🔷', desc: '네 변이 모두 같고 비스듬히 기울어진 사각형이에요.' },
-  '원기둥': { emoji: '🥫', desc: '위아래는 동그란 면, 옆은 둥글게 말린 기둥이에요. 음료수 캔처럼 생겼어요!' },
-  '구': { emoji: '⚽', desc: '공처럼 어느 쪽에서 봐도 완전히 동그란 입체예요.' },
-  '정육면체': { emoji: '🎲', desc: '주사위처럼 똑같은 정사각형 면 6개로 된 상자예요.' },
-  '직육면체': { emoji: '📦', desc: '택배 상자처럼 직사각형 면으로 된 상자 모양이에요.' },
-  '원뿔': { emoji: '🍦', desc: '아이스크림 콘이나 고깔모자처럼 끝이 뾰족한 모양이에요.' },
-  '삼각뿔': { emoji: '🔺', desc: '바닥은 삼각형이고 위로 갈수록 한 점으로 뾰족해지는 모양이에요.' },
-  '사각뿔': { emoji: '⛰️', desc: '바닥은 사각형이고 위로 뾰족해지는 모양이에요. 피라미드처럼요!' },
+// ── 이야기 문제 ─────────────────────────────────────────────────────────
+// t 제목 / h 첫 힌트 / w 왜 그 식인지 / s 식의 차례 [[식, 답] …] / pic(m, 답을 보일지) 그림
+const plusPic = ({ v, u }, x) => (v.a + v.b <= D ? group(v.a) + op('＋') + group(v.b, COLORS[1]) + op('＝') + ansBox(x) : bar([[v.a, v.a + u], [v.b, v.b + u, 'b']], x + (x === '?' ? '' : u)));
+const partPic = (known) => ({ v, u }, x) => bar([[v.b, `${known} ${v.b}${u}`.trim(), 'b'], [Math.max(v.a - v.b, v.a * 0.18), x, 'q']], v.a + u);
+const more = (up) => ({ v, u, lab }, x) => cmp([[lab[0], [[v.a, v.a + u]]], [lab[1], up ? [[v.a, x, 'q'], [v.b, `+${v.b}`, 'b']] : [[v.a - v.b || 0.6, x, 'q'], [v.b, `-${v.b}`, 'gap']]]]);
+const step = (f) => (m, x) => { const s = f(m), o = (e) => e.replace(/^\d+ /, '').replace(' ', ''); return chain([s[0][0].split(' ')[0], o(s[0][0]), x === '?' ? '□' : s[0][1], o(s[1][0]), x]); };
+const S = {
+  sum: ({ v }) => [[`${v.a} + ${v.b}`, v.a + v.b]], sub: ({ v }) => [[`${v.a} - ${v.b}`, v.a - v.b]], mul: ({ v }) => [[`${v.a} × ${v.b}`, v.a * v.b]], div: ({ v }) => [[`${v.a} ÷ ${v.b}`, v.a / v.b]],
+  three: ({ v }) => { const [x, y, z] = v.a + v.b === 10 ? [v.a, v.b, v.c] : v.b + v.c === 10 ? [v.b, v.c, v.a] : v.a + v.c === 10 ? [v.a, v.c, v.b] : [v.a, v.b, v.c]; return [[`${x} + ${y}`, x + y], [`${x + y} + ${z}`, x + y + z]]; },
+};
+const two = (o1, o2) => ({ v }) => { const f = (o, a, b) => (o === '+' ? a + b : o === '-' ? a - b : o === '×' ? a * b : a / b), r = f(o1, v.a, v.b); return [[`${v.a} ${o1} ${v.b}`, r], [`${r} ${o2} ${v.c}`, f(o2, r, v.c)]]; };
+const groupsPic = ({ v }, x) => (v.a * v.b <= 45 ? group(v.a).repeat(v.b) : `<div class="td-chain"><b>${Array(v.b).fill(v.a).join(' + ')}</b></div>`) + (x === '?' ? '' : op('＝') + ansBox(x));
+const timesPic = ({ v, u, lab }, x) => { const b = v.a % v.b === 0 && v.k === 'q' ? v.a / v.b : v.b; return cmp([[lab[0], [[1, v.a + u], [b - 1, '', 'none']]], [lab[1], Array.from({ length: b }, () => [1, v.a, 'b'])]]) + (x === '?' ? '' : `<div class="td-brace">모두 ${x}${u}</div>`); };
+const onward = (u) => ['시', '층', '살', '도'].includes(u);
+
+const STORY = {
+  add: { t: '한데 모으기', s: S.sum, pic: plusPic, h: ({ v, u }) => (onward(u) ? `${v.a}${u}에서 시작해서 *${v.b}번 더* 앞으로 세어 보자.` : `*${jo(v.a + u, '과', '와')} ${jo(v.b + u, '을', '를')}* 한데 모아서 세어 보자.`), w: ({ v, u }) => (onward(u) ? `${v.a}에서 ${v.b}만큼 더 커지니까 더해요.` : '두 수를 한데 모으는 이야기니까 더해요.') },
+  more: { t: '더 많은 쪽 구하기', s: S.sum, pic: more(true), h: ({ v, u, lab }) => `*${lab[0]}*의 막대에 *${v.b}${u}*만큼 더 이어 붙이면 *${lab[1]}*의 막대가 돼.`, w: ({ v, u, lab }) => `${lab[1]} 쪽이 ${v.b}${u} 더 많으니까 ${lab[0]}의 수에 더해요.` },
+  back: { t: '처음으로 되돌리기', s: S.sum, pic: ({ v, u }, x) => bar([[v.a, `남은 ${v.a}${u}`], [v.b, `없어진 ${v.b}${u}`, 'b']], x), h: ({ v, u }) => `처음에는 지금보다 *많았을까, 적었을까?* 없어진 ${jo(v.b + u, '을', '를')} 다시 돌려놓는다고 생각해 봐.`, w: ({ v, u }) => `없어진 ${jo(v.b + u, '을', '를')} 다시 돌려놓으면 처음 수가 돼요. 그래서 더해요.` },
+  fewer: { t: '누가 더 많을까', s: S.sum, pic: ({ v, u, lab }, x) => cmp([[lab[0], [[v.a, v.a + u], [v.b, `${v.b} 적어`, 'gap']]], [lab[1], [[v.a + v.b, x, 'q']]]]), h: ({ v, lab }) => `적은 쪽은 *${lab[0]}*! 그러면 *${lab[1]}*의 수는 ${v.a}보다 *클까, 작을까?*`, w: ({ v, u, lab }) => `${jo(lab[0], '이', '가')} ${v.b}${u} 적으니까, ${jo(lab[1], '은', '는')} 거꾸로 ${v.b}${u} 더 많아요. 그래서 더해요.` },
+  three: { t: '세 수 더하기', s: S.three, h: (m) => { const [[e, r]] = S.three(m); return `한 번에 다 더하지 말고 *두 수를 먼저* 더해 봐.${r === 10 ? ` *${e}*${jo(e, '은', '는').slice(-1)} 딱 10이야!` : ''}`; }, w: () => '두 수를 먼저 더하고, 그 답에 남은 수를 더해요.' },
+  updown: { t: '두 번 바뀌는 이야기', s: two('+', '-'), h: () => '수가 *두 번* 바뀌어. 먼저 늘어난 다음이 얼마인지 구하고, 거기에서 줄어든 만큼 빼 봐.', w: () => '늘어난 만큼 더하고, 그다음 줄어든 만큼 빼요.' },
+  order: { t: '두 번 세지 않기', s: ({ v }) => [[`${v.a} + ${v.b}`, v.a + v.b], [`${v.a + v.b} - 1`, v.a + v.b - 1]], hp: () => line(4, [2]), pic: ({ v }) => line(v.a + v.b - 1, [v.a - 1]), h: () => '작은 수로 먼저 해 보자. 색칠한 동그라미는 앞에서 *3번째*, 뒤에서 *2번째*야. 동그라미는 모두 3 + 2일까? 세어 봐!', w: () => '앞에서 셀 때도, 뒤에서 셀 때도 자기를 세었어요. 두 번 센 하나를 빼요.' },
+  me: { t: '가운데도 세기', s: ({ v }) => [[`${v.a} + ${v.b}`, v.a + v.b], [`${v.a + v.b} + 1`, v.a + v.b + 1]], hp: () => line(5, [2]), pic: ({ v }) => line(v.a + v.b + 1, [v.a]), h: () => '그림처럼 앞에 있는 수, 뒤에 있는 수, 그리고 *가운데 색칠한 하나*도 잊지 말고 세어야 해!', w: () => '앞과 뒤를 더하고, 가운데 하나를 더 더해요.' },
+  pickadd: { t: '필요한 수 고르기', s: S.sum, h: ({ lab }) => `물어보는 것은 *${lab[0]}*${jo(lab[0], '이야', '야').slice(lab[0].length)}. 글에 나온 수 셋 가운데 *필요 없는 수*가 하나 숨어 있어!`, w: ({ lab }) => `${jo(lab[1], '은', '는')} 물어보지 않았으니까 쓰지 않아요.` },
+  left: { t: '덜어 내기', s: S.sub, pic: ({ v, u }, x) => (v.a <= D ? takeAway(v.a, v.b) + op('＝') + ansBox(x) : partPic('')({ v, u }, x)), h: ({ v }) => `*${v.a}*에서 *${v.b}*만큼 덜어 내면 얼마가 남을까?`, w: ({ v }) => `${v.a}에서 ${v.b}만큼 줄어드니까 빼요.` },
+  diff: { t: '나란히 견주기', s: S.sub, pic: ({ v, lab }, x) => cmp([[lab[0], [[v.a, v.a]]], [lab[1], [[v.b, v.b, 'b'], [Math.max(v.a - v.b, v.a * 0.15), x, 'q']]]]), h: () => '둘을 *나란히 놓고* 하나씩 짝 지어 봐. 짝이 없는 만큼이 차이야.', w: () => '큰 수에서 작은 수를 빼면 차이가 나와요.' },
+  less: { t: '더 적은 쪽 구하기', s: S.sub, pic: more(false), h: ({ v, u, lab }) => `*${lab[0]}*의 막대에서 *${v.b}${u}*만큼 잘라 내면 *${lab[1]}*의 막대가 돼.`, w: ({ v, u, lab }) => `${lab[1]} 쪽이 ${v.b}${u} 적으니까 ${lab[0]}의 수에서 빼요.` },
+  over: { t: '누가 더 적을까', s: S.sub, pic: more(false), h: ({ v, lab }) => `많은 쪽은 *${lab[0]}*! 그러면 *${lab[1]}*의 수는 ${v.a}보다 *클까, 작을까?*`, w: ({ v, u, lab }) => `${jo(lab[0], '이', '가')} ${v.b}${u} 더 많으니까, ${jo(lab[1], '은', '는')} 그만큼 적어요. 그래서 빼요.` },
+  part: { t: '둘로 가르기', s: S.sub, pic: partPic('한쪽'), h: ({ v, u }) => `모두 *${v.a}${u}*야. 둘로 갈랐을 때 한쪽이 *${v.b}${u}*면 나머지 한쪽은 얼마일까?`, w: () => '전체에서 한쪽을 빼면 나머지 한쪽이 나와요.' },
+  grow: { t: '얼마나 늘었을까', s: S.sub, pic: partPic('처음'), h: ({ v }) => `*${v.b}* 다음부터 *${v.a}*까지 하나씩 세어 봐. 몇 번 세었을까?`, w: ({ v }) => `${v.b}에서 ${jo(v.a, '이', '가')} 됐으니까, 늘어난 만큼은 ${v.a}에서 ${jo(v.b, '을', '를')} 뺀 수예요.` },
+  need: { t: '얼마나 더 필요할까', s: S.sub, pic: partPic('지금'), h: ({ v }) => `*${jo(v.a, '이', '가')}* 되려면 지금 있는 *${v.b}*에 얼마를 보태야 할까? ${v.b} 다음부터 세어 봐.`, w: () => '필요한 수에서 지금 있는 수를 빼면, 더 필요한 만큼이 나와요.' },
+  lost: { t: '얼마나 줄었을까', s: S.sub, pic: partPic('남은'), h: ({ v }) => `*${v.a}*에서 *${v.b}*만 남았어. 그림에서 *없어진 만큼*은 얼마일까?`, w: () => '처음 수에서 남은 수를 빼면, 없어진 만큼이 나와요.' },
+  before: { t: '늘어나기 전으로', s: S.sub, pic: partPic('늘어난'), h: ({ v }) => `늘어나기 *전*을 묻고 있어. *${v.a}*에서 늘어난 *${v.b}*만큼을 되돌려 봐.`, w: () => '늘어난 만큼을 다시 빼면 처음 수가 나와요.' },
+  picksub: { t: '필요한 수 고르기', s: S.sub, h: ({ lab }) => `물어보는 것은 *${lab[0]}*${jo(lab[0], '이야', '야').slice(lab[0].length)}. 글에 나온 수 셋 가운데 *필요 없는 수*가 하나 숨어 있어!`, w: ({ lab }) => `${jo(lab[1], '은', '는')} 물어보지 않았으니까 쓰지 않아요.` },
+  between: { t: '사이의 수 세기', s: ({ v }) => [[`${v.a} - ${v.b}`, v.a - v.b], [`${v.a - v.b} - 1`, v.a - v.b - 1]], hp: () => line(5, [1, 4]), pic: ({ v }) => line(v.a, [v.b - 1, v.a - 1]), h: () => '작은 수로 먼저 해 보자. 색칠한 둘은 *2번째*와 *5번째*야. 그 사이에는 몇이 있을까? 5 - 2와 같을까? 세어 봐!', w: () => '뺀 수에는 뒤쪽 하나도 들어 있어요. 사이에 있는 것만 세려면 1을 더 빼요.' },
+  twice: { t: '두 번 덜어 내기', s: two('-', '-'), h: ({ v }) => `*${v.a}*에서 *두 번* 덜어 내는 이야기야. 한 번씩 차례로 빼 보자.`, w: ({ v }) => `${jo(v.b, '을', '를')} 빼고, 남은 수에서 ${jo(v.c, '을', '를')} 또 빼요.` },
+  downup: { t: '두 번 바뀌는 이야기', s: two('-', '+'), h: () => '수가 *두 번* 바뀌어. 먼저 줄어든 다음이 얼마인지 구하고, 거기에 새로 생긴 만큼 더해 봐.', w: () => '줄어든 만큼 빼고, 그다음 새로 생긴 만큼 더해요.' },
+  groups: { t: '똑같은 묶음 세기', s: S.mul, pic: groupsPic, h: ({ v, u }) => `*${v.a}${u}씩* 든 묶음이 *${v.b}개* 있어. ${jo(v.a, '을', '를')} 몇 번 더하면 될까?`, w: ({ v }) => `${v.a}씩 ${v.b}묶음이니까 곱해요.` },
+  rows: { t: '줄 맞춰 세기', s: S.mul, pic: ({ v }, x) => grid(v.a, v.b) + (x === '?' ? '' : op('＝') + ansBox(x)), h: ({ v, u }) => `한 줄에 *${v.a}${u}씩*, 모두 *${v.b}줄*이야. 한 줄씩 더해 가 보자.`, w: ({ v }) => `${v.a}씩 ${v.b}줄이니까 곱해요.` },
+  rate: { t: '되풀이해서 더하기', s: S.mul, pic: groupsPic, h: ({ v, u }) => `*${v.a}${u}씩*을 *${v.b}번* 되풀이하는 이야기야.`, w: ({ v }) => `${jo(v.a, '을', '를')} ${v.b}번 더하니까 곱해요.` },
+  times: { t: '몇 배 구하기', s: S.mul, pic: timesPic, h: ({ v, lab }) => `*${lab[0]}*의 막대를 *${v.b}번* 이어 붙이면 *${lab[1]}*의 막대가 돼.`, w: ({ v }) => `${v.a}의 ${v.b}배는 ${v.a} × ${v.b}예요.` },
+  plusone: { t: '묶음과 낱개', s: two('×', '+'), h: ({ v, u }) => `먼저 *${v.a}씩 ${v.b}묶음*이 얼마인지 구하고, 따로 있는 *${v.c}${u}*도 잊지 마!`, w: () => '묶음에 든 것을 곱해서 구하고, 남은 것을 더해요.' },
+  minusone: { t: '묶음에서 덜어 내기', s: two('×', '-'), h: ({ v, u }) => `먼저 *${v.a}씩 ${v.b}묶음*이 얼마인지 구하고, 거기에서 *${v.c}${u}*만큼 덜어 내 봐.`, w: () => '묶음에 든 것을 곱해서 구하고, 없어진 만큼 빼요.' },
+  share: { t: '똑같이 나누기', s: S.div, pic: ({ v }, x) => Array(v.b).fill(x === '?' ? '<span class="td-group td-empty">?</span>' : group(x)).join(''), h: ({ v }) => `*${v.a}*${jo(v.a, '을', '를').slice(-1)} *${v.b}곳*에 하나씩 차례로 나누어 놓는다고 생각해 봐. 한 곳에 얼마씩 놓일까?`, w: ({ v }) => `${jo(v.a, '을', '를')} ${v.b}곳에 똑같이 나누니까 나눠요.` },
+  pack: { t: '몇 묶음일까', s: S.div, pic: ({ v }, x) => (x === '?' ? group(v.b) + op('…') : group(v.b).repeat(x)), h: ({ v }) => `*${v.a}*에서 *${v.b}씩* 덜어 내면 몇 번 만에 다 없어질까?`, w: ({ v }) => `${v.a} 안에 ${jo(v.b, '이', '가')} 몇 번 들어가는지 찾는 거니까 나눠요.` },
+  howtimes: { t: '몇 배일까', s: S.div, h: ({ v, u, lab }) => `*${lab[0]}*의 수 *${v.b}*${jo(v.b, '을', '를').slice(-1)} 몇 번 더하면 *${lab[1]}*의 수 *${v.a}*${jo(v.a, '이', '가').slice(-1)} 될까?`, w: ({ v }) => `${v.a} 안에 ${jo(v.b, '이', '가')} 몇 번 들어가는지 찾으면 몇 배인지 알 수 있어요.` },
+  sharesub: { t: '나눈 다음 빼기', s: two('÷', '-'), h: () => '먼저 *한 명이 받은 몫*을 구해 봐. 그다음에 없어진 만큼 빼면 돼.', w: () => '똑같이 나눈 몫을 구하고, 거기에서 빼요.' },
+  shareadd: { t: '나눈 다음 더하기', s: two('÷', '+'), h: () => '먼저 똑같이 나눈 *하나의 몫*을 구해 봐. 그다음에 더 생긴 만큼 더하면 돼.', w: () => '똑같이 나눈 몫을 구하고, 거기에 더해요.' },
+  table: { t: '표에서 찾기', s: (m) => (m.op === '+' ? S.sum : S.sub)(m), h: ({ lab }) => `물어보는 것은 *${jo(lab[0], '과', '와')} ${lab[1]}*${jo(lab[1], '이야', '야').slice(lab[1].length)}. 표에서 그 두 줄만 찾아봐!`, w: ({ lab, v, u, op: o }) => `${lab[0]} ${v.a}${u}, ${lab[1]} ${v.b}${u}${o === '+' ? '를 모으니까 더해요.' : '의 차이니까 빼요.'}` },
+  enough: { t: '하나씩 짝 짓기', s: ({ v }) => [[`${v.a} - ${v.b}`, v.a - v.b]], pic: ({ v, what }, x) => cmp([[what, [[v.have, v.have], ...(v.want > v.have ? [[v.want - v.have, x, 'q']] : [])]], [what === '빵' ? '접시' : '친구', [[v.want, v.want, 'b'], ...(v.have > v.want ? [[v.have - v.want, x, 'q']] : [])]]]), h: ({ what }) => `${what === '빵' ? '빵과 접시' : '사탕과 친구'}를 *하나씩 짝 지어* 봐. 짝을 못 찾는 쪽은 어느 쪽일까?`, w: ({ v, what }) => (v.have < v.want ? `${jo(what, '이', '가')} 더 적으니까 모자라요.` : `${jo(what, '이', '가')} 더 많으니까 남아요.`) },
+  duel: { t: '각자 구해서 견주기', pic: ({ v }) => cmp([[v.F, Array(v.b).fill([1, v.a])], [v.G, Array(v.d).fill([1, v.c, 'b'])]]), s: ({ v }) => [[`${v.a} × ${v.b}`, v.a * v.b], [`${v.c} × ${v.d}`, v.c * v.d]], h: () => '봉지 수나 한 봉지의 수만 보면 안 돼! *각자 모두 몇 개인지* 먼저 구해서 견주어 봐.', w: ({ v }) => `${v.F}는 ${v.a * v.b}개, ${v.G}는 ${v.c * v.d}개예요.` },
 };
 
-export function explainQuestion(q) {
-  if (!q) return null;
-  if (q.kind === 'trace') return null;          // 따라쓰기는 설명 생략
-  if (q.meta && q.meta.kind === 'arith') return explainArith(q.meta);
-  if (q.clock) return explainClock(q);
-  const shape = SHAPE_INFO[String(q.answer).trim()];
-  if (shape) return explainShape(q.answer, shape);
-  // 어휘/상식 등: 정답을 또렷이 보여주고 기억하게 한다
-  return {
-    title: '💡 정답을 같이 봐요',
-    html: `<div class="td-text">정답은 <b class="td-ans">${esc(q.answer)}</b> 예요!<br>한 번 더 소리 내어 읽고 기억해 볼까요? 😊</div>`,
-    speak: `정답은 ${q.answer}예요. 한 번 더 따라 읽어 볼까요?`,
+// 식 고르기·이야기 고르기·견주기처럼 답이 글인 문제
+const OPWORD = { '+': '모으거나 *늘어나는* 이야기', '-': '덜어 내거나 *차이*를 보는 이야기', '×': '같은 수가 *‘~씩’* 되풀이되는 이야기', '÷': '*똑같이 나누는* 이야기' };
+function storyCard(q, step2, reveal, pair) {
+  const m = q.meta, k = STORY[m.k], x = reveal ? m.ans : '?', head = reveal ? '💡 ' : '💡 힌트: ';
+  if (k) {
+    const s = k.s(m), last = s.length - 1, shown = m.k === 'duel' && !reveal ? s.map(([e]) => eq(e, '?')) : s.map(([e, r], i) => eq(e, i < last || reveal ? (reveal && i === last ? `[[${r}]]` : r) : '?'));
+    const num = m.k === 'enough' ? s[0][1] : m.ans, show = reveal ? num : '?', pic = reveal || step2 || !k.hp ? (k.pic || (s.length > 1 ? step(k.s) : null)) : k.hp;
+    if (reveal) return card(head + k.t, pic && pic(m, show), [k.w(m), m.k === 'duel' ? s.map(([e, r]) => eq(e, r)).join('\n') : shown.join('  →  '), `정답은 [[${m.ans}${typeof m.ans === 'number' ? m.u : ''}]]!`]);
+    return card(head + k.t, pic && m.k !== 'order' && m.k !== 'between' || (pic && !step2) ? pic(m, '?') : '', !step2 ? [k.h(m)] : m.k === 'duel' ? ['두 사람의 귤을 따로따로 곱셈으로 구해 봐.', `${m.v.F}: ${shown[0]}`, `${m.v.G}: ${shown[1]}`] : [k.w(m), shown.join('  →  '), parse(s[last][0])]);
+  }
+  const v = m.v;
+  if (m.k === 'which') return reveal ? card(head + '알맞은 식', '', [`${plain(OPWORD[m.op])}니까 [[${m.ans}]]${josaEnd(m.ans)}!`]) : card(head + '알맞은 식', '', [m.tip, step2 && pair]);
+  if (m.k === 'tale') return reveal ? card(head + '식과 이야기', '', [`‘${m.op}’는 ${plain(OPWORD[m.op])}예요.`, `그래서 정답은 [[${m.ans}]]!`]) : card(head + '식과 이야기', '', [`‘${m.op}’는 ${OPWORD[m.op]}야. 보기마다 수가 어떻게 되는지 상상해 봐.`, step2 && pair]);
+  if (m.k === 'rank') {
+    const fast = q.shape === 'rank3', big = m.sign > 0 ? '큰' : '작은';
+    return reveal ? card(head + '수 견주기', '', [fast ? '빨리 들어온 사람은 걸린 시간이 가장 짧아요.' : `가장 ${m.sign > 0 ? '많은' : '적은'} 것은 가장 ${big} 수예요.`, `${v.a}, ${v.b}, ${v.c} 가운데 가장 ${big} 수는 ${m.best}. 정답은 [[${m.ans}]]!`])
+      : card(head + '수 견주기', '', [fast ? '빨리 들어오면 걸린 시간이 *짧아*. 그러면 큰 수를 찾을까, 작은 수를 찾을까?' : `‘가장 ${m.sign > 0 ? '많이' : '적게'}’는 *가장 ${big} 수*를 찾으라는 말이야. 세 수를 차례로 견주어 봐.`, step2 && `가장 ${big} 수는 *${m.best}*! 누구의 수인지 글에서 찾아봐.`]);
+  }
+  return reveal ? card(head + '무엇이 필요할까', '', [m.why, `정답은 [[${m.ans}]]!`]) : card(head + '무엇이 필요할까', '', [m.tip, step2 && pair]);
+}
+const plain = (s) => s.replace(/\*/g, '');
+const josaEnd = (s) => jo(s, '이에요', '예요').slice(String(s).length);
+
+// ── 계산 문제(여러 가지 묻는 방식) ──────────────────────────────────────
+// [제목, 첫 힌트, 두 번째 힌트, 풀이, 그림]
+function calcCard(q, step2, reveal, pair) {
+  const { k, op: o, v, ans } = q.meta, { a, b } = v, s = o === '+' ? a + b : o === '-' ? a - b : o === '×' ? a * b : a / b, J = (n, w, wo) => jo(n, w, wo), A = `[[${ans}]]`;
+  const base = `${a} ${o} ${b}`, isare = (n) => J(n, '이에요', '예요');
+  const T = {
+    count: () => ['그림 세기', `윗줄 *${a}개*를 세고, 멈추지 말고 이어서 아랫줄을 세어 봐.`, `${base} = ?`, `${base} = ${A}. 모두 ${ans}개예요.`],
+    blankB: () => ({
+      '+': ['빈칸 채우기', `*${a}*에서 시작해서 *${s}*까지 몇을 더 세면 될까?`, `${s} - ${a} = ?`, `${a}에 ${J(ans, '을', '를')} 더하면 ${s}. 그래서 ☐는 ${A}!`, bar([[a, a], [Math.max(b, s * 0.18), reveal ? ans : '?', 'q']], s)],
+      '-': ['빈칸 채우기', `*${a}*에서 얼마를 덜어 내면 *${J(s, '이', '가')}* 남을까?`, `${a} - ${s} = ?`, `${a}에서 ${J(ans, '을', '를')} 빼면 ${s}. 그래서 ☐는 ${A}!`, bar([[s, `남은 ${s}`], [Math.max(b, a * 0.18), reveal ? ans : '?', 'q']], a)],
+      '×': ['빈칸 채우기', `*${a}단*을 외워 봐. ${a} 곱하기 얼마가 *${s}*일까?`, `${a}씩 뛰어 세어 봐: ${a}, ${a * 2}, ${a * 3}… 몇 번째에 *${J(s, '이', '가')}* 나올까?`, `${a} × ${A} = ${s}`],
+      '÷': ['빈칸 채우기', `${J(a, '을', '를')} 똑같이 나눴더니 *${s}씩*이 됐어. 몇 묶음으로 나눈 걸까?`, `${s} × □ = ${a}`, `${s} × ${ans} = ${J(a, '이니까', '니까')}, ${a} ÷ ${A} = ${s}`],
+    }[o]),
+    blankA: () => ({
+      '+': ['빈칸 채우기', `더하기는 순서를 바꿔도 답이 같아: *${b} + ☐ = ${s}*`, `${s} - ${b} = ?`, `${ans} + ${b} = ${s}. 그래서 ☐는 ${A}!`, bar([[Math.max(a, s * 0.18), reveal ? ans : '?', 'q'], [b, b, 'b']], s)],
+      '-': ['빈칸 채우기', `어떤 수에서 *${b}*만큼 덜어 냈더니 *${J(s, '이', '가')}* 남았어. 덜어 낸 것을 *다시 돌려놓으면*?`, `${s} + ${b} = ?`, `${s} + ${b} = ${A}. 다시 돌려놓으면 처음 수가 돼요.`, bar([[s, `남은 ${s}`], [b, `덜어 낸 ${b}`, 'b']], reveal ? ans : '?')],
+      '×': ['빈칸 채우기', `곱하기는 순서를 바꿔도 답이 같아: *${b} × ☐ = ${s}*`, `*${b}단*에서 ${J(s, '을', '를')} 찾아봐: ${b}, ${b * 2}, ${b * 3}…`, `${A} × ${b} = ${s}`],
+      '÷': ['빈칸 채우기', `어떤 수를 *${b}묶음*으로 나눴더니 *${s}씩*이야. 다시 모두 모으면 얼마일까?`, `${s} × ${b} = ?`, `${s}씩 ${b}묶음을 다시 모으면 ${s} × ${b} = ${A}`],
+    }[o]),
+    seq: () => { const t = v.t, i = v.hole, w = v.down ? '작아져' : '커져'; return ['뛰어 세기', `옆의 수와 얼마나 차이 나는지 봐: *${t[0]} → ${t[1]}*. 다음도 똑같이 뛰어!`, `*${v.d}씩* ${w}. ${t[i - 1]}에서 ${v.d}만큼 더 ${v.down ? '내려가면' : '올라가면'}?`, `${v.d}씩 ${w.replace('져', '지는')} 규칙이에요. ${t[i - 1]} 다음은 ${A}!`]; },
+    big: () => ['어느 식이 더 클까', `하나씩 계산해서 답을 견주어 봐. ${{ '+': '두 수가 모두 큰 식은 답도 커!', '-': '큰 수에서 *조금만* 빼면 많이 남아!', '×': '두 수를 바꿔 가며 구구단을 외워 봐!', '÷': '몇 묶음이 나오는지 구구단으로 찾아봐!' }[o]}`, pair, `${v.set.map(([e, r]) => `${e} = ${r}`).join('\n')}\n가장 ${v.up ? '큰' : '작은'} 것은 ${A}!`],
+    same: () => ['같은 답 찾기', `보기를 하나씩 계산해서 답이 *${s}*${J(s, '이', '가').slice(-1)} 되는 것을 찾아봐.`, pair, `${A} = ${s}`],
+    bal: () => ['양쪽을 똑같이', '‘=’는 *왼쪽과 오른쪽이 똑같다*는 뜻이야. 먼저 왼쪽을 계산해 봐.', `왼쪽은 *${a + b}*! 오른쪽 ${v.c} + ☐도 ${J(a + b, '이', '가')} 되어야 해.`, `왼쪽은 ${a} + ${b} = ${a + b}. 오른쪽도 ${v.c} + ${A} = ${a + b}`],
+    word: () => (v.n <= 10 ? ['수를 나타내는 말', '하나, 둘, 셋… 손가락을 하나씩 펴면서 차례로 세어 봐.', pair, `‘${v.w}’${J(v.w, '은', '는').slice(-1)} ${A}!`] : ['수를 나타내는 말', v.t === 1 ? `‘열’은 10이야. 거기에 ${v.o ? `*‘${v.ow}’*만큼 더 세어 봐.` : '무엇을 더 더해야 할까?'}` : `열, 스물, 서른, 마흔, 쉰, 예순, 일흔, 여든, 아흔… *‘${v.tw}’*${J(v.tw, '은', '는').slice(-1)} 10이 몇 개일까?`, v.t === 1 ? pair : `*‘${v.tw}’*${J(v.tw, '은', '는').slice(-1)} 10이 ${v.t}개야.${v.o ? ` 뒤에 *‘${v.ow}’*도 붙여야 해.` : ''}`, v.o ? `‘${v.tw}’${J(v.tw, '은', '는').slice(-1)} ${v.t * 10}, ‘${v.ow}’${J(v.ow, '은', '는').slice(-1)} ${v.o}. 그래서 ${A}!` : `‘${v.w}’${J(v.w, '은', '는').slice(-1)} ${A}!`]),
+    mid: () => ['수의 차례', `*${v.n}*부터 소리 내어 차례로 세어 봐.`, `${v.n > 1 ? `${v.n - 1}, ` : ''}${v.n}, ☐, ${v.n + 2}`, `${v.n}, ${A}, ${v.n + 2}`],
+    ten: () => ['10 만들기', `손가락 10개 가운데 *${v.a}개*를 접어 봐. 펴진 손가락은 몇 개일까?`, `10 - ${v.a} = ?`, `${v.a} + ${A} = 10`, group(v.a) + `<span class="td-group">${'<span class="td-dot td-hole"></span>'.repeat(10 - v.a)}</span>`],
+    tens: () => ['묶음과 낱개', `10개씩 묶음이 *${v.t}개*면 얼마일까? 10, 20, 30… 하고 ${v.t}번 세어 봐.`, `10개씩 ${v.t}묶음은 *${v.t * 10}*. 여기에 낱개 ${v.o}개를 더하면?`, `${v.t * 10} + ${v.o} = ${A}`],
+    pm: () => { const t = Math.floor(v.n / 10), u = v.n % 10; return v.k === 10 ? ['10 큰 수, 10 작은 수', `10만큼 ${v.up ? '커지면' : '작아지면'} *십의 자리*만 하나 ${v.up ? '늘어나' : '줄어'}. 일의 자리는 그대로야.`, `십의 자리 *${t}*${J(t, '이', '가').slice(-1)} 하나 ${v.up ? '늘고' : '줄고'}, 일의 자리 *${u}*${J(u, '은', '는').slice(-1)} 그대로!`, `${v.n} ${v.up ? '+' : '-'} 10 = ${A}`] : ['1 큰 수, 1 작은 수', `${v.n}의 바로 *${v.up ? '다음' : '앞'}* 수를 찾으면 돼. 차례로 세어 봐.`, v.up ? `${v.n - 1}, ${v.n}, ☐` : `☐, ${v.n}, ${v.n + 1}`, `${v.n} ${v.up ? '+' : '-'} 1 = ${A}`]; },
+    most: () => ['두 자리 수 견주기', '앞 숫자(*십의 자리*)부터 견주어 봐. 앞 숫자가 같으면 그때 뒤 숫자를 봐.', pair, `${[...v.set].sort((x, y) => (v.up ? y - x : x - y)).join(', ')} 순서예요. 가장 ${v.up ? '큰' : '작은'} 수는 ${A}!`],
+    step: () => {
+      if (q.skillIdx === 2) return ['10 만들어 더하기', `${b}에서 *${v.p}*만큼은 벌써 더했어(10을 만들 때 썼지!). 아직 더하지 않은 만큼은 얼마일까?`, `${b} - ${v.p} = ?`, `${J(b, '을', '를')} ${J(v.p, '과', '와')} ${lo(ans)} 갈라요. 10 + ${A} = ${a + b}`];
+      if (q.skillIdx === 4) return ['10에서 빼기', `${b}만큼 빼야 하는데 *${v.p}*만큼은 벌써 뺐어. 아직 빼지 않은 만큼은 얼마일까?`, `${b} - ${v.p} = ?`, `${J(b, '을', '를')} ${J(v.p, '과', '와')} ${lo(ans)} 갈라요. 10 - ${A} = ${a - b}`];
+      if (q.skillIdx === 5) return ['자리끼리 더하기', '십의 자리는 벌써 더했어. ☐는 *일의 자리끼리* 더한 수야.', tip('+', v.oa, v.ob), `${v.oa} + ${v.ob} = ${A}. 그래서 ${a} + ${b} = ${a + b}`];
+      return ['나누어 빼기', `몇십은 벌써 뺐어. *${v.p}*에서 *${v.ob}*만큼만 더 빼면 돼.`, tip('-', v.p, v.ob), `${v.p} - ${v.ob} = ${A}`];
+    },
+    twin: () => ['똑같은 수 두 번', `*${2 * v.n}개*를 두 손에 *똑같이* 나누어 쥐면 한 손에 몇 개일까?`, `1 + 1 = 2, 2 + 2 = 4, 3 + 3 = 6… 차례로 해 봐.`, `${v.n} + ${v.n} = ${2 * v.n}. 그래서 ☐는 ${A}!`],
+    fam: () => ['덧셈과 뺄셈은 짝꿍', `${J(b, '과', '와')} ${J(v.d, '을', '를')} 모으면 ${a}야. 그럼 ${a}에서 *${b}*${J(b, '을', '를').slice(-1)} 덜어 내면 무엇이 남을까?`, pair, `${b} + ${v.d} = ${J(a, '이니까', '니까')}, ${a} - ${b} = ${A}`, bar([[b, b, 'b'], [Math.max(v.d, a * 0.18), reveal ? ans : '?', 'q']], a)],
+    fix: () => ['바르게 고치기', `${v.F}의 답은 잊어버리고 *처음부터 다시* 계산해 보자: *${base}*`, tip(o, a, b), `${base} = ${A}. ${v.F}가 쓴 ${J(v.w, '은', '는')} 틀렸어요.`],
+    odd: () => ['둘씩 짝 짓기', `그 수만큼 동그라미를 그리고 *둘씩* 묶어 봐. ${v.want ? '하나가 외톨이로 남는' : '모두 짝이 있는'} 수는?`, `뒤 숫자를 봐! *0, 2, 4, 6, 8*로 끝나면 남는 것이 없고, 1, 3, 5, 7, 9로 끝나면 하나가 남아.`, `${J(ans, '은', '는')} 둘씩 묶으면 ${v.want ? '하나가 남아요(홀수).' : '딱 맞아요(짝수).'} 정답은 ${A}!`],
+    cards: () => ['두 자리 수 만들기', `앞에 오는 *십의 자리*가 수의 크기를 정해. ${v.up ? '큰' : '작은'} 수를 만들려면 앞에 어떤 카드를 놓을까?`, `앞자리에 *${v.up ? v.hi : v.lo}*, 뒷자리에 나머지 카드!`, `앞에 ${v.up ? `더 큰 ${J(v.hi, '을', '를')}` : `더 작은 ${J(v.lo, '을', '를')}`} 놓으면 ${A}!`],
+    repeat: () => ['더하기를 곱하기로', `*${a}*${J(a, '이', '가').slice(-1)} 모두 *몇 번* 나오는지 세어 봐.`, `${J(a, '을', '를')} *${v.n}번* 더했어. ‘~번 더하기’를 짧게 쓰면 곱하기야!`, `${J(a, '을', '를')} ${v.n}번 더한 것은 ${A}${isare(ans).slice(ans.length)}.`],
+    next: () => ['한 번 더 더하면', `${a} × ${b - 1}은 ${J(a, '을', '를')} ${b - 1}번, ${a} × ${b}는 ${J(a, '을', '를')} ${b}번 더한 거야. *한 번 더* 더한 수는 얼마일까?`, `${a} × ${b - 1} = ${a * (b - 1)}, ${a} × ${b} = ${a * b}. 얼마나 커졌을까?`, `${a}단은 하나 갈 때마다 ${a}씩 커져요. 정답은 ${A}!`],
+    swap: () => ['순서를 바꾼 곱셈', '3명씩 2줄로 서도, 2명씩 3줄로 서도 사람 수는 같아. 곱하는 두 수의 *자리를 바꾼* 식을 찾아봐.', pair, `${base} = ${a * b}, ${b} × ${a} = ${a * b}. 정답은 ${A}!`],
+    inv: () => ['곱셈으로 나누기', `*${b}개씩 ${v.q}묶음*이면 ${a}개야. 거꾸로 ${a}개를 ${b}개씩 묶으면 몇 묶음일까?`, `${b} × □ = ${a}에서 □가 바로 답이야.`, `${b} × ${v.q} = ${J(a, '이니까', '니까')}, ${a} ÷ ${b} = ${A}`],
   };
+  const [t, h, h2, x, pic] = T[k]();
+  return reveal ? card('💡 ' + t, pic, [x]) : card('💡 힌트: ' + t, pic, [h, step2 && h2]);
 }
 
-function explainArith({ op, a, b, answer, item, unit }) {
-  const u = unit || '개';
-  const who = item ? esc(item) + ' ' : '';
-  if (op === '+') {
-    const visual = (a + b <= 24)
-      ? `<div class="td-visual">${group(a, COLORS[0])}<span class="td-op">＋</span>${group(b, COLORS[1])}<span class="td-op">＝</span><b class="td-ans">${answer}</b></div>` : '';
-    return {
-      title: '💡 더하기는 "모으기"',
-      html: `${visual}<div class="td-text">${who}<b>${a}</b>${u}에 <b>${b}</b>${u}를 더 모으면 <b class="td-ans">${answer}</b>${u}! 🎉<br>${a} ＋ ${b} ＝ ${answer}</div>`,
-      speak: `${who}${a} 더하기 ${b}는 ${answer}예요. ${a}${u}에 ${b}${u}를 더 모으면 ${answer}${u}가 돼요!`,
-    };
-  }
-  if (op === '-') {
-    const visual = (a <= 24)
-      ? `<div class="td-visual">${takeAway(a, b)}<span class="td-op">＝</span><b class="td-ans">${answer}</b></div>` : '';
-    return {
-      title: '💡 빼기는 "덜어내기"',
-      html: `${visual}<div class="td-text">${who}<b>${a}</b>${u}에서 <b>${b}</b>${u}를 빼면(없애면) <b class="td-ans">${answer}</b>${u} 남아요.<br>${a} － ${b} ＝ ${answer}</div>`,
-      speak: `${who}${a}${u}에서 ${b}${u}를 빼면 ${answer}${u}가 남아요!`,
-    };
-  }
-  if (op === '×') {
-    const repeat = Array(b).fill(a).join(' ＋ ');
-    const visual = (a * b <= 36)
-      ? `<div class="td-visual">${Array(b).fill(0).map(() => group(a, COLORS[0])).join('')}</div>` : '';
-    return {
-      title: '💡 곱하기는 "같은 수 여러 번 더하기"',
-      html: `${visual}<div class="td-text"><b>${a} × ${b}</b>는 <b>${a}</b>을(를) <b>${b}</b>번 더하는 거예요:<br>${repeat} ＝ <b class="td-ans">${answer}</b></div>`,
-      speak: `${a} 곱하기 ${b}는 ${answer}예요. ${a}을 ${b}번 더한 것과 같아요.`,
-    };
-  }
-  if (op === '÷') {
-    const visual = (a <= 36)
-      ? `<div class="td-visual">${Array(b).fill(0).map(() => group(answer, COLORS[0])).join('')}</div>` : '';
-    return {
-      title: '💡 나누기는 "똑같이 나눠 담기"',
-      html: `${visual}<div class="td-text"><b>${a}</b>개를 <b>${b}</b>묶음으로 똑같이 나누면,<br>한 묶음에 <b class="td-ans">${answer}</b>개씩! ${a} ÷ ${b} ＝ ${answer}</div>`,
-      speak: `${a} 나누기 ${b}는 ${answer}예요. ${a}개를 ${b}묶음으로 똑같이 나누면 한 묶음에 ${answer}개씩이에요.`,
-    };
-  }
-  return null;
+// 기본 계산 "3 + 2 = ?"
+function arithCard({ op: o, a, b, answer }, step2, reveal) {
+  const x = reveal ? answer : '?', J = (n, w, wo) => jo(n, w, wo), A = `[[${answer}]]`;
+  if (o === '+') return card(reveal ? '💡 더하기는 "모으기"' : '💡 힌트: 모으기', plusPic({ v: { a, b }, u: '' }, x), reveal ? [`*${a}*에 *${J(b, '을', '를')}* 더 모으면 ${A}!`, `${a} + ${b} = ${answer}`] : [step2 || a + b > D ? tip(o, a, b) : `*${a}*개와 *${b}*개를 함께 세어 보자!`]);
+  if (o === '-') return card(reveal ? '💡 빼기는 "덜어 내기"' : '💡 힌트: 덜어 내기', a <= D ? takeAway(a, b) + op('＝') + ansBox(x) : partPic('')({ v: { a, b }, u: '' }, x), reveal ? [`*${a}*에서 *${J(b, '을', '를')}* 덜어 내면 ${J(answer, '이', '가').slice(-1) === '이' ? `${A}이` : `${A}가`} 남아요.`, `${a} - ${b} = ${answer}`] : [step2 || a > D ? tip(o, a, b) : `*${a}*개에서 *${b}*개를 빼고 *남은 것*을 세어 봐!`]);
+  if (o === '×') return card(reveal ? '💡 곱하기는 "같은 수 여러 번 더하기"' : '💡 힌트: 여러 번 더하기', groupsPic({ v: { a, b } }, x), reveal ? [`*${a} × ${b}*${J(b, '은', '는').slice(-1)} *${J(a, '을', '를')} ${b}번* 더한 거예요.`, `${b > 1 ? `${Array(b).fill(a).join(' + ')} = ` : ''}${A}`] : [step2 ? tip(o, a, b) : `*${J(a, '을', '를')} ${b}번* 더해 보자!`]);
+  return card(reveal ? '💡 나누기는 "똑같이 나눠 담기"' : '💡 힌트: 똑같이 나누기', reveal ? (a <= 45 ? group(answer).repeat(b) : '') : Array(b).fill('<span class="td-group td-empty">?</span>').join(''), reveal ? [`*${a}*개를 *${b}묶음*으로 똑같이 나누면 한 묶음에 ${A}개씩!`, `${b} × ${answer} = ${J(a, '이니까', '니까')} ${a} ÷ ${b} = ${answer}`] : [step2 ? tip(o, a, b) : `*${a}*개를 *${b}묶음*으로 똑같이 나눠 담으면 한 묶음에 몇 개일까?`]);
 }
 
-function explainClock(q) {
-  const { h, m } = q.clock;
-  return {
-    title: '💡 시계 읽는 법',
-    html: `<div class="td-text">짧은 바늘은 <b>'시'</b>, 긴 바늘은 <b>'분'</b>이에요.<br>짧은 바늘이 <b>${h}</b> 가까이, 긴 바늘이 <b>${m}분</b>을 가리켜요.<br>그래서 정답은 <b class="td-ans">${esc(q.answer)}</b>! 🕐</div>`,
-    speak: `짧은 바늘은 시, 긴 바늘은 분이에요. 그래서 정답은 ${q.answer}예요.`,
-  };
+// ── 다른 과목: 문제마다 달린 힌트(h)와 이유(x) ─────────────────────────
+function bankCard(q, step2, reveal, pair) {
+  if (reveal) return card('💡 정답을 같이 봐요', q.pic ? `<div class="td-shape">${esc(q.pic)}</div>` : '', [`정답은 [[${q.answer}]]!`, q.x || q.h]);
+  return card('💡 힌트', '', [q.h || '문제를 소리 내어 읽고, 보기를 하나씩 넣어서 다시 읽어 봐.', step2 && (q.h2 || pair)]);   // h2: 그 문제만의 두 번째 힌트
 }
 
-function explainShape(answer, shape) {
-  return {
-    title: '💡 어떤 모양일까?',
-    html: `<div class="td-shape">${shape.emoji}</div>
-      <div class="td-text"><b class="td-ans">${esc(answer)}</b><br>${esc(shape.desc)}</div>`,
-    speak: `정답은 ${answer}이에요. ${shape.desc}`,
-  };
+// 보기를 둘로 줄여 준다(정답 + 방금 고르지 않은 틀린 보기 하나). 자리는 문제마다 달라진다.
+function halves(q, wrong) {
+  const other = (q.choices || []).filter((c) => String(c) !== String(q.answer) && String(c) !== String(wrong)); if (!other.length) return '';
+  const two = [q.answer, other[String(q.text).length % other.length]]; if (String(q.text).length % 2) two.reverse();
+  return two.join('').length > 8 ? `둘 중 하나야!\n*${two[0]}*\n*${two[1]}*` : `둘 중 하나야: *${two[0]}*  /  *${two[1]}*`;
 }
-
-// ---- 힌트(정답을 알려주지 않고 스스로 풀게 도와주기) -----------------------
-export function hintQuestion(q) {
-  if (!q) return null;
-  if (q.kind === 'trace') return null;
-  if (q.meta && q.meta.kind === 'arith') return hintArith(q.meta);
-  if (q.clock) return {
-    title: '💡 힌트',
-    html: `<div class="td-text">짧은 바늘은 <b>'시'</b>, 긴 바늘은 <b>'분'</b>이에요.<br>두 바늘을 천천히 보고 다시 골라볼까? 🕐</div>`,
-    speak: '짧은 바늘은 시, 긴 바늘은 분이에요. 천천히 다시 보자!',
-  };
-  if (SHAPE_INFO[String(q.answer).trim()]) return {
-    title: '💡 힌트',
-    html: `<div class="td-text">모양의 <b>면이 몇 개</b>인지, <b>둥근지 뾰족한지</b> 잘 살펴봐! 🔍</div>`,
-    speak: '면이 몇 개인지, 둥근지 뾰족한지 살펴보자!',
-  };
-  return {
-    title: '💡 힌트',
-    html: `<div class="td-text">조금만 더 생각해 보자! 문제를 한 번 더 천천히 읽어볼까? 🤔</div>`,
-    speak: '조금만 더 생각해 보자. 문제를 다시 천천히 읽어 볼까?',
-  };
+function make(q, step2, reveal, wrong) {
+  if (!q || q.kind === 'trace') return null;
+  const pair = reveal ? '' : halves(q, wrong), kind = q.meta && q.meta.kind;
+  if (kind === 'arith') return arithCard(q.meta, step2, reveal);
+  if (kind === 'calc') return calcCard(q, step2, reveal, pair);
+  if (kind === 'story') return storyCard(q, step2, reveal, pair);
+  return bankCard(q, step2, reveal, pair);
 }
-
-function hintArith({ op, a, b, item, unit }) {
-  const u = unit || '개';
-  const who = item ? esc(item) + ' ' : '';
-  if (op === '+') {
-    const visual = (a + b <= 24) ? `<div class="td-visual">${group(a, COLORS[0])}<span class="td-op">＋</span>${group(b, COLORS[1])}<span class="td-op">＝</span><b class="td-ans">?</b></div>` : '';
-    return { title: '💡 힌트: 모으기', html: `${visual}<div class="td-text">${who}<b>${a}</b>${u}와 <b>${b}</b>${u}를 함께 세어 보자! 🖐️</div>`, speak: `${who}${a}${u}와 ${b}${u}를 함께 세어 보자!` };
-  }
-  if (op === '-') {
-    const visual = (a <= 24) ? `<div class="td-visual">${takeAway(a, b)}<span class="td-op">＝</span><b class="td-ans">?</b></div>` : '';
-    return { title: '💡 힌트: 덜어내기', html: `${visual}<div class="td-text">${who}<b>${a}</b>${u}에서 <b>${b}</b>${u}를 빼고 <b>남은 걸 세어</b> 봐!</div>`, speak: `${who}${a}${u}에서 ${b}${u}를 빼고 남은 걸 세어 보자!` };
-  }
-  if (op === '×') {
-    return { title: '💡 힌트: 여러 번 더하기', html: `<div class="td-text"><b>${a}</b>을(를) <b>${b}</b>번 더해 보자!<br>${Array(b).fill(a).join(' ＋ ')} = ?</div>`, speak: `${a}을 ${b}번 더해 보자!` };
-  }
-  if (op === '÷') {
-    return { title: '💡 힌트: 똑같이 나누기', html: `<div class="td-text"><b>${a}</b>개를 <b>${b}</b>묶음으로 똑같이 나눠 담아 봐. 한 묶음에 몇 개? 🧺</div>`, speak: `${a}개를 ${b}묶음으로 똑같이 나눠 담아 보자. 한 묶음에 몇 개일까?` };
-  }
-  return { title: '💡 힌트', html: `<div class="td-text">천천히 다시 풀어 볼까? 🤔</div>`, speak: '천천히 다시 풀어 보자!' };
-}
+export const hintQuestion = (q, step = 1, wrong = null) => make(q, step >= 2, false, wrong);
+export const explainQuestion = (q) => make(q, true, true);

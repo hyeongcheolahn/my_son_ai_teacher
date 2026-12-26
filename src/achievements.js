@@ -1,5 +1,8 @@
 // 업적(배지) 시스템. 게임 상태 + 그 순간의 이벤트(ctx)를 보고 달성 여부를 판정한다.
 // 달성하면 state.achievements[id] = 달성시각(ms) 으로 기록한다.
+import { ITEMS, kindsFound } from './data/items.js';
+import { LEAGUE_COUNT, badgesTotal, bestBadges, championRegions } from './data/league.js';
+
 const REAL = ['math', 'english', 'hanja', 'science'];
 
 export function caughtTotal(s) { return Object.values(s.dexCaught || {}).reduce((a, c) => a + c, 0); }
@@ -24,10 +27,17 @@ export const ACHIEVEMENTS = [
   { id: 'perfect_exam', icon: '💯', title: '만점왕!', desc: '시험에서 모두 맞혔어요', check: (s, c) => !!c.perfectExam },
   { id: 'first_graduate', icon: '🏆', title: '첫 졸업!', desc: '전설을 잡고 졸업했어요', check: (s) => Object.keys(s.graduated || {}).length >= 1 },
   { id: 'all_graduate', icon: '🌈', title: '올 졸업!', desc: '모든 지방을 졸업했어요', check: (s) => REAL.every((k) => s.graduated && s.graduated[k]) },
+  { id: 'league_first', icon: '🏅', title: '첫 체육관 배지!', desc: '체육관 관장을 처음 이겼어요', check: (s) => badgesTotal(s) >= 1 },
+  { id: 'league_badges', icon: '🎖️', title: '배지 8개!', desc: '한 지방의 배지를 모두 모았어요', check: (s) => bestBadges(s) >= 8 },
+  { id: 'league_champ', icon: '🏟️', title: '리그 챔피언!', desc: '포켓몬 리그에서 우승했어요', check: (s) => championRegions(s) >= 1 },
+  { id: 'league_all', icon: '🌟', title: '최고의 트레이너!', desc: `${LEAGUE_COUNT}개 지방의 챔피언이 되기`, check: (s) => championRegions(s) >= LEAGUE_COUNT },
   { id: 'streak_3', icon: '🔥', title: '3일 연속!', desc: '3일 연속으로 공부했어요', check: (s) => (s.streak || 0) >= 3 },
   { id: 'streak_7', icon: '🗓️', title: '일주일 개근!', desc: '7일 연속으로 공부했어요', check: (s) => (s.streak || 0) >= 7 },
   { id: 'minigame_win', icon: '🕹️', title: '미니게임 승리!', desc: '미니게임에서 이겼어요', check: (s, c) => !!c.minigameWin },
   { id: 'sticker_10', icon: '🎉', title: '스티커 수집가', desc: '스티커 10장 모으기', check: (s) => stickerTotal(s) >= 10 },
+  { id: 'item_10', icon: '🧺', title: '아이템 탐험가', desc: '아이템 10종 찾기', check: (s) => kindsFound(s) >= 10 },
+  { id: 'item_all', icon: '🎁', title: '가방 완성!', desc: `아이템 ${ITEMS.length}종 모두 찾기`, check: (s) => kindsFound(s) >= ITEMS.length },
+  { id: 'item_master', icon: '🟣', title: '최고의 볼!', desc: '마스터볼을 찾았어요', check: (s) => !!(s.itemsFound && s.itemsFound.master) },
 ];
 
 // 아직 못 받은 업적 중 지금 조건을 만족하는 것을 모두 해금하고, 새로 해금된 목록을 돌려준다.

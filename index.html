@@ -23,7 +23,7 @@
   </script>
 </head>
 <body>
-  <div id="app">
+  <div id="app" class="cine">
     <!-- 3D 캔버스 -->
     <canvas id="scene"></canvas>
 
@@ -38,6 +38,7 @@
       </button>
       <div class="stage-info">
         <button id="region-btn" class="region-chip">🗺️ 지방</button>
+        <button id="league-btn" class="region-chip league hidden">🏆 리그</button>
         <span id="stage-name">시작 전</span>
         <div class="stage-bar"><div id="stage-fill"></div></div>
       </div>
@@ -46,7 +47,7 @@
         <span id="caught-count">0</span>
       </div>
       <button id="review-btn" class="icon-btn" title="복습">📝<span id="review-badge" class="badge hidden">0</span></button>
-      <button id="party-btn" class="icon-btn" title="파티/교체">🎒</button>
+      <button id="party-btn" class="icon-btn" title="가방(아이템·포켓몬)">🎒<span id="bag-badge" class="badge hidden">0</span></button>
       <button id="dex-btn" class="icon-btn" title="도감">📕</button>
       <button id="collection-btn" class="icon-btn" title="업적·스티커">🏅<span id="collection-badge" class="badge hidden">0</span></button>
       <button id="parent-btn" class="icon-btn" title="부모 보기">👨‍👩‍👦</button>
@@ -55,33 +56,64 @@
     <!-- 야생 몬스터 정보 -->
     <div id="enemy-panel" class="mon-panel">
       <span id="enemy-name">??</span>
-      <div class="hpbar"><div id="enemy-energy" class="energy"></div></div>
+      <div class="hpbar"><i class="ghost"></i><div id="enemy-energy" class="hp"></div></div>
       <span id="enemy-type" class="type-badge"></span>
       <span id="enemy-turns" class="turns-badge"></span>
+      <div id="enemy-team" class="hidden"></div>
     </div>
 
     <!-- 내 몬스터 정보 -->
     <div id="ally-panel" class="mon-panel ally">
       <span id="ally-name">??</span>
-      <div class="hpbar"><div id="ally-hp" class="hp"></div></div>
-      <div class="xpbar"><div id="ally-xp" class="xp"></div></div>
-      <span id="ally-xp-label" class="xp-label">EXP</span>
+      <div class="hpbar"><i class="ghost"></i><div id="ally-hp" class="hp"></div></div>
+      <div class="xprow"><div class="xpbar"><div id="ally-xp" class="xp"></div></div><span id="ally-xp-label" class="xp-label">EXP</span></div>
     </div>
+    <button id="quick-item" class="hidden" title="아이템 바로 쓰기"></button>
 
     <!-- 말풍선 / 안내 -->
     <div id="message-banner"></div>
 
     <!-- 문제 패널 -->
     <div id="quiz">
+      <button id="find-chip" title="맞히면 아이템을 찾을 확률">🎁 10%</button>
       <div id="question">3 + 2 = ?</div>
       <div id="choices"></div>
     </div>
 
-    <!-- 포켓볼 버튼 -->
-    <button id="catch-btn" class="big-action hidden">⚪ 포켓볼 던지기!</button>
+    <!-- 포획: 가방의 볼을 골라 던지기 -->
+    <div id="catch-dock" class="hidden">
+      <div id="ball-row"></div>
+      <div class="dock-act">
+        <button id="razz-btn" class="hidden"></button>
+        <button id="catch-btn" class="big-action hidden">던지기!</button>
+      </div>
+    </div>
 
     <!-- 변신(진화/메가진화/거다이맥스) 버튼 — 레벨 도달 시 등장 -->
     <button id="transform-btn" class="big-action transform hidden">✨ 진화!</button>
+
+    <!-- 필살기 컷인 -->
+    <div id="cutin" aria-hidden="true">
+      <div class="cut-band">
+        <div class="cut-lines"></div>
+        <img id="cut-art" class="cut-art" alt="" />
+        <div class="cut-shine"></div>
+      </div>
+      <div class="cut-text"><span id="cut-who"></span><b id="cut-name"></b></div>
+    </div>
+
+    <!-- 포켓몬 리그: 대결 시작 연출 -->
+    <div id="vs" aria-hidden="true">
+      <div class="vs-side me"><img id="vs-me" alt="" /><b id="vs-me-name"></b></div>
+      <div class="vs-side foe"><img id="vs-foe" alt="" /><b id="vs-foe-name"></b></div>
+      <i class="vs-mark">VS</i>
+    </div>
+
+    <!-- 포켓몬 리그(졸업한 지방): 배지 상자 · 상대와 내 포켓몬 고르기 · 대결 결과 -->
+    <div id="league-modal" class="modal hidden">
+      <button class="modal-x" id="league-x" aria-label="닫기">✕</button>
+      <div class="modal-box"><div id="league-body"></div></div>
+    </div>
 
     <!-- 도감 모달 -->
     <div id="dex-modal" class="modal hidden">
@@ -155,6 +187,8 @@
           <button id="go-home" class="report-btn">🏠 처음 화면</button>
         </div>
         <button id="sound-toggle" class="report-btn nav-full">🔊 소리 켜짐</button>
+        <button id="amb-toggle" class="report-btn nav-full">🍃 배경 소리 켜짐</button>
+        <button id="gfx-toggle" class="report-btn nav-full">✨ 그래픽: 자동(추천)</button>
 
         <div class="report-box">
           <div class="report-btns">
@@ -174,7 +208,7 @@
 
         <button id="reset-btn" class="reset-btn">진행도 초기화</button>
         <div class="recover-link"><a href="recover.html">🛟 백업·복구 도구 (백업 받기 / 사라진 진행도 찾기)</a></div>
-        <div class="app-ver">버전 2026-11-25 · v20 (세이브 보호·백업/복구·홈 화면 앱)</div>
+        <div class="app-ver">버전 2026-12-26 · v24 (포켓몬 리그, 단계 고르기, 새 문제와 문제별 힌트)</div>
         <button class="close-btn" data-close="parent-modal">닫기</button>
       </div>
     </div>
@@ -193,9 +227,21 @@
     <div id="party-modal" class="modal hidden">
       <button class="modal-x" data-close="party-modal" aria-label="닫기">✕</button>
       <div class="modal-box">
-        <h2>🎒 내 포켓몬</h2>
-        <p class="modal-sub">출전할 포켓몬을 골라요</p>
-        <div id="party-grid"></div>
+        <h2>🎒 가방</h2>
+        <div class="coll-tabs">
+          <button id="tab-item" class="coll-tab">🎁 아이템</button>
+          <button id="tab-mon" class="coll-tab active">⚡ 포켓몬</button>
+        </div>
+        <div id="bag-item" class="hidden">
+          <div id="bag-detail"></div>
+          <div id="bag-count" class="coll-progress"></div>
+          <div id="bag-grid"></div>
+          <details id="find-info"><summary>🔍 아이템은 언제 나와요?</summary><div id="find-odds"></div></details>
+        </div>
+        <div id="bag-mon">
+          <p class="modal-sub">출전할 포켓몬을 골라요</p>
+          <div id="party-grid"></div>
+        </div>
         <button class="close-btn" data-close="party-modal">닫기</button>
       </div>
     </div>
@@ -227,10 +273,12 @@
       <div class="modal-box teach">
         <h2 id="teach-title">🎓 배워볼까?</h2>
         <div id="teach-body"></div>
-        <button id="teach-speak" class="teach-speak hidden">🔊 다시 들려줘</button>
         <button id="teach-ai-btn" class="report-btn ai hidden">🤖 AI 선생님께 더 물어보기</button>
         <div id="teach-ai" class="teach-ai hidden"></div>
-        <button id="teach-go" class="big-action">알겠어! ▶</button>
+        <div class="teach-foot">
+          <button id="teach-speak" class="teach-speak hidden" aria-label="다시 들려줘">🔊</button>
+          <button id="teach-go" class="big-action">알겠어! ▶</button>
+        </div>
       </div>
     </div>
 

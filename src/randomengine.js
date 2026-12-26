@@ -1,9 +1,10 @@
-// 랜덤 모드 엔진: 수학·영어·한자·과학을 섞어서 낸다.
+// 랜덤 모드 엔진: 수학(도형·시계 포함)·한글·영어·한자·과학을 섞어서 낸다.
 // 정답을 NEED_PER_LEVEL 개 모으면 전체 난이도(Lv)가 한 칸 오른다. 틀리면 같은 문제 재출제(진도 정지).
-import { mathQuestion, storyQuestion, MATH_LEVELS, NEED_PER_LEVEL } from './mathengine.js';
-import { buildBank } from './creatures.js';
+import { mathQuestion, storyQuestion, MATH_LEVELS, NEED_PER_LEVEL, freshQuestion, examPaper } from './mathengine.js';
+import { bankQuestion, buildBank } from './bankq.js';
+import { SHAPE_STAGES, shapeQuestion } from './shapes.js';
 
-const BANK_SUBJECTS = ['english', 'hanja', 'science'];
+const BANK_SUBJECTS = ['korean', 'english', 'hanja', 'science'];
 const ALL_SUBJECTS = ['math', ...BANK_SUBJECTS];
 
 export class RandomEngine {
@@ -34,33 +35,21 @@ export class RandomEngine {
       const q = this._repeat; this._repeat = null;
       return { ...q, choices: q.choices ? shuffle([...q.choices], this.rng) : undefined };
     }
-    return this._makeQ();
+    return freshQuestion(this, () => this._makeQ());
   }
 
-  _makeQ() {
-    const sub = ALL_SUBJECTS[Math.floor(this.rng() * ALL_SUBJECTS.length)];
+  // 고른 단계(다섯에 한 번은 지나온 단계). 과목마다 단계 수가 달라 그 과목의 마지막 단계에서 멈춘다.
+  _level(n) { const top = Math.min(this.state.current, n - 1); return top > 0 && this.rng() < 0.2 ? Math.floor(this.rng() * top) : top; }
+  _makeQ(trace = true) {
+    const sub = ALL_SUBJECTS[Math.floor(this.rng() * ALL_SUBJECTS.length)], n = this.state.levelCorrect, tier = n >= 10 ? 3 : n >= 4 ? 2 : 1;
     if (sub === 'math') {
-      const idx = Math.min(this.state.current, MATH_LEVELS - 1);
-      const q = this.rng() < 0.4 ? storyQuestion(idx, this.rng, this.name) : mathQuestion(idx, this.rng);
-      q.skillId = 'rnd'; q.subjectTag = 'math';
-      return q;
+      const idx = this._level(MATH_LEVELS), r = this.rng();
+      const q = r < 0.2 ? shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), this.rng, tier, this.name)
+        : r < 0.6 ? storyQuestion(idx, this.rng, this.name, tier) : mathQuestion(idx, this.rng, tier, null, this.name);
+      return { ...q, skillId: 'rnd', subjectTag: 'math' };
     }
-    const bank = this.banks[sub];
-    if (!bank || !bank.levels.length) return this._mathFallback();
-    const idx = Math.min(this.state.current, bank.levels.length - 1);
-    const lvl = bank.levels[idx];
-    const item = lvl.items[Math.floor(this.rng() * lvl.items.length)];
-    return {
-      skillId: 'rnd', subjectTag: sub, text: item.prompt, answer: item.answer,
-      choices: item.choices ? shuffle([...item.choices], this.rng) : undefined,
-      kind: item.kind || null, glyph: item.glyph || null,
-    };
-  }
-
-  _mathFallback() {
-    const q = mathQuestion(Math.min(this.state.current, MATH_LEVELS - 1), this.rng);
-    q.skillId = 'rnd'; q.subjectTag = 'math';
-    return q;
+    const bank = this.banks[sub], q = bankQuestion(bank.levels[this._level(bank.levels.length)], this.rng, tier, this.name, trace);
+    return { ...q, choices: q.choices && shuffle([...q.choices], this.rng), skillId: 'rnd', subjectTag: sub };
   }
 
   markWrong(q) { if (q) this._repeat = q; }
@@ -78,10 +67,7 @@ export class RandomEngine {
   // 종합 시험(따라쓰기 제외)
   examWaiting() { return !!this.state.examPending; }
   examPool(n = 5) {
-    const out = []; let guard = 0;
-    while (out.length < n && guard++ < n * 12) { const q = this._makeQ(); if (q.kind === 'trace' || !q.choices) continue; out.push(q); }
-    while (out.length < n) out.push(this._mathFallback());
-    return out;
+    return examPaper(n, () => this._makeQ(false));
   }
   passExam() {
     this.state.examPending = false;

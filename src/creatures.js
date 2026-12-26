@@ -1,21 +1,22 @@
 // 실제 포켓몬 지방 데이터 위의 API 레이어.
 // 외형은 절차적 스타일라이즈드 3D로 근사(공식 모델 미포함).
 import { REGIONS } from './data/regions.js';
-import { EXTRA } from './data/extra.js';
-import { EXTRA2, EXTRA_LEVELS } from './data/extra2.js';
-import { EXTRA3, EXTRA_LEVELS3 } from './data/extra3.js';
-import { EXTRA4 } from './data/extra4.js';
-import { EXTRA_WILD } from './data/wild_extra.js';
-import { KOREAN_LEVELS } from './data/korean.js';
+import { EXTRA_WILD, RIVALS } from './data/wild_extra.js';
 
 export const SUBJECTS = [
   { key: 'math', label: '수학 (+도형·시계)', region: '관동', emoji: '➕' },
   { key: 'korean', label: '한글 (글자·낱말)', region: '한글마을', emoji: '📖' },
   { key: 'english', label: '영어', region: '칼로스', emoji: '🔤' },
-  { key: 'hanja', label: '한자', region: '성도', emoji: '㐀' },
+  { key: 'hanja', label: '한자', region: '성도', emoji: '漢' },
   { key: 'science', label: '과학', region: '호연', emoji: '🔬' },
   { key: 'random', label: '랜덤', region: '믹스', emoji: '🎲' },
 ];
+
+// 받침에 맞는 조사를 붙인다: josa('피카츄', '이', '가') → 피카츄가, josa('리자몽', '으로', '로') → 리자몽으로
+export function josa(word, withFinal, without) {
+  const c = word.charCodeAt(word.length - 1) - 0xac00, f = c >= 0 && c < 11172 ? c % 28 : 0;
+  return word + (f && !(f === 8 && without === '로') ? withFinal : without);
+}
 
 // 실제 지방(수학~과학) 키. 랜덤 모드 제외.
 export const REAL_SUBJECTS = ['math', 'english', 'hanja', 'science'];
@@ -32,45 +33,6 @@ for (const s of REAL_SUBJECTS) {
 // 한글(글자) 과목은 성도(한자) 포켓몬을 함께 쓴다.
 const CREATURE_ALIAS = { korean: 'hanja' };
 export function creatureSubject(subject) { return CREATURE_ALIAS[subject] || subject; }
-
-// 문제은행 + 추가 문제(extra.js, extra2.js)를 합친 레벨 묶음을 만든다.
-// 중복(같은 질문)은 제거한다.
-function dedupeItems(items) {
-  const seen = new Set();
-  const out = [];
-  for (const it of items) {
-    // 같은 질문이라도 시계(시각)·정답이 다르면 다른 문제로 본다
-    const key = it.prompt + '|' + (it.answer == null ? '' : it.answer) + '|' + (it.clock ? JSON.stringify(it.clock) : '') + (it.glyph || '');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(it);
-  }
-  return out;
-}
-
-const ADD_SOURCES = [EXTRA, EXTRA2, EXTRA3, EXTRA4];                 // 기존 단계에 문제 추가
-const NEW_LEVEL_SOURCES = [EXTRA_LEVELS, EXTRA_LEVELS3, KOREAN_LEVELS]; // 새 단계 추가(+한글 과목 전체)
-
-export function buildBank(subject) {
-  const r = REGIONS[subject];
-  // 자체 지방이 없는 과목(도형·시계)은 EXTRA_LEVELS로만 구성한다.
-  const levels = (r && r.questionBank)
-    ? r.questionBank.levels.map((l) => ({ id: l.id, label: l.label, items: [...l.items] }))
-    : [];
-  // 새 단계 추가
-  for (const src of NEW_LEVEL_SOURCES) {
-    for (const nl of (src[subject] || [])) levels.push({ id: nl.id, label: nl.label, items: [...nl.items] });
-  }
-  // 레벨 id로 문제 추가 분배
-  const byId = Object.fromEntries(levels.map((l) => [l.id, l]));
-  for (const src of ADD_SOURCES) {
-    const s = src[subject] || {};
-    for (const id of Object.keys(s)) { if (byId[id]) byId[id].items.push(...s[id]); }
-  }
-  // 같은 질문 중복 제거
-  for (const l of levels) l.items = dedupeItems(l.items);
-  return levels.length ? { levels } : null;
-}
 
 // 랜덤 모드 야생: 아무 지방의 야생 포켓몬을 뽑는다.
 export function pickAnyWildDef(rng = Math.random) {
@@ -102,7 +64,7 @@ export function makePokemonQuiz(rng = Math.random) {
     const ans = ev.name;
     const set = new Set([ans]);
     let g = 0; while (set.size < 4 && g++ < 50) set.add(pick().name);
-    return { q: `${d.name}은(는) 무엇으로 진화할까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
+    return { q: `${josa(d.name, '은', '는')} 무엇으로 진화할까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
   }
   const ans = d.name;
   const set = new Set([ans]);
@@ -245,6 +207,9 @@ export function findDefAnywhere(id) {
   }
   return null;
 }
+
+// 포켓몬 리그에서만 나오는 포켓몬
+export function rivalDef(id) { const e = RIVALS.find((x) => x.id === id); return e ? { ...toDef(e, 'league'), scale: 1.15 } : null; }
 
 export function starterDef(subject) {
   return getCreatureDef(subject, REGIONS[subject].starterId);

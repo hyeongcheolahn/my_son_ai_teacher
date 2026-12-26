@@ -1,39 +1,55 @@
 import { BattleScene } from './scene.js';
-import { MathEngine, mathQuestion } from './mathengine.js';
-import { BankEngine } from './bankengine.js';
-import { RandomEngine } from './randomengine.js';
+import { mathQuestion, qKey } from './mathengine.js';
+import { makeEngine, renderStages } from './stages.js';
 import * as C from './creatures.js';
 import * as storage from './storage.js';
-import { pickBall } from './data/balls.js';
-import { pickMove } from './data/moves.js';
+import { FIND } from './data/items.js';
+import { Bag } from './bag.js';
+import { League, leagueText } from './league.js';
+import { pickMove, pickUltimate } from './data/moves.js';
 import { artUrl } from './data/dex.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
-import { requestMotionPermission, hasMotion, armThrow, disarmThrow } from './motion.js';
+import { requestMotionPermission } from './motion.js';
 import { getStrokes } from './data/strokes.js';
+import { bankOptions } from './bankq.js';
 import { speak, speakSupported, speakFriendly } from './tts.js';
-import { buildAnalysis, buildReportText } from './analytics.js';
-import { explainQuestion, hintQuestion } from './teach.js';
+import { buildAnalysis, buildReportText, dayKey } from './analytics.js';
+import { explainQuestion, hintQuestion, speakable } from './teach.js';
 import { ACHIEVEMENTS, checkAchievements, achievementProgress } from './achievements.js';
 import { STICKERS, drawSticker, addSticker, rarityColor, rarityLabel } from './stickers.js';
 import { playRandomMiniGame } from './minigames.js';
+import { BattleHud } from './hud.js';
 
 const $ = (id) => document.getElementById(id);
 
 const EXAM_N = 5;     // 종합 시험 문항 수
 const EXAM_PASS = 4;  // 합격 기준(정답 개수)
 
+// 시계 그림이 없으면 풀 수 없는 문제들(예전에는 복습 목록에 그림 없이 저장됐다)
+const CLOCK_TEXTS = new Set(['시계는 지금 몇 시일까요?', '시계는 지금 몇 시 몇 분일까요?', '빨간 초바늘은 몇 초를 가리킬까요?']);
+
 function shuffleArr(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+// 문제 글의 길이에 맞는 글씨 크기, 보기가 길면 한 줄에 하나씩
+const textSize = (t) => { const n = [...String(t)].length + 5 * (String(t).split('\n').length - 1); return n > 62 ? 'tiny long' : n > 34 ? 'tiny' : n > 12 || (n > 9 && /[가-힣]{3}/.test(t)) ? 'small' : ''; };
+const longChoices = (cs) => ((cs || []).some((c) => String(c).length > 13) ? ' long' : '');
 const escapeText = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// 그래픽 품질 설정은 학습 저장 데이터와 별개의 키에 둔다(진도에 영향 없음).
+const GFX = [['auto', '✨ 그래픽: 자동(추천)'], ['high', '🌟 그래픽: 최고'], ['low', '🍃 그래픽: 가볍게']];
+function gfxQuality() { try { const v = localStorage.getItem('gfx_quality'); return GFX.some((g) => g[0] === v) ? v : 'auto'; } catch { return 'auto'; } }
 
 export class Game {
   constructor() {
     this.state = storage.load();
     this._ensureLevels();       // 기존 세이브 보유 포켓몬에 lv/xp 기본값 부여
     this.scene = new BattleScene($('scene'));
+    this.hud = new BattleHud(this.scene);
+    this.scene.onCue = (kind, v) => sfx.cue(kind, v); this.hud.onMode = (m) => sfx.mood(m);   // 장면 → 소리
+    this.scene.setQuality(gfxQuality());
     this.locked = true;
     this.q = null;
     this.qStart = 0;
@@ -41,11 +57,13 @@ export class Game {
     this.enemy = null;          // { def, energy, maxEnergy, isLegendary, lv }
     this.engine = null;
     this.pendingEvolutions = 0;
-    if (!this.state.review) this.state.review = [];
+    this.state.review = (this.state.review || []).filter((r) => r.text != null && (r.clock || !CLOCK_TEXTS.has(String(r.text))));
     if (!this.state.achievements) this.state.achievements = {};
     if (!this.state.stickers) this.state.stickers = {};
     this._achQueue = [];
     this._updateStreak();
+    this.bag = new Bag(this);   // 아이템(없던 저장이면 시작 선물을 넣어 만든다)
+    this.league = new League(this);   // 졸업한 뒤의 도전(체육관·사천왕·챔피언)
     this.bindUI();
     this.applyProfile();
     this.updateReviewBadge();
@@ -59,10 +77,11 @@ export class Game {
 
   // 하루 1회: 연속 학습(streak) 갱신. 어제 놀았으면 +1, 아니면 1로 리셋.
   _updateStreak() {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKey(), yest = dayKey(Date.now() - 864e5);
     if (this.state.lastPlayDay === today) return;
-    const yest = new Date(Date.now() - 864e5).toISOString().slice(0, 10);
-    this.state.streak = this.state.lastPlayDay === yest ? (this.state.streak || 0) + 1 : 1;
+    // 예전 저장은 세계 표준시 날짜라 하루 어긋날 수 있다 → 마지막으로 문제를 푼 시각도 함께 본다
+    const log = this.state.log || [], last = log.length ? dayKey(log[log.length - 1].t) : null, on = (d) => this.state.lastPlayDay === d || last === d;
+    this.state.streak = on(yest) || on(today) ? (this.state.streak || 0) + 1 : 1;
     this.state.lastPlayDay = today;
   }
 
@@ -107,12 +126,28 @@ export class Game {
       renderSound();
       soundBtn.onclick = () => { const next = !sfx.isMuted(); sfx.setMuted(next); renderSound(); if (!next) sfx.tap(); };
     }
+    const ambBtn = $('amb-toggle');
+    if (ambBtn) {
+      const renderAmb = () => { ambBtn.textContent = sfx.ambientOff() ? '🍃 배경 소리 꺼짐' : '🍃 배경 소리 켜짐'; };
+      renderAmb();
+      ambBtn.onclick = () => { sfx.setAmbientOff(!sfx.ambientOff()); renderAmb(); sfx.tap(); };
+    }
+    const gfxBtn = $('gfx-toggle');
+    if (gfxBtn) {
+      const render = () => { gfxBtn.textContent = GFX.find((g) => g[0] === gfxQuality())[1]; };
+      render();
+      gfxBtn.onclick = () => {
+        const next = GFX[(GFX.findIndex((g) => g[0] === gfxQuality()) + 1) % GFX.length][0];
+        try { localStorage.setItem('gfx_quality', next); } catch {}
+        this.scene.setQuality(next); render(); sfx.tap();
+      };
+    }
     on('review-btn', () => this.openReview());
     on('profile-chip', () => { sfx.tap(); location.reload(); }); // 친구 바꾸기(프로필 선택 화면으로)
     on('reset-btn', () => {
       const p = storage.getActiveProfile();
       const who = p ? `'${p.name}'의 ` : '';
-      if (confirm(`정말 ${who}학습 진도를 초기화할까요?\n(잡은 포켓몬과 레벨, 도감은 그대로 유지돼요)`)) { storage.reset(); location.reload(); }
+      if (confirm(`정말 ${who}학습 진도를 초기화할까요?\n(잡은 포켓몬과 레벨, 도감, 가방은 그대로 유지돼요)`)) { storage.reset(); location.reload(); }
     });
     on('report-offline-btn', () => this.showOfflineReport());
     on('report-ai-btn', () => this.showAiReport());
@@ -141,9 +176,9 @@ export class Game {
       const grad = this.state.graduated[s.key];
       const cell = document.createElement('button');
       cell.className = 'subject-cell';
-      cell.innerHTML = `<div class="s-emoji">${s.emoji}</div>
+      cell.innerHTML = `<div class="s-emoji s-${s.key}">${s.emoji}</div>
         <div class="s-label">${s.label}</div>
-        <div class="s-region">${s.region}지방${grad ? ' 👑' : ''}</div>`;
+        <div class="s-region">${s.region}지방${grad ? ' 👑' : ''}</div>${grad ? `<div class="s-league">${leagueText(this.state, s.key)}</div>` : ''}`;
       cell.onclick = () => { sfx.tap(); this.enterSubject(s.key); };
       grid.appendChild(cell);
     }
@@ -153,10 +188,9 @@ export class Game {
   enterSubject(subject) {
     this.state.currentSubject = subject;
     if (!this.state.subjects[subject]) this.state.subjects[subject] = { current: 0, skills: {} };
-    const kidName = (storage.getActiveProfile() && storage.getActiveProfile().name) || '친구';
-    if (subject === 'math') this.engine = new MathEngine(this.state.subjects[subject], Math.random, kidName);
-    else if (subject === 'random') this.engine = new RandomEngine(this.state.subjects[subject], Math.random, kidName);
-    else this.engine = new BankEngine(C.buildBank(subject), this.state.subjects[subject]);
+    this.engine = makeEngine(subject, this.state.subjects[subject], this.kidName());
+    // 시험을 앞두고 앱을 닫았거나 과목을 바꿨어도, 그 과목의 시험을 그 과목에서 다시 연다.
+    this.pendingExam = !!this.engine.examWaiting(); this.inExam = false;
 
     this.ensureStarter(subject);
     // 출전 포켓몬 지정 (랜덤/도형 모드는 다른 지방 포켓몬을 빌려 씀)
@@ -164,11 +198,12 @@ export class Game {
     const mine = subject === 'random' ? this.state.owned : this.state.owned.filter((o) => o.subject === cs);
     if (mine.length && !mine.some((o) => o.uid === this.state.activeUid)) this.state.activeUid = mine[0].uid;
 
+    this.league.cancel();
     this.hideAllModals();
     this.setActiveAlly();
     this.refreshTop();
     storage.save(this.state);
-    this.spawnWild();
+    this.bag.gift(() => this.league.greet(() => this.spawnWild()));   // 가방을 처음 받았으면 선물부터, 졸업한 지방이면 리그 초대장을 보여 준다
   }
 
   ensureStarter(subject) {
@@ -185,9 +220,9 @@ export class Game {
   }
 
   // ---- 보유/파티 ---------------------------------------------------------
-  addOwned(subject, speciesId, makeActive) {
+  addOwned(subject, speciesId, makeActive, lv = 1) {
     const uid = this.state.uidSeq++;
-    this.state.owned.push({ uid, subject, speciesId, lv: 1, xp: 0 });
+    this.state.owned.push({ uid, subject, speciesId, lv, xp: 0 });
     this.state.dexSeen[speciesId] = true;
     this.state.dexCaught[speciesId] = (this.state.dexCaught[speciesId] || 0) + 1;
     if (makeActive || !this.state.activeUid) this.state.activeUid = uid;
@@ -245,7 +280,7 @@ export class Game {
     const btn = $('transform-btn');
     if (!btn) return;
     const t = this.transformFor(this.activeOwned());
-    if (t && !this.locked) { btn.textContent = `${t.icon} ${t.label}!`; btn.classList.remove('hidden'); }
+    if (t && !this.locked) { btn.innerHTML = `<span class="tf-ic">${t.icon}</span>${escapeText(t.label)}!`; btn.classList.remove('hidden'); }
     else btn.classList.add('hidden');
   }
 
@@ -254,11 +289,10 @@ export class Game {
     const t = this.transformFor(o);
     if (!o || !t) return;
     $('transform-btn').classList.add('hidden');
-    sfx.levelup();
     if (t.kind === 'evolve') {
       const next = C.evolveDef(o.subject, o.speciesId);
       o.speciesId = next.id; this.state.dexSeen[next.id] = true;
-      this.showMessage(`✨ ${next.name}(으)로 진화!`, '#ffd23f', 1900);
+      this.showMessage(`✨ ${C.josa(next.name, '으로', '로')} 진화!`, '#ffd23f', 1900);
       this._award({ evolved: true });
     } else if (t.kind === 'tera') {
       o.tera = true;
@@ -272,16 +306,27 @@ export class Game {
       this._award(t.kind === 'mega' ? { mega: true } : {});
     }
     const disp = this.displayDef(o);
-    this.scene.evolveAlly(disp);
     $('ally-name').textContent = `${disp.name} Lv.${o.lv}`;
     storage.save(this.state);
-    setTimeout(() => this.refreshTransformBtn(), 1700);
+    // 변신하는 동안은 문제창을 내리고, 끝나면 풀던 문제로 돌아온다(그 사이 새 배틀이 시작됐으면 그대로 둔다).
+    const foe = this.enemy, wasOpen = !this.locked;
+    this.locked = true;
+    this.hud.show('battle');
+    this.hud.setAlly(disp);
+    this.scene.evolveAlly(disp, () => sfx.levelup());
+    setTimeout(() => {
+      if (wasOpen && this.enemy === foe) { this.locked = false; this.hud.show('quiz'); }
+      this.refreshTransformBtn();
+    }, 3000);
   }
 
   setActiveAlly() {
     const def = this.activeDef();
     const o = this.activeOwned();
-    if (def) { this.scene.spawnAlly(def); $('ally-name').textContent = `${def.name} Lv.${o ? o.lv : 1}`; }
+    if (def) {
+      this.scene.spawnAlly(def); $('ally-name').textContent = `${def.name} Lv.${o ? o.lv : 1}`;
+      this.hud.setAlly(def); this.hud.tint('ally-panel', def.type);
+    }
     this.allyHP = 100;
     this.setAllyHP();
     this.setAllyXp();
@@ -338,12 +383,19 @@ export class Game {
     return this.state.owned.filter((o) => C.evolveDef(o.subject, o.speciesId));
   }
 
+  // 내 포켓몬 o가 레벨 lv인 상대에게 주는 평균 피해(상성은 보통으로 친다)
+  avgDmg(o, lv) { return 22 * this._power(o, lv); }
+  _power(o, lv) { // 레벨 차이 × 메가/거다이맥스/테라
+    return Math.max(0.6, Math.min(1.7, 1 + ((o ? o.lv : 1) - lv) * 0.05)) * (o && o.form ? (o.form === 'gmax' ? 1.7 : 1.4) : 1) * (o && o.tera ? 1.4 : 1);
+  }
+
   // ---- 야생/보스 등장 ----------------------------------------------------
   spawnWild() {
     const subject = this.state.currentSubject;
-    const graduation = this.engine.graduationReady && this.engine.graduationReady() && !this.state.graduated[subject];
-
     const cs = C.creatureSubject(subject);
+    // 졸업 시험: 마지막 단계까지 끝냈고, 아직 그 지방의 졸업 전설을 잡지 못했을 때
+    const graduation = this.engine.graduationReady && this.engine.graduationReady() && !(this.state.graduated[subject] && this.state.dexCaught[C.legendaryDef(cs).id]);
+
     let def, isLegendary = false;
     if (graduation) {
       def = C.legendaryDef(cs);
@@ -364,9 +416,7 @@ export class Game {
     // (내 포켓몬의 1회 평균 공격력 × 목표 횟수). 격차가 크면 목표 횟수가 조금 더 늘어 더 단단해진다.
     const o = this.activeOwned();
     const myLv = o ? o.lv : 1;
-    const lvFactor = Math.max(0.6, Math.min(1.7, 1 + (myLv - lv) * 0.05));
-    const formMult = (o && o.form ? (o.form === 'gmax' ? 1.7 : 1.4) : 1) * (o && o.tera ? 1.4 : 1);
-    const avgDmg = 22 * lvFactor * formMult;                          // 상성 보통(×1) 가정한 평균 공격력
+    const avgDmg = this.avgDmg(o, lv);                                // 상성 보통(×1) 가정한 평균 공격력
     const gap = Math.max(0, lv - myLv);
     const baseHits = graduation ? 7 : isLegendary ? 6 : (def.stage || 1) >= 3 ? 5 : 4;
     const targetHits = baseHits + Math.min(4, Math.floor(gap / 4));   // 레벨 격차가 클수록 조금 더 단단
@@ -376,14 +426,10 @@ export class Game {
     const maxThrows = isLegendary ? 2 : 3;                            // 포획 시도(공) 가능 횟수
 
     this.enemy = { def, energy: maxEnergy, maxEnergy, isLegendary, lv, graduation, turnsLeft: maxTurns, maxTurns, throwsLeft: maxThrows, maxThrows };
+    this.hud.show('battle'); // 등장 장면은 화면 가득
     this.scene.spawnEnemy(def);
-    $('enemy-name').textContent = `${def.name} Lv.${lv}`;
-    const badge = $('enemy-type');
-    badge.textContent = C.typeLabel(def.type);
-    badge.style.background = C.typeColor(def.type);
-    this.setEnemyEnergy();
-    this.setEnemyTurns();
-    $('catch-btn').classList.add('hidden');
+    this.showEnemy();
+    this.bag.closeCatch();
     this.state.dexSeen[def.id] = true;
 
     if (graduation) this.showMessage(`👑 졸업 시험! 전설의 ${def.name}!`, '#ffd23f', 1800);
@@ -391,15 +437,25 @@ export class Game {
     else this.showMessage(`앗! 야생 ${def.name} 등장!`, '#ffd23f', 1100);
 
     storage.save(this.state);
-    setTimeout(() => this.nextQuestion(), isLegendary ? 1700 : 1000);
+    const foe = this.enemy;
+    setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, isLegendary ? 2300 : 1150);
   }
 
-  // 문제 글 + 읽어주기(🔊) 버튼 표시. 영어 단어/따라쓰기는 자동으로 읽어 준다.
-  applyQuestionText(q) {
-    const qEl = $('question');
-    const len = String(q.text).length;
-    qEl.classList.toggle('small', len > 12 && len <= 34);
-    qEl.classList.toggle('tiny', len > 34);
+  // 상대 정보창(이름·타입·체력·남은 기회, 리그 대결이면 남은 포켓몬)을 지금 상대에 맞춘다
+  showEnemy() {
+    const { def, lv, trainer } = this.enemy, badge = $('enemy-type'), team = $('enemy-team');
+    this.hud.tint('enemy-panel', def.type);
+    $('enemy-name').textContent = `${def.name} Lv.${lv}`;
+    badge.textContent = C.typeLabel(def.type);
+    badge.style.background = C.typeColor(def.type);
+    if (team) { team.classList.toggle('hidden', !trainer); team.innerHTML = trainer ? this.league.balls() : ''; }
+    this.setEnemyEnergy();
+    this.setEnemyTurns();
+  }
+
+  // 문제 글 + 읽어주기(🔊) 버튼 표시(배틀·시험·복습이 함께 쓴다). 영어 단어/따라쓰기는 자동으로 읽어 준다.
+  applyQuestionText(q, qEl = $('question'), base = '') {
+    qEl.className = `${base} ${textSize(q.text)}`.trim();
     const sp = this.questionSpeak(q);
     qEl.innerHTML = escapeText(q.text) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
     if (sp) {
@@ -411,24 +467,28 @@ export class Game {
   // 무엇을 읽어줄지 결정: 영어 단어가 있으면 그 단어(영어 발음), 따라쓰기는 글자, 그 외엔 문제 전체
   questionSpeak(q) {
     if (!speakSupported()) return null;
+    if (q.say) return q.say;
     if (q.kind === 'trace') return { text: q.glyph, lang: /[A-Za-z]/.test(q.glyph) ? 'en-US' : 'ko-KR', auto: true };
     const m = String(q.text).match(/'([A-Za-z][A-Za-z .'-]*)'/);
     if (m) return { text: m[1], lang: 'en-US', auto: true };
-    return { text: q.text, lang: 'ko-KR', auto: false };
+    return { text: speakable(q.text), lang: 'ko-KR', auto: false };
   }
 
   nextQuestion() {
     // 단계 정답을 다 모았으면 → 다음 일반 문제 대신 "종합 시험" 시작
-    if (this.pendingExam && !this.inExam) { this.pendingExam = false; this.startExam(); return; }
-    this.q = this.engine.nextQuestion();
+    if (this.pendingExam && !this.inExam && !this.league.match) { this.pendingExam = false; this.startExam(); return; }   // 리그 대결 중이면 끝난 뒤에
+    this.hud.show('quiz');
+    bankOptions.listen = speakSupported() && !sfx.isMuted();   // 듣기 문제는 들을 수 있을 때만
+    this.q = this.league.match ? this.league.question() : this.engine.nextQuestion();
     this.applyQuestionText(this.q);
     this.qStart = performance.now();
     this.locked = false;
+    this.bag.refresh();        // 이번 문제의 아이템 확률, 지금 쓰면 좋은 아이템
     if (this.q.kind === 'trace') { this.renderTrace(this.q); this.refreshTransformBtn(); this._maybeLesson(); return; }
     if (this.q.kind === 'clock') { this.renderClock(this.q); this.refreshTransformBtn(); this._maybeLesson(); return; }
     const isText = typeof this.q.answer !== 'number';
     const box = $('choices');
-    box.className = 'choices';
+    box.className = 'choices' + longChoices(this.q.choices);
     box.innerHTML = '';
     for (const c of (this.q.choices || [])) {
       const btn = document.createElement('button');
@@ -451,7 +511,7 @@ export class Game {
     const correct = String(value) === String(this.q.answer);
     this.lastWrong = correct ? null : value; // AI 선생님 설명에 쓸 '아이가 고른 답'
     // 같은 문제를 몇 번 틀렸는지 추적 → 3번 이상이면 그제서야 정답 공개
-    const key = String(this.q.text);
+    const key = qKey(this.q);
     if (correct) { this._wrongCount = 0; }
     else { this._wrongCount = (this._wrongKey === key ? (this._wrongCount || 0) : 0) + 1; this._wrongKey = key; }
     const reveal = !correct && this._wrongCount >= 3;
@@ -470,17 +530,18 @@ export class Game {
   // 정답/오답 공통 처리. 오답이면 진도가 오르지 않고 같은 문제를 다시 낸다.
   resolveAnswer(correct, reveal) {
     const time = performance.now() - this.qStart;
+    this.bag.answered(correct); this.league.answered(correct);
     // 분석용 로그 기록(최근 1000개 유지)
     if (!this.state.log) this.state.log = [];
     this.state.log.push({ t: Date.now(), subject: this.q.subjectTag || this.state.currentSubject, skillId: this.q.skillId, correct, ms: Math.round(time), kind: this.q.kind || null });
     if (this.state.log.length > 1000) this.state.log.shift();
     const res = this.engine.record(this.q.skillId, correct, time);
     const promoted = null;
-    if (res && res.exam) { this.pendingExam = true; this.showMessage('이번 단계 끝! 종합 시험 도전! 📝', '#ffd23f', 1500); }
+    if (res && res.exam) { this.pendingExam = true; if (!this.league.match) this.showMessage('이번 단계 끝! 종합 시험 도전! 📝', '#ffd23f', 1500); }
     if (correct) {
       this.state.totalCorrect++;
       sfx.correct();
-      this.doAttack(() => this.afterAnswer(promoted, true));
+      this.doAttack((same) => this.afterAnswer(promoted, true, same));
     } else {
       this.state.totalWrong++;
       this.addReview(this.q);
@@ -490,7 +551,7 @@ export class Game {
       // (설명 단계에서 무슨 일이 생겨도 전투는 반드시 이어지도록 안전장치)
       const cont = () => {
         this.showMessage('이제 같은 문제 다시 도전! 💪', '#ff7a9c', 1100);
-        this.enemyCounter(() => this.afterAnswer(promoted, false));
+        this.enemyCounter((same) => this.afterAnswer(promoted, false, same));
       };
       try { this.showTeach(this.q, cont, reveal); } catch (e) { console.error('teach 오류(무시):', e); cont(); }
     }
@@ -501,7 +562,7 @@ export class Game {
   // ---- 배움(개념 미니레슨 / 틀렸을 때 가르치기) --------------------------
   // 새 단계면 미니레슨을 단계별 1회 보여준다(문제는 이미 그려진 상태 — 닫으면 바로 풀 수 있음).
   maybeMiniLesson() {
-    if (this.inExam) return false;
+    if (this.inExam || this.league.match) return false;
     const skill = this.engine.currentSkill && this.engine.currentSkill();
     if (!skill) return false;
     const key = (this.state.currentSubject || '') + ':' + skill.id;
@@ -516,7 +577,7 @@ export class Game {
   showMiniLesson(skill) {
     // 설명 가능한 예시 문제 하나 고르기 (수학은 깔끔한 계산식으로)
     let sample = null;
-    try { if (skill && skill.op != null) sample = mathQuestion((this.engine.state && this.engine.state.current) || 0); } catch {}
+    try { if (skill && skill.op != null) sample = mathQuestion((this.engine.state && this.engine.state.current) || 0, Math.random, 1, 'plain'); } catch {}
     if (!explainQuestion(sample)) {
       for (let i = 0; i < 8; i++) {
         const s = this.engine.nextQuestion();
@@ -534,11 +595,11 @@ export class Game {
   }
 
   showTeach(q, onDone, reveal) {
-    // 기본은 '힌트'만(정답 비공개). 3번 이상 틀리면(reveal) 정답+설명 공개.
-    const ex = reveal ? explainQuestion(q) : hintQuestion(q);
+    // 처음 틀리면 생각할 거리, 두 번째는 조금 더 자세한 힌트(정답 비공개). 3번 이상 틀리면(reveal) 정답+설명 공개.
+    const again = this._wrongCount >= 2, ex = reveal ? explainQuestion(q) : hintQuestion(q, this._wrongCount, this.lastWrong);
     if (!ex) { if (onDone) onDone(); return; } // 설명 없는 유형(따라쓰기 등)은 그냥 진행
     const body = `<div class="teach-explain"><div class="teach-explain-title">${ex.title}</div>${ex.html}</div>`;
-    const title = reveal ? '정답을 같이 볼까? 💡' : '앗! 힌트를 줄게 🤔';
+    const title = reveal ? '정답을 같이 볼까? 💡' : again ? '조금만 더 알려 줄게 🤗' : '앗! 힌트를 줄게 🤔';
     const btn = reveal ? '알겠어! 다시 풀기 ▶' : '힌트 보고 다시! ▶';
     this._openTeach(title, body, btn, onDone, q, this.lastWrong, ex.speak, !reveal);
   }
@@ -590,6 +651,8 @@ export class Game {
     if (!modal || !btn || !bodyEl) { if (onDone) onDone(); return; }
     const t = $('teach-title'); if (t) t.innerHTML = title;
     bodyEl.innerHTML = bodyHtml;
+    bodyEl.classList.toggle('with-clock', !!(q && q.clock));
+    if (q && q.clock) { const c = document.createElement('canvas'); c.className = 'clock-canvas'; c.width = c.height = 220; bodyEl.prepend(c); this.drawClock(c, q.clock); }   // 시계를 보며 힌트를 읽게
     const ai = $('teach-ai'); if (ai) { ai.classList.add('hidden'); ai.textContent = ''; }
     // 🔊 다시 듣기 버튼 + 자동 읽어주기(친숙한 목소리)
     this._teachSpeak = speakText || '';
@@ -631,7 +694,7 @@ export class Game {
           <button class="trace-clear">↺ 지우기</button>
           <button class="trace-done">✏️ 다 썼어요!</button>
         </div>
-        <div class="trace-hint">${strokes ? '먼저 쓰는 순서를 보고, 손가락으로 따라 써 보자' : '글자를 손가락으로 따라 써 보자'}</div>
+        <div class="trace-hint">${q.x ? `${escapeText(q.x)}<br>` : ''}${strokes ? '쓰는 순서를 보고 따라 써 보자' : '글자를 손가락으로 따라 써 보자'}</div>
       </div>`;
     const guide = box.querySelector('.trace-guide');
     const demo = box.querySelector('.trace-demo');
@@ -817,68 +880,94 @@ export class Game {
     const hand2 = (a, len, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); ctx.stroke(); };
     const hourA = (((h % 12) + (m || 0) / 60) / 12) * Math.PI * 2 - Math.PI / 2;
     const minA = ((m || 0) / 60) * Math.PI * 2 - Math.PI / 2;
-    hand2(hourA, R * 0.48, 7, '#1b2a4a');   // 짧은바늘(시)
     hand2(minA, R * 0.72, 5, '#2e6bff');     // 긴바늘(분)
+    hand2(hourA, R * 0.48, 7, '#1b2a4a');   // 짧은바늘(시) — 겹쳐도 보이게 위에
     if (hand === 'hms' && s != null) hand2((s / 60) * Math.PI * 2 - Math.PI / 2, R * 0.8, 2, '#e53935'); // 초바늘
     ctx.fillStyle = '#1b2a4a'; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill();
   }
 
   doAttack(done) {
-    sfx.attack();
+    const foe = this.enemy;
     const allyDef = this.activeDef();
     const allyType = (allyDef && allyDef.type) || 'normal'; // 공격은 공격자(내 포켓몬) 특성으로
-    const eff = C.effectiveness(allyType, this.enemy.def.type);            // 타입 상성
-    const lvFactor = Math.max(0.6, Math.min(1.7, 1 + (this.allyLv() - (this.enemy.lv || 1)) * 0.05)); // 레벨차
+    const eff = C.effectiveness(allyType, foe.def.type);                  // 타입 상성
     const o = this.activeOwned();
-    const formMult = (o && o.form ? (o.form === 'gmax' ? 1.7 : 1.4) : 1) * (o && o.tera ? 1.4 : 1); // 메가/거다이맥스/테라
-    const dmg = (20 + Math.random() * 8) * eff * lvFactor * formMult;
-    const willFaint = this.enemy.energy - dmg <= 0;
-    const power = (eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1) * (o && (o.form || o.tera) ? 1.3 : 1); // 상성·폼 → 연출 크기
-    const move = pickMove(allyType); // 타입별 2~3 기술 중 랜덤
-    this.showMessage(`${(allyDef && allyDef.name) || '내 포켓몬'}의 ${move.name}!`, '#fff', 1100);
-    this.scene.attack('ally', allyType, () => {
-      sfx.impact();
-      this.enemy.energy = Math.max(0, this.enemy.energy - dmg);
-      this.setEnemyEnergy();
-      const lab = C.effectivenessLabel(eff);
-      if (lab && this.enemy.energy > 0) this.showMessage(lab.text, lab.color, 1000);
-      if (this.enemy.energy <= 0) {
-        this.showMessage(this.enemy.isLegendary ? '지금이야! 포켓볼을 던져!' : '기절 직전! 포켓볼을 던져!', '#36d36e', 1200);
-        setTimeout(() => this.showCatch(), 500);
-      }
-    }, { finisher: willFaint, power, move });
-    setTimeout(done, willFaint ? 1150 : 900);
+    const dmg = (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1);   // boost: 플러스파워
+    const willFaint = foe.energy - dmg <= 0;
+    const power = (eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 연출 크기
+    const move = willFaint ? pickUltimate(allyType) : pickMove(allyType); // 마지막 일격은 타입별 필살기
+    const who = (allyDef && allyDef.name) || '내 포켓몬';
+    const attack = () => {
+      if (this.enemy !== foe) { done(false); return; }                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
+      const r = this.scene.attack('ally', allyType, () => {
+        if (this.enemy !== foe) return;
+        sfx.hit(allyType, power, willFaint);
+        foe.energy = Math.max(0, foe.energy - dmg);
+        this.setEnemyEnergy(true);
+        this.hud.damage('enemy', dmg, willFaint ? 2 : eff);
+        const lab = C.effectivenessLabel(eff);
+        if (lab && foe.energy > 0) this.showMessage(lab.text, lab.color, 1000);
+        if (foe.energy <= 0 && foe.trainer) setTimeout(() => { if (this.enemy === foe) this.league.down(foe); }, Math.max(900, r.total - r.impact - 250));
+        else if (foe.energy <= 0) {
+          this.showMessage(foe.isLegendary ? '지금이야! 볼을 골라 던져!' : '기절 직전! 볼을 골라 던져!', '#36d36e', 2000);
+          setTimeout(() => { if (this.enemy === foe) { this.scene.weaken(); this.bag.won(foe); this.showCatch(); } }, Math.max(900, r.total - r.impact - 250));
+        }
+      }, { finisher: willFaint, power, move });
+      sfx.cast(allyType, r.impact / 1000, willFaint);
+      setTimeout(() => done(this.enemy === foe), Math.max(r.impact + 450, r.total - 220)); // 연기가 걷히는 동안 다음 문제를 준비
+    };
+    // 정답 표시를 잠깐 보여 준 뒤 문제창을 내리고 공격한다. 필살기는 컷인이 먼저 나온다.
+    this.hud.show('battle', 170);
+    if (willFaint) {
+      this.showMessage(`${who}의 필살기!`, '#ffd23f', 1500);
+      setTimeout(() => { sfx.cutin(); setTimeout(attack, this.hud.cutIn(who, move.name, allyType)); }, 200);
+    } else {
+      this.showMessage(`${who}의 ${move.name}!`, '#fff', 1300);
+      setTimeout(attack, 140);
+    }
   }
 
   enemyCounter(done) {
+    this.hud.show('battle');
+    const foe = this.enemy;
     setTimeout(() => {
-      sfx.attack();
+      if (this.enemy !== foe) { done(false); return; }                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
       const allyDef = this.activeDef();
-      const eff = allyDef ? C.effectiveness(this.enemy.def.type, allyDef.type) : 1;
-      const lvFactor = Math.max(0.6, Math.min(1.7, 1 + ((this.enemy.lv || 1) - this.allyLv()) * 0.05));
+      const eff = allyDef ? C.effectiveness(foe.def.type, allyDef.type) : 1;
+      const lvFactor = Math.max(0.6, Math.min(1.7, 1 + ((foe.lv || 1) - this.allyLv()) * 0.05));
       const dmg = 15 * eff * lvFactor;
       const willFaint = this.allyHP - dmg <= 0;
       const power = eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1;
-      const move = pickMove(this.enemy.def.type);
-      this.showMessage(`${this.enemy.def.name}의 ${move.name}!`, '#ff9a8a', 1000);
-      this.scene.attack('enemy', this.enemy.def.type, () => {
-        sfx.impact();
+      const move = pickMove(foe.def.type);
+      this.showMessage(`${foe.def.name}의 ${move.name}!`, '#ff9a8a', 1300);
+      const r = this.scene.attack('enemy', foe.def.type, () => {
+        if (this.enemy !== foe) return;
+        sfx.hit(foe.def.type, power * 0.85);
         this.allyHP = Math.max(0, this.allyHP - dmg);
-        this.setAllyHP();
+        this.setAllyHP(true);
+        this.hud.damage('ally', dmg, eff);
         if (this.allyHP <= 0) {
-          this.scene.faint(this.scene.ally, () => {
-            this.showMessage('힘내자! 다시 일어났어!', '#7fe3e0', 1200);
-            this.setActiveAlly();
-          });
+          setTimeout(() => {
+            if (this.enemy !== foe || this.bag.revive()) return;           // 기력의조각이 있으면 버텨 낸다
+            foe.fainted = true;
+            this.scene.faint(this.scene.ally, () => {
+              if (this.enemy !== foe) return;
+              this.showMessage('힘내자! 다시 일어났어!', '#7fe3e0', 1200);
+              this.setActiveAlly();
+            });
+          }, 350);
         }
       }, { finisher: willFaint, power, move });
-      setTimeout(done, willFaint ? 1150 : 900);
+      sfx.cast(foe.def.type, r.impact / 1000);
+      // 내 포켓몬이 쓰러지면 다시 일어나는 장면까지 보고 다음 문제로
+      setTimeout(() => done(this.enemy === foe), willFaint ? Math.max(r.total, r.impact + 1900) : r.total);
     }, 400);
   }
 
-  afterAnswer(promoted, correct) {
+  afterAnswer(promoted, correct, sameBattle = true) {
     if (correct) { this.gainXp(2); this._award({}); } // 정답 → 경험치 + 업적 점검
     this.refreshTop();
+    if (!sameBattle) return; // 공격 도중 지방을 바꿨으면 새 배틀이 이미 문제를 내고 있다
     if (promoted) {
       setTimeout(() => {
         sfx.levelup();
@@ -888,86 +977,92 @@ export class Game {
     }
     // 포획 대기 중이면 멈춤(포획 처리 → betweenBattle에서 진화)
     if (this.enemy && this.enemy.energy <= 0) { this.locked = true; return; }
+    if (correct) this.bag.hit();          // 정답 → 확률에 따라 아이템 발견(연속으로 맞힐수록 잘 나온다)
     // 야생의 인내심: 정해진 퀴즈 수가 지나면 도망간다(너무 강한 상대를 무한정 풀지 않게)
     if (this._consumeTurn()) return;
     // 진급했으면 진화 기회 먼저, 아니면 다음 문제
-    const delay = promoted ? 2200 : 700;
+    const delay = promoted ? 2200 : 380; // 공격 연출이 길어진 만큼 여기서 줄여 전체 속도는 비슷하게
+    const foe = this.enemy;
     setTimeout(() => {
-      this.maybeEvolveThen(() => this.nextQuestion());
+      if (this.enemy === foe) this.maybeEvolveThen(() => this.nextQuestion());
     }, delay);
   }
 
   // 질문 한도를 1 줄이고, 다 떨어지면 야생을 도망시킨다(도망시켰으면 true).
   _consumeTurn() {
-    if (!this.enemy || this.inExam || this.pendingExam) return false;
+    if (!this.enemy || this.inExam || (this.pendingExam && !this.enemy.trainer)) return false;
     this.enemy.turnsLeft = (this.enemy.turnsLeft || 0) - 1;
     this.setEnemyTurns();
-    if (this.enemy.turnsLeft <= 0) { this.enemyFlees(); return true; }
-    if (this.enemy.turnsLeft <= 2) this.showMessage(`⚠️ ${this.enemy.def.name}이(가) 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
+    if (this.enemy.turnsLeft <= 0) {                                       // 공격이 가라앉은 뒤에 도망간다
+      const foe = this.enemy; this.locked = true;
+      setTimeout(() => { if (this.enemy !== foe) return; if (foe.trainer) this.league.lose(); else this.enemyFlees(); }, 400);
+      return true;
+    }
+    if (this.enemy.turnsLeft <= 2) this.showMessage(this.enemy.trainer ? `⏳ 남은 기회 ${this.enemy.turnsLeft}번! 힘내자!` : `⚠️ ${C.josa(this.enemy.def.name, '이', '가')} 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
     return false;
   }
 
   // 야생이 도망 → 연출 후 다음 배틀로. 전설이면 "더 강해진 뒤 다시" 안내.
   enemyFlees() {
     this.locked = true;
-    disarmThrow();
-    $('catch-btn').classList.add('hidden');
+    this.hud.show('battle');
+    this.bag.closeCatch();
     $('transform-btn').classList.add('hidden');
     sfx.escape();
-    const nm = this.enemy ? this.enemy.def.name : '야생 포켓몬';
-    const wasLegend = this.enemy && this.enemy.isLegendary;
-    this.showMessage(`💨 ${nm}이(가) 도망쳤다!`, '#9fb3e0', 1800);
+    const foe = this.enemy;
+    const nm = foe ? foe.def.name : '야생 포켓몬';
+    const wasLegend = foe && foe.isLegendary;
+    this.showMessage(`💨 ${C.josa(nm, '이', '가')} 도망쳤다!`, '#9fb3e0', 1800);
     this.scene.fleeEnemy(() => {
       setTimeout(() => {
+        if (this.enemy !== foe) return;                                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
         if (wasLegend) this.showMessage('더 강해진 뒤에 다시 도전하자! 💪', '#7fe3e0', 1700);
         this.betweenBattle();
       }, 300);
     });
   }
 
-  // 포획 기회 등장: 버튼 표시 + (가능하면) 자이로 던지기 모션 대기
+  // 포획 기회 등장: 가방의 볼을 골라 던진다(버튼 또는 폰을 휙 던지는 동작)
   showCatch() {
-    const btn = $('catch-btn');
-    btn.classList.remove('hidden');
-    if (this.enemy && this.enemy.throwsLeft == null) this.enemy.throwsLeft = this.enemy.maxThrows || 3;
-    const left = this.enemy ? this.enemy.throwsLeft : 3;
-    const motion = hasMotion();
-    const base = motion ? '📱 폰을 휙 던져!' : '⚪ 포켓볼 던지기!';
-    btn.textContent = `${base} (남은 공 ${left})`;
-    if (motion) armThrow(() => { this.showMessage('📱 휙! 던졌다!', '#ffd23f', 800); this.throwBall(); });
+    this.enemy.throwing = false;
+    this.hud.show('catch');
+    this.bag.openCatch();
   }
 
   // ---- 포획 -------------------------------------------------------------
   throwBall() {
-    disarmThrow();
-    $('catch-btn').classList.add('hidden');
+    const foe = this.enemy; // 던지는 사이 지방을 바꾸면 새 포켓몬에게 결과가 적용되지 않게 기억해 둔다
+    if (!foe || foe.throwing || !this.bag.catching) return;                 // 버튼과 던지기 동작이 겹쳐도 한 번만
+    const ball = this.bag.takeBall(); if (!ball) return;
+    foe.throwing = true;
+    this.bag.closeCatch();
     this.locked = true;
+    this.hud.show('battle');
     sfx.throw();
-    const ball = pickBall(); // 몬스터/슈퍼/하이퍼/마스터볼 랜덤
-    const base = this.catchChance(this.enemy);
-    const chance = ball.id === 'master' ? 1 : Math.min(0.98, base * ball.rate);
-    const success = Math.random() < chance;
-    this.showMessage(`${ball.name} 던지기! (포획률 ${Math.round(chance * 100)}%)`, '#fff', 1100);
+    const success = Math.random() < ball.chance;
+    this.showMessage(`${ball.name} 던지기! (포획률 ${Math.round(ball.chance * 100)}%)`, '#fff', 1100);
     this.scene.throwPokeball(
-      () => sfx.tap(),
+      (n) => sfx.wobble(n),
       (caught) => {
+        if (this.enemy !== foe) return;
         if (caught) {
+          if (ball.id === 'heal' && this.allyHP < 100) this.bag.heal(100, true);   // 힐볼
           this.onCaught();
         } else {
           sfx.escape();
           this.enemy.throwsLeft = (this.enemy.throwsLeft || 1) - 1;
           if (this.enemy.throwsLeft <= 0) {
-            // 공이 다 떨어지면 야생이 도망간다
-            this.showMessage('아쉽! 더 던질 공이 없어요…', '#ff7a9c', 1500);
-            setTimeout(() => this.enemyFlees(), 1200);
+            // 던질 기회가 다 떨어지면 야생이 도망간다
+            this.showMessage('아쉽! 던질 기회를 다 썼어요…', '#ff7a9c', 1500);
+            setTimeout(() => { if (this.enemy === foe) this.enemyFlees(); }, 1200);
           } else {
-            this.showMessage(`아쉽! 튀어나왔다! (남은 공 ${this.enemy.throwsLeft})`, '#ff7a9c', 1400);
-            setTimeout(() => this.showCatch(), 1300); // 남은 공이 있으면 재도전
+            this.showMessage(`아쉽! 튀어나왔다! (남은 기회 ${this.enemy.throwsLeft}번)`, '#ff7a9c', 1400);
+            setTimeout(() => { if (this.enemy === foe) this.showCatch(); }, 1300); // 남은 기회가 있으면 재도전
           }
         }
       },
       success,
-      ball,
+      ball.look,
     );
   }
 
@@ -985,20 +1080,22 @@ export class Game {
   _keepCaught(enemy) {
     // 잡은 포켓몬은 원래 지방 소속으로 저장(랜덤 모드에서도 도감/진화가 올바르게 동작)
     const subject = enemy.def.subject || this.state.currentSubject;
-    this.addOwned(subject, enemy.def.id);
+    this.addOwned(subject, enemy.def.id, false, enemy.lv || 1);          // 잡을 때의 레벨 그대로
     this.gainXp(3); // 배틀 승리 보너스(출전 포켓몬)
-    if (enemy.isLegendary) {
-      this.state.graduated[subject] = true;
-      this.showMessage(`👑 전설의 ${enemy.def.name} 포획! ${C.SUBJECTS.find((s) => s.key === subject).region}지방 졸업!`, '#ffd23f', 2400);
+    if (enemy.graduation) {                                             // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
+      const done = this.state.currentSubject; this.state.graduated[done] = true;
+      this.showMessage(`👑 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
+    } else if (enemy.isLegendary) {
+      this.showMessage(`✨ 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획!`, '#ffd23f', 2400);
     } else {
-      this.showMessage(`🎒 ${enemy.def.name}을(를) 데려왔다!`, '#36d36e', 1800);
+      this.showMessage(`🎒 Lv.${enemy.lv} ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#36d36e', 1800);
     }
     this.refreshTop();
     storage.save(this.state);
     this._award({}); // 포획/졸업 업적 점검
     this._grantSticker(enemy.isLegendary ? 3 : 1); // 새 친구 기념 스티커(전설은 귀한 확률↑)
     this.scene.removeEnemy();
-    setTimeout(() => this.betweenBattle(), enemy.isLegendary ? 2500 : 1900);
+    setTimeout(() => { if (this.enemy === enemy) this.league.greet(() => this.betweenBattle()); }, enemy.isLegendary ? 2500 : 1900);   // 방금 졸업했으면 리그 초대장부터
   }
 
   // 잡은 포켓몬을 경험치로 변환(출전 포켓몬에게). 레벨이 높을수록 경험치↑
@@ -1010,7 +1107,7 @@ export class Game {
     this.refreshTop();
     storage.save(this.state);
     this.scene.removeEnemy();
-    setTimeout(() => this.betweenBattle(), 1900);
+    setTimeout(() => { if (this.enemy === enemy) this.betweenBattle(); }, 1900);
   }
 
   betweenBattle() {
@@ -1048,7 +1145,7 @@ export class Game {
     else { btn.classList.add('wrong'); buttons.find((b) => String(b.dataset.c) === String(quiz.answer))?.classList.add('correct'); sfx.wrong(); }
     setTimeout(() => {
       $('pquiz-modal').classList.add('hidden');
-      if (correct) { this.showMessage('🎓 포켓몬 박사: 정답! 경험치 보너스 +3', '#ffd23f', 1600); this.gainXp(3); }
+      if (correct) { this.showMessage('🎓 포켓몬 박사: 정답! 경험치 보너스 +3', '#ffd23f', 1600); this.gainXp(3); this.bag.roll(FIND.quiz, { side: 'center' }); }
       const cb = this._pquizCb; this._pquizCb = null;
       if (cb) cb();
     }, correct ? 950 : 1500);
@@ -1076,7 +1173,7 @@ export class Game {
       row.innerHTML = `<span class="mini-mon" style="background:${from.colors.body}"></span>
         <b>${from.name}</b> <span class="arrow">→</span> <b>${to.name}</b>
         <span class="mini-mon" style="background:${to.colors.body}"></span>`;
-      row.onclick = () => { sfx.tap(); this.evolveOwned(o.uid); $('evolve-modal').classList.add('hidden'); this.pendingEvolutions = Math.max(0, this.pendingEvolutions - 1); setTimeout(() => this.maybeEvolveThen(cb), 1400); };
+      row.onclick = () => { sfx.tap(); this.evolveOwned(o.uid); $('evolve-modal').classList.add('hidden'); this.pendingEvolutions = Math.max(0, this.pendingEvolutions - 1); const foe = this.enemy; setTimeout(() => { if (this.enemy === foe) this.maybeEvolveThen(cb); }, o.uid === this.state.activeUid ? 3000 : 1400); };
       list.appendChild(row);
     }
     $('evolve-skip').onclick = () => { this.pendingEvolutions = 0; $('evolve-modal').classList.add('hidden'); cb(); };
@@ -1090,10 +1187,12 @@ export class Game {
     if (!next) return;
     o.speciesId = next.id;
     this.state.dexSeen[next.id] = true;
-    sfx.levelup();
-    this.showMessage(`✨ ${next.name}(으)로 진화!`, '#ffd23f', 1800);
-    if (uid === this.state.activeUid) {
-      this.scene.evolveAlly(next);
+    this.showMessage(`✨ ${C.josa(next.name, '으로', '로')} 진화!`, '#ffd23f', 1800);
+    if (uid !== this.state.activeUid) sfx.levelup();
+    else {
+      this.hud.show('battle');
+      this.hud.setAlly(next);
+      this.scene.evolveAlly(next, () => sfx.levelup());
       $('ally-name').textContent = next.name;
     }
     storage.save(this.state);
@@ -1101,7 +1200,8 @@ export class Game {
   }
 
   // ---- 파티 교체 ---------------------------------------------------------
-  openParty() {
+  openParty() { this.bag.open(); }
+  renderParty() {                          // 가방의 포켓몬 탭
     const grid = $('party-grid');
     grid.innerHTML = '';
     if (!this.state.owned.length) { grid.innerHTML = '<p style="opacity:.7">아직 포켓몬이 없어요.</p>'; }
@@ -1118,13 +1218,13 @@ export class Game {
       cell.onclick = () => { sfx.tap(); this.switchTo(o.uid); };
       grid.appendChild(cell);
     }
-    $('party-modal').classList.remove('hidden');
   }
 
   switchTo(uid) {
     if (uid === this.state.activeUid) { $('party-modal').classList.add('hidden'); return; }
     this.state.activeUid = uid;
     this.setActiveAlly();
+    this.bag.refresh();
     storage.save(this.state);
     $('party-modal').classList.add('hidden');
     const def = this.activeDef();
@@ -1155,6 +1255,7 @@ export class Game {
 
   // ---- 학습 리포트 / 동기화 설정 -----------------------------------------
   _profileName() { const p = storage.getActiveProfile(); return p ? p.name : '아이'; }
+  kidName() { const p = storage.getActiveProfile(); return (p && p.name) || '친구'; }      // 문제에 나오는 이름
 
   showOfflineReport() {
     sfx.tap();
@@ -1194,29 +1295,7 @@ export class Game {
     const st = $('sync-token'); if (st) st.value = storage.syncToken();
     const ro = $('report-out'); if (ro) { ro.textContent = ''; ro.classList.add('hidden'); }
     const ss = $('sync-status'); if (ss) ss.textContent = storage.syncOn() ? '연결됨: ' + storage.syncUrl() : '동기화 꺼짐(이 기기에만 저장)';
-    const subject = this.state.currentSubject || 'math';
-    const sMeta = C.SUBJECTS.find((s) => s.key === subject);
-    const wrap = $('parent-stats');
-    const rep = this.engine.report();
-    const tc = this.state.totalCorrect, tw = this.state.totalWrong;
-    const overall = tc + tw ? Math.round((tc / (tc + tw)) * 100) : 0;
-    const place = subject === 'random' ? '여러 과목 섞기' : `${sMeta.region}지방`;
-    let html = `<div class="parent-summary">
-      과목: <b>${sMeta.label}</b> (${place})${this.state.graduated[subject] ? ' · 👑졸업' : ''}<br>
-      현재 단계: <b>${this.engine.currentSkill().label}</b><br>
-      총 정답 ${tc} · 오답 ${tw} · 전체 정답률 <b>${overall}%</b><br>
-      보유 포켓몬 ${this.state.owned.length}마리
-    </div>`;
-    for (const r of rep) {
-      const status = r.locked ? '🔒 잠김' : r.mastered ? '✅ 완료' : r.current ? '▶ 학습 중' : '';
-      const prog = r.current && r.need ? ` · 진도 ${r.levelCorrect}/${r.need} 정답` : '';
-      html += `<div class="skill-row">
-        <div class="skill-head"><span>${r.label} ${status}</span><span>${Math.round(r.accuracy * 100)}%</span></div>
-        <div class="mbar"><div class="mfill" style="width:${r.attempts ? Math.round(r.accuracy * 100) : 0}%"></div></div>
-        <div class="meta">시도 ${r.attempts}회 · 평균 ${r.avgTime ? r.avgTime.toFixed(1) + '초' : '-'}${prog}</div>
-      </div>`;
-    }
-    wrap.innerHTML = html;
+    renderStages(this, this.state.currentSubject || 'math');
     $('parent-modal').classList.remove('hidden');
   }
 
@@ -1224,11 +1303,13 @@ export class Game {
   addReview(q) {
     if (!q || !q.choices) return; // 따라쓰기 등 보기 없는 문제는 복습에 안 넣음
     if (!this.state.review) this.state.review = [];
-    const key = String(q.text);
+    const key = qKey(q);
     if (this.state.review.some((r) => r.key === key)) return; // 중복 방지
     this.state.review.push({
       key, text: q.text, answer: q.answer,
       choices: [...q.choices], skillId: q.skillId, subject: q.subjectTag || this.state.currentSubject,
+      ...(q.kind === 'clock' ? { kind: 'clock', clock: q.clock } : {}),    // 시계 그림도 함께 저장
+      ...Object.fromEntries(['say', 'form', 'meta', 'pic', 'x'].filter((k) => q[k]).map((k) => [k, q[k]])), // 읽어 줄 말, 틀렸을 때 보여 줄 까닭의 재료
     });
     if (this.state.review.length > 40) this.state.review.shift(); // 너무 쌓이지 않게
     this.updateReviewBadge();
@@ -1254,6 +1335,7 @@ export class Game {
   renderReviewCard() {
     const body = $('review-body');
     const session = this.reviewSession || [];
+    this._reviewFoot(null);
     if (!session.length) {
       body.innerHTML = '<p class="review-empty">아직 틀린 문제가 없어요!<br>잘하고 있어요 🎉</p>';
       return;
@@ -1268,32 +1350,49 @@ export class Game {
     const isText = typeof item.answer !== 'number';
     body.innerHTML = `
       <div class="review-progress">${this.reviewPos + 1} / ${session.length}</div>
-      <div class="review-q${String(item.text).length > 12 ? ' small' : ''}">${escapeText(item.text)}</div>
-      <div class="review-choices">
+      <div class="review-q"></div>
+      ${item.clock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
+      <div class="review-choices${longChoices(choices)}">
         ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
       </div>`;
     body.querySelectorAll('.choice').forEach((btn) => {
       btn.onclick = () => this.answerReview(item, btn.dataset.c, btn, body);
     });
+    if (item.clock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
+    this.applyQuestionText(item, body.querySelector('.review-q'), 'review-q');
   }
 
   answerReview(item, value, btn, body) {
-    const buttons = [...body.querySelectorAll('.choice')];
+    const buttons = [...body.querySelectorAll('.choice')], right = buttons.find((b) => String(b.dataset.c) === String(item.answer));
     buttons.forEach((b) => (b.disabled = true));
-    const correct = String(value) === String(item.answer);
-    if (correct) {
+    const next = () => { this.reviewPos++; this.renderReviewCard(); };
+    if (String(value) === String(item.answer)) {
       btn.classList.add('correct');
       sfx.correct();
       this.reviewRight++;
       // 맞히면 복습 목록에서 제거
       this.state.review = (this.state.review || []).filter((r) => r.key !== item.key);
       storage.save(this.state);
-    } else {
-      btn.classList.add('wrong');
-      buttons.find((b) => String(b.dataset.c) === String(item.answer))?.classList.add('correct');
-      sfx.wrong();
+      setTimeout(next, 700);
+      return;
     }
-    setTimeout(() => { this.reviewPos++; this.renderReviewCard(); }, correct ? 700 : 1300);
+    // 틀리면 고른 답과 정답만 남기고, 왜 그런지 읽은 뒤 스스로 넘어간다
+    btn.classList.add('wrong'); if (right) right.classList.add('correct');
+    sfx.wrong();
+    buttons.forEach((b) => { if (b !== btn && b !== right) b.remove(); });
+    const ex = explainQuestion(item);
+    body.insertAdjacentHTML('beforeend', `<div class="teach-explain review-why"><div class="teach-explain-title">${ex.title}</div>${ex.html}</div>`);
+    this._reviewFoot(() => { sfx.tap(); try { window.speechSynthesis.cancel(); } catch {} stopUrl(); next(); });
+    if (body.offsetHeight > innerHeight * 0.7) body.querySelector('.review-choices').scrollIntoView({ block: 'start' });   // 낮은 화면(가로)에서는 까닭이 보이게 올린다
+    if (ex.speak && !sfx.isMuted()) this.speakTeach(ex.speak);
+  }
+
+  // 복습 창 맨 아래 단추: 평소에는 '닫기', 까닭을 읽을 때는 '다음 ▶'
+  _reviewFoot(next) {
+    const b = document.querySelector('#review-modal .close-btn'); if (!b) return;
+    b.textContent = next ? '다음 ▶' : '닫기'; b.classList.toggle('next', !!next);
+    b.onclick = next || (() => $('review-modal').classList.add('hidden'));
+    b.disabled = !next; if (!next) setTimeout(() => { b.disabled = false; }, 450);   // '다음'을 두 번 눌러도 창이 닫히지 않게
   }
 
   // ---- 단계 종합 시험 ----------------------------------------------------
@@ -1301,7 +1400,7 @@ export class Game {
     this.inExam = true;
     this.examQs = this.engine.examPool(EXAM_N);
     this.examPos = 0; this.examScore = 0;
-    $('catch-btn').classList.add('hidden');
+    this.bag.closeCatch();
     $('transform-btn').classList.add('hidden');
     $('exam-modal').classList.remove('hidden');
     sfx.levelup();
@@ -1324,16 +1423,16 @@ export class Game {
     const item = this.examQs[this.examPos];
     const choices = shuffleArr([...item.choices]);
     const isText = typeof item.answer !== 'number';
-    const qlen = String(item.text).length;
     const isClock = item.kind === 'clock';
     body.innerHTML = `
       <div class="exam-progress">시험 ${this.examPos + 1} / ${this.examQs.length} · 맞은 개수 ${this.examScore}</div>
-      <div class="review-q${qlen > 34 ? ' tiny' : qlen > 12 ? ' small' : ''}">${escapeText(item.text)}</div>
+      <div class="review-q"></div>
       ${isClock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
-      <div class="review-choices">
+      <div class="review-choices${longChoices(choices)}">
         ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
       </div>`;
     if (isClock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
+    this.applyQuestionText(item, body.querySelector('.review-q'), 'review-q');
     body.querySelectorAll('.choice').forEach((btn) => {
       btn.onclick = () => this.answerExam(item, btn.dataset.c, btn, body);
     });
@@ -1359,20 +1458,19 @@ export class Game {
       this.scene.screenShake(0.3, 0.45);
       this._award({ examPassed: true, perfectExam: perfect });
       this._grantSticker(perfect ? 2 : 1);
+      for (let i = 0; i < (perfect ? 2 : 1); i++) this.bag.roll(100, { lucky: perfect, side: 'center' });   // 합격 선물(만점이면 2개, 귀한 것이 더 잘)
     } else {
       this.engine.failExam();
       this.showMessage('조금 더 연습하고 다시 도전하자! 💪', '#ff9a8a', 2200);
     }
     this.refreshTop();
     storage.save(this.state);
-    setTimeout(() => this.nextQuestion(), 1700);
+    const foe = this.enemy;
+    setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, 1700);
   }
 
   // ---- UI 갱신 -----------------------------------------------------------
-  setEnemyEnergy() {
-    const pct = this.enemy ? (this.enemy.energy / this.enemy.maxEnergy) * 100 : 0;
-    $('enemy-energy').style.width = pct + '%';
-  }
+  setEnemyEnergy(hurt) { this.hud.hp('enemy-energy', this.enemy ? this.enemy.energy / this.enemy.maxEnergy : 0, hurt); }
 
   // 남은 퀴즈 기회 표시(0에 가까우면 빨갛게 깜빡).
   setEnemyTurns() {
@@ -1381,7 +1479,7 @@ export class Game {
     el.textContent = `⏳ ${this.enemy.turnsLeft}`;
     el.classList.toggle('low', this.enemy.turnsLeft <= 2);
   }
-  setAllyHP() { $('ally-hp').style.width = this.allyHP + '%'; }
+  setAllyHP(hurt) { this.hud.hp('ally-hp', this.allyHP / 100, hurt); }
 
   setAllyXp() {
     const o = this.activeOwned();
@@ -1402,7 +1500,7 @@ export class Game {
       $('stage-fill').style.width = this.engine.progress() * 100 + '%';
     }
     const sub = this.state.currentSubject;
-    if (sub) $('region-btn').textContent = '🗺️ ' + C.SUBJECTS.find((s) => s.key === sub).region;
+    if (sub) { $('region-btn').textContent = '🗺️ ' + C.SUBJECTS.find((s) => s.key === sub).region; if (this.engine) this.league.top(); }
   }
 
   showMessage(text, color, dur = 1000) {
@@ -1533,6 +1631,7 @@ export class Game {
           this.showMessage(`🕹️ ${res.title} 성공! 경험치 +${res.xp}`, '#ffd23f', 1600);
           this._award({ minigameWin: true });
           this._grantSticker(1.2);
+          this.bag.roll(FIND.minigame, { side: 'center' });
         }
         this.refreshTop();
         cb();

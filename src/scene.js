@@ -1,1100 +1,280 @@
+// 3D 전투 화면 지휘자. 무대(stage)·포켓몬(creature)·이펙트(fx)·후처리(post)를 묶고,
+// 카메라·시간(히트스톱/슬로모션)·등장/공격/진화/포획 순서를 맡는다.
 import * as THREE from 'three';
 import { TYPE_COLORS } from './creatures.js';
-import { DEX, artUrl } from './data/dex.js';
+import { U, makeNoiseTexture, rgb, mixRgb, clamp01, lerp, rand, ease, V, TAU, calmMotion } from './gfx/common.js';
+import { Stage, PAD_Y } from './gfx/stage.js';
+import { FX, T } from './gfx/fx.js';
+import { Creature, makeBall, warmCreature } from './gfx/creature.js';
+import { Post, AutoQuality, LEVELS } from './gfx/post.js';
+import { playMove } from './gfx/moves.js';
+import { playItem } from './gfx/itemfx.js';
 
-// 3D 전투 씬. 캐릭터는 (1) 진짜 포켓몬 공식 이미지를 3D 무대에 세운 스프라이트,
-// 또는 (2) 외부 리소스 없이 기본 도형으로 만든 절차적 모델(폴백)로 그린다.
-// 무대·포켓볼·공격 이펙트·그림자는 항상 3D.
-const USE_REAL_SPRITES = true;
-
-const ENEMY_POS = new THREE.Vector3(-1.35, 0, -1.3);
-const ALLY_POS  = new THREE.Vector3(1.55, 0, 0.6);
-
-// 적 타입별 배경 팔레트 (하늘/안개/바닥)
-const BACKDROPS = {
-  normal:   { sky: 0x12203f, fog: 0x12203f, ground: 0x21407a },
-  fire:     { sky: 0x3a1206, fog: 0x6a1f08, ground: 0x5a2410 },
-  water:    { sky: 0x06203f, fog: 0x0a345e, ground: 0x123a6a },
-  grass:    { sky: 0x0f3318, fog: 0x1a5028, ground: 0x1d5a2e },
-  electric: { sky: 0x2a2440, fog: 0x4a3f12, ground: 0x3a3560 },
-  ice:      { sky: 0x123148, fog: 0x1f4f68, ground: 0x265a73 },
-  psychic:  { sky: 0x331033, fog: 0x5a1f5a, ground: 0x5a205a },
-  dragon:   { sky: 0x171248, fog: 0x241e64, ground: 0x2a2470 },
-  ground:   { sky: 0x3a2c0e, fog: 0x5a4516, ground: 0x5a4818 },
-  rock:     { sky: 0x2c2216, fog: 0x463922, ground: 0x4e442c },
-  flying:   { sky: 0x182a4a, fog: 0x2a4068, ground: 0x33508a },
-  bug:      { sky: 0x223310, fog: 0x35501a, ground: 0x3e5a22 },
-  poison:   { sky: 0x2a1235, fog: 0x451f52, ground: 0x4a2a5a },
-  fighting: { sky: 0x3a1810, fog: 0x5a2818, ground: 0x5a3424 },
-  ghost:    { sky: 0x1a1230, fog: 0x2a1f48, ground: 0x322a55 },
-  dark:     { sky: 0x141420, fog: 0x222234, ground: 0x2c2c42 },
-  steel:    { sky: 0x1e2630, fog: 0x33404e, ground: 0x3e4a5a },
-  fairy:    { sky: 0x351830, fog: 0x55284a, ground: 0x5a3055 },
-};
-const _tmpCol = new THREE.Color();
+const ENEMY_POS = V(-1.5, PAD_Y, -2.9);    // 멀리 왼쪽 위
+const ALLY_POS = V(1.3, PAD_Y, 1.05);      // 가까이 오른쪽 아래
+const col = (type) => TYPE_COLORS[type] || '#ffffff';
 
 export class BattleScene {
   constructor(canvas) {
-    this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
+    this.canvas = canvas; this.calm = calmMotion();
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(0x0b1020, 1); this.renderer.info.autoReset = false;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x12203f);
-    this.scene.fog = new THREE.Fog(0x12203f, 12, 26);
-    // 적 타입별 배경 전환 목표색(부드럽게 lerp + 은은한 일렁임)
-    this._bgTarget = this.scene.background.clone();
-    this._fogTarget = this.scene.fog.color.clone();
-    this._groundTarget = new THREE.Color(0x21407a);
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 120);
+    U.uNoise.value = makeNoiseTexture();
 
-    this.camera = new THREE.PerspectiveCamera(46, 1, 0.1, 100);
-    this.cameraBase = new THREE.Vector3(0, 3.7, 9.6);
-    this.camera.position.copy(this.cameraBase);
-    this.camera.lookAt(0, 1.1, 0);
+    // 공·왕관·도형 모델용 기본 조명(배경은 자체 셰이더 조명을 쓴다)
+    const hemi = new THREE.HemisphereLight(0xdfe9ff, 0x5a5a78, 1.5), key = new THREE.DirectionalLight(0xffffff, 2); key.position.set(3, 7, 6); hemi.layers.enableAll(); key.layers.enableAll(); this.scene.add(hemi, key);
 
-    this._initLights();
-    this._initGround();
+    this.fx = new FX(this.scene, this.camera);
+    this.stage = new Stage(this.scene, this.fx.P.mesh.material.uniforms.uAtlas.value, [ENEMY_POS, ALLY_POS]);
+    this.stage.fx = this.fx; this.stage.say = (k) => this.say('nature', k); this.post = new Post(this.renderer);
+    this.actors = new THREE.Group(); this.scene.add(this.actors);
+    this.ally = null; this.enemy = null;
 
-    this.ally = null;
-    this.enemy = null;
-    this.effects = [];
-    this.shake = { t: 0, dur: 0, mag: 0 };
-    this.clock = new THREE.Clock();
-    this._t = 0;
+    // 카메라: 기본 구도 + 연출 샷(부드럽게 따라감) + 흔들림
+    this.shot = { x: 0, y: 1.3, z: 0, k: 0, zoom: 1, roll: 0 }; this.shotT = { x: 0, y: 1.3, z: 0, k: 0, zoom: 1, roll: 0, rate: 6 };
+    this.orb = { yaw: 0, low: 0, push: 0, v: { yaw: 0, low: 0, push: 0 } }; this.orbT = { yaw: 0, low: 0, push: 0, w: 5 }; this.view = { ally: 1, enemy: 1 };   // view: 공격할 때마다 도는 방향을 번갈아 바꾼다
+    this.trauma = 0; this.kick = V(0, 0, 0); this.fit = 0.3; this.area = null; this.areaNow = null;
+    // 시간·밝기
+    this.stop = 0; this.slow = 1; this.slowT = 0; this.dim = 1; this.dimT = 1; this.env = 1; this.time = 0; this.busyT = 1; this.lastFlash = -9;
 
-    // 진짜 이미지 스프라이트용 텍스처 로더/캐시
-    this.texLoader = new THREE.TextureLoader();
-    this.texLoader.setCrossOrigin('anonymous');
-    this.texCache = new Map();
-    this._shadowTexCache = null;
-
-    this._resize();
-    window.addEventListener('resize', () => this._resize());
-    this._loop();
+    this.quality = new AutoQuality((lv) => this._applyQuality(lv)); this.fx.density = 1;
+    this._resize(); window.addEventListener('resize', () => this._resize());
+    this.stage.set('normal'); this._warmup();
+    // 앱을 나갔다 오면 아이폰이 그래픽 장치를 회수할 때가 있다 → 되찾으면 번짐 버퍼와 셰이더를 다시 준비한다
+    canvas.addEventListener('webglcontextlost', () => { canvas.style.visibility = 'hidden'; });
+    canvas.addEventListener('webglcontextrestored', () => { canvas.style.visibility = ''; this.post.ok = true; this._resize(); this._warmup(); });
+    this._last = performance.now(); this._acc = 0; this._loop = this._loop.bind(this); requestAnimationFrame(this._loop);
   }
 
-  _initLights() {
-    const hemi = new THREE.HemisphereLight(0xbfd5ff, 0x33406a, 0.95);
-    this.scene.add(hemi);
-    const dir = new THREE.DirectionalLight(0xffffff, 1.6);
-    dir.position.set(4, 8, 6);
-    dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
-    dir.shadow.camera.near = 1;
-    dir.shadow.camera.far = 30;
-    dir.shadow.camera.left = -10; dir.shadow.camera.right = 10;
-    dir.shadow.camera.top = 10; dir.shadow.camera.bottom = -10;
-    this.scene.add(dir);
-    const rim = new THREE.DirectionalLight(0x88aaff, 0.6);
-    rim.position.set(-5, 4, -5);
-    this.scene.add(rim);
-  }
-
-  _initGround() {
-    const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(14, 48),
-      new THREE.MeshStandardMaterial({ color: 0x21407a, roughness: 1 })
-    );
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.y = -0.02;
-    ground.receiveShadow = true;
-    this.scene.add(ground);
-    this.groundMat = ground.material; // 동적 배경에서 색 전환
-
-    for (const pos of [ENEMY_POS, ALLY_POS]) {
-      const pad = new THREE.Mesh(
-        new THREE.CylinderGeometry(1.6, 1.7, 0.25, 32),
-        new THREE.MeshStandardMaterial({ color: 0x3a5bb0, roughness: 0.8 })
-      );
-      pad.position.set(pos.x, 0.1, pos.z);
-      pad.receiveShadow = true;
-      this.scene.add(pad);
-    }
-  }
-
-  // 적 타입에 맞춰 배경/안개/바닥 색을 바꾼다(부드러운 전환). _loop에서 lerp + 일렁임.
-  setBackdrop(type) {
-    const B = BACKDROPS[type] || BACKDROPS.normal;
-    this._bgTarget.setHex(B.sky);
-    this._fogTarget.setHex(B.fog);
-    this._groundTarget.setHex(B.ground);
-  }
-
-  // ---- 캐릭터 생성 ---------------------------------------------------------
-  buildCreature(def) {
-    if (USE_REAL_SPRITES && (def.formArt != null || DEX[def.id])) return this._buildSprite(def);
-    return this._buildProcedural(def);
-  }
-
-  // 절차적 도형 캐릭터(스프라이트 미지원 종 또는 이미지 로드 실패 시 폴백)
-  _buildProcedural(def) {
-    const g = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: def.colors.body, roughness: 0.55, metalness: 0.05 });
-    const bellyMat = new THREE.MeshStandardMaterial({ color: def.colors.belly, roughness: 0.6 });
-    const accentMat = new THREE.MeshStandardMaterial({ color: def.colors.accent, roughness: 0.5 });
-    const mats = [bodyMat];
-
-    // 몸통
-    const body = new THREE.Mesh(new THREE.SphereGeometry(0.9, 32, 24), bodyMat);
-    body.scale.set(1, 1.12, 0.95);
-    body.position.y = 1.0;
-    body.castShadow = true;
-    g.add(body);
-
-    // 배 패치
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.6, 24, 18), bellyMat);
-    belly.scale.set(0.85, 1.0, 0.5);
-    belly.position.set(0, 0.92, 0.62);
-    g.add(belly);
-
-    // 발
-    for (const sx of [-0.42, 0.42]) {
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.28, 16, 12), bodyMat);
-      foot.scale.set(1, 0.7, 1.2);
-      foot.position.set(sx, 0.22, 0.18);
-      foot.castShadow = true;
-      g.add(foot);
-    }
-    // 팔
-    const arms = [];
-    for (const sx of [-0.86, 0.86]) {
-      const arm = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), bodyMat);
-      arm.scale.set(0.8, 1.1, 0.8);
-      arm.position.set(sx, 1.0, 0.18);
-      g.add(arm);
-      arms.push(arm);
-    }
-
-    // 눈
-    const eyes = [];
-    for (const sx of [-0.32, 0.32]) {
-      const white = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 14),
-        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.3 }));
-      white.scale.set(1, 1.25, 0.6);
-      white.position.set(sx, 1.28, 0.72);
-      g.add(white);
-      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.1, 14, 10),
-        new THREE.MeshStandardMaterial({ color: 0x16181f }));
-      pupil.position.set(sx, 1.28, 0.86);
-      g.add(pupil);
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffffff }));
-      shine.position.set(sx + 0.03, 1.34, 0.92);
-      g.add(shine);
-      eyes.push(white, pupil, shine);
-    }
-
-    // 볼터치
-    for (const sx of [-0.55, 0.55]) {
-      const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16),
-        new THREE.MeshBasicMaterial({ color: 0xff7a9c }));
-      cheek.position.set(sx, 1.06, 0.74);
-      cheek.lookAt(sx * 2, 1.06, 3);
-      g.add(cheek);
-    }
-
-    // 타입별 부속
-    this._addFeatures(g, def, { bodyMat, accentMat, bellyMat, mats });
-
-    g.traverse((o) => { if (o.isMesh) o.castShadow = o.castShadow || false; });
-    g.userData = {
-      def, eyes, arms, mats,
-      baseY: 0, phase: Math.random() * Math.PI * 2,
-      blink: 0, nextBlink: 2 + Math.random() * 3,
-      flash: 0,
-    };
-    g.scale.setScalar(def.scale || 1);
-    return g;
-  }
-
-  // 진짜 포켓몬 공식 이미지를 3D 무대에 세운 스프라이트 캐릭터.
-  // 발을 바닥에 고정한 채 숨쉬기·살짝 흔들림. 카메라를 향하도록 빌보드.
-  _buildSprite(def) {
-    const g = new THREE.Group();
-    const holder = new THREE.Group();             // 발(원점) 기준 피벗
-    g.add(holder);
-
-    const shadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.8, 1.0),
-      new THREE.MeshBasicMaterial({ map: this._shadowTex(), transparent: true, depthWrite: false })
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.12;
-    g.add(shadow);
-
-    const planeMat = new THREE.MeshBasicMaterial({ transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), planeMat);
-    plane.visible = false;                         // 텍스처 로드 후 표시
-    holder.add(plane);
-
-    g.userData = {
-      def, isSprite: true, holder, plane, shadow,
-      eyes: [], arms: [], mats: [planeMat],
-      phase: Math.random() * Math.PI * 2, blink: 0, nextBlink: 99, flash: 0,
-    };
-
-    this._loadTex(def.formArt != null ? def.formArt : def.id).then((tex) => {
-      const img = tex.image;
-      const aspect = (img && img.naturalWidth && img.naturalHeight) ? img.naturalWidth / img.naturalHeight : 0.85;
-      const H = Math.min(3.7, 2.5 * (def.scale || 1)); // 상한: 거다이맥스 등 큰 폼이 화면 밖으로 안 나가게
-      const W = H * aspect;
-      plane.geometry.dispose();
-      plane.geometry = new THREE.PlaneGeometry(W, H);
-      plane.position.set(0, H / 2 + 0.18, 0);      // 발이 바닥에 닿게
-      planeMat.map = tex;
-      planeMat.needsUpdate = true;
-      plane.visible = true;
-      shadow.scale.set(W * 0.5, W * 0.3, 1);
-      if (def.tera) this._addTeraCrown(g, def.teraType || def.type, H + 0.18, plane, tex); // 테라스탈 결정 효과
-    }).catch(() => {
-      // 이미지 실패 → 같은(이미 배치된) 그룹에 절차적 모델 이식
-      while (g.children.length) g.remove(g.children[0]);
-      const p = this._buildProcedural(def);
-      for (const c of [...p.children]) g.add(c);
-      g.userData = p.userData;
-      g.scale.copy(p.scale);
-    });
-
-    return g;
-  }
-
-  _loadTex(id) {
-    if (this.texCache.has(id)) return this.texCache.get(id);
-    const url = artUrl(id);
-    const p = url
-      ? new Promise((res, rej) => this.texLoader.load(url, (t) => { t.colorSpace = THREE.SRGBColorSpace; res(t); }, undefined, rej))
-      : Promise.reject(new Error('no dex'));
-    this.texCache.set(id, p);
-    return p;
-  }
-
-  _shadowTex() {
-    if (this._shadowTexCache) return this._shadowTexCache;
-    const c = document.createElement('canvas');
-    c.width = c.height = 128;
-    const ctx = c.getContext('2d');
-    const grd = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grd.addColorStop(0, 'rgba(0,0,0,0.45)');
-    grd.addColorStop(0.6, 'rgba(0,0,0,0.2)');
-    grd.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, 0, 128, 128);
-    this._shadowTexCache = new THREE.CanvasTexture(c);
-    return this._shadowTexCache;
-  }
-
-  // 스프라이트 이미지로부터 "결정화" 텍스처 생성: 밝은 유리 보석 질감 — 흰빛 베이스 + 타입색 색조 + 큰 결정면(facet).
-  _makeCrystalTexture(image, colorNum) {
-    const hex = '#' + ('000000' + (colorNum >>> 0).toString(16)).slice(-6);
-    const iw = image.naturalWidth || 256, ih = image.naturalHeight || 256;
-    const w = 320, h = Math.max(1, Math.round(320 * ih / iw));
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    const ctx = c.getContext('2d');
-    ctx.drawImage(image, 0, 0, w, h);
-    ctx.globalCompositeOperation = 'source-atop';   // 이후 그리기는 포켓몬 실루엣 안에만
-    // 유리/보석 베이스: 흰빛으로 밝게(투명 보석 느낌) + 타입색 색조
-    ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.3; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = hex; ctx.globalAlpha = 0.32; ctx.fillRect(0, 0, w, h);
-    // 큰 결정면: 밝은 흰 면 / 타입색 면 교차 (깎인 보석)
-    for (let i = 0; i < 42; i++) {
-      const x = Math.random() * w, y = Math.random() * h, s = 26 + Math.random() * 56;
-      ctx.save(); ctx.translate(x, y); ctx.rotate(Math.random() * Math.PI * 2);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(s, s * (Math.random() * 0.6 + 0.2));
-      ctx.lineTo(s * (Math.random() * 0.6 + 0.2), s);
-      ctx.closePath();
-      if (Math.random() > 0.5) { ctx.fillStyle = '#ffffff'; ctx.globalAlpha = 0.3 + Math.random() * 0.5; }   // 흰 하이라이트 면
-      else { ctx.fillStyle = hex; ctx.globalAlpha = 0.12 + Math.random() * 0.3; }                            // 타입색 면
-      ctx.fill(); ctx.restore();
-    }
-    ctx.globalAlpha = 1;
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  }
-
-  // 테라스탈(SV 기준): 머리 위 결정 왕관 + 몸 전체가 깎인 보석처럼 결정화 + 바닥 글로우 링.
-  _addTeraCrown(g, type, topY, plane, tex) {
-    const color = TYPE_COLORS[type] || 0x7fe3ff;
-    const gemMat = () => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.85, roughness: 0.1, metalness: 0.5, transparent: true, opacity: 0.95 });
-
-    // 테라 주얼 왕관: 밴드(머리 위 타원 띠) + 위로 솟은 결정 + 정면 육각 보석(화난 눈) — 카메라를 향함.
-    const crown = new THREE.Group();
-    crown.position.y = topY - (plane && plane.geometry ? plane.geometry.parameters.height * 0.12 : 0); // 머리에 더 가깝게
-    crown.scale.setScalar(0.85);
-    const metalMat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.5, metalness: 0.7, roughness: 0.2 });
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.4, 0.055, 8, 6), metalMat);
-    band.rotation.x = -1.15; // 앞으로 기울여 타원(왕관 띠)으로 보이게
-    crown.add(band);
-    const top = new THREE.Mesh(new THREE.OctahedronGeometry(0.17), gemMat());
-    top.scale.set(1, 1.6, 0.65); top.position.set(0, 0.3, -0.02);
-    crown.add(top);
-    for (const sx of [-0.28, 0.28]) { // 양옆 작은 결정
-      const s = new THREE.Mesh(new THREE.OctahedronGeometry(0.1), gemMat());
-      s.scale.set(1, 1.4, 0.6); s.position.set(sx, 0.17, 0.02);
-      crown.add(s);
-    }
-    const hex = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 6), gemMat()); // 정면 육각 결정
-    hex.rotation.x = Math.PI / 2; hex.position.set(0, 0.02, 0.4);
-    crown.add(hex);
-    for (const sx of [-0.05, 0.05]) { // 화난 눈 두 개(상징)
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 6), new THREE.MeshBasicMaterial({ color: 0x141414 }));
-      eye.scale.set(1, 1.5, 1);
-      eye.position.set(sx, 0.03, 0.45);
-      eye.rotation.z = sx > 0 ? -0.5 : 0.5;
-      crown.add(eye);
-    }
-    g.add(crown);
-
-    // 바닥 타입색 글로우 링
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.95, 28),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.4, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.16;
-    g.add(ring);
-
-    // 몸 보석화(테라스탈의 핵심): 스프라이트로부터 "결정화 텍스처"(타입색 틴트 + 무작위 결정면)를
-    // 만들어 몸 위에 덮어 깎인 보석처럼 보이게 + 가산 광택 + 반짝이는 패싯.
-    let glowMat = null;
-    const sparkles = [];
-    if (plane && tex && tex.image) {
-      const pw = plane.geometry.parameters.width, ph = plane.geometry.parameters.height;
-      const crystalTex = this._makeCrystalTexture(tex.image, color);
-      const crystal = new THREE.Mesh(plane.geometry, new THREE.MeshBasicMaterial({ map: crystalTex, transparent: true, alphaTest: 0.5, opacity: 0.9, depthWrite: false }));
-      crystal.position.copy(plane.position); crystal.position.z += 0.006; plane.parent.add(crystal); // 결정 표면
-      glowMat = new THREE.MeshBasicMaterial({ map: tex, color, transparent: true, alphaTest: 0.5, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false });
-      const glow = new THREE.Mesh(plane.geometry, glowMat);
-      glow.position.copy(plane.position); glow.position.z += 0.014; plane.parent.add(glow);          // 광택(luster)
-      for (let i = 0; i < 5; i++) {                                                                   // 반짝이는 패싯 glint
-        const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.075),
-          new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending }));
-        sp.position.set((Math.random() - 0.5) * pw * 0.45, plane.position.y + (Math.random() - 0.5) * ph * 0.5, 0.03);
-        sp.userData.ph = Math.random() * Math.PI * 2;
-        plane.parent.add(sp); sparkles.push(sp);
-      }
-    }
-
-    g.userData.teraCrown = crown;
-    g.userData.teraCrownBaseY = crown.position.y;
-    g.userData.teraRing = ring;
-    g.userData.teraGlow = glowMat;
-    g.userData.teraSparkles = sparkles;
-  }
-
-  // 스프라이트 아이들 애니메이션: 카메라 향하기 + 발 고정 숨쉬기 + 피격 틴트
-  _animateSprite(g, u, dt) {
-    const dx = this.camera.position.x - g.position.x;
-    const dz = this.camera.position.z - g.position.z;
-    g.rotation.y = Math.atan2(dx, dz);
-    const br = Math.sin(this._t * 2.6 + u.phase);
-    if (u.holder) {
-      u.holder.scale.set(1 - br * 0.025, 1 + br * 0.04, 1);
-      u.holder.rotation.z = Math.sin(this._t * 1.6 + u.phase) * 0.03;
-    }
-    const mat = u.plane && u.plane.material;
-    if (u.flash > 0) {
-      u.flash -= dt;
-      const f = Math.max(0, u.flash) / 0.3;
-      if (mat) mat.color.setRGB(1, 1 - f * 0.5, 1 - f * 0.5);
-    } else if (mat) {
-      mat.color.setRGB(1, 1, 1);
-    }
-    if (u.teraCrown) u.teraCrown.position.y = u.teraCrownBaseY + Math.sin(this._t * 1.6) * 0.05;  // 왕관 둥실
-    if (u.teraRing) u.teraRing.material.opacity = 0.3 + Math.sin(this._t * 3) * 0.15;             // 링 맥동
-    if (u.teraGlow) u.teraGlow.opacity = 0.2 + (Math.sin(this._t * 2.4) * 0.5 + 0.5) * 0.22;      // 몸 광택 명멸
-    if (u.teraSparkles) {                                                                          // 패싯 반짝임
-      for (const sp of u.teraSparkles) {
-        const tw = Math.sin(this._t * 4 + sp.userData.ph) * 0.5 + 0.5;
-        sp.material.opacity = 0.12 + tw * 0.85;
-        sp.scale.setScalar(0.45 + tw * 0.85);
-        sp.rotation.y += dt * 2.2; sp.rotation.x += dt * 1.3;
-      }
-    }
-  }
-
-  _addFeatures(g, def, { bodyMat, accentMat, mats }) {
-    const F = def.features || [];
-    const acc = accentMat;
-    if (F.includes('boltEars')) {
-      for (const sx of [-0.45, 0.45]) {
-        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.9, 4), acc);
-        ear.position.set(sx, 2.0, 0);
-        ear.rotation.z = sx > 0 ? -0.3 : 0.3;
-        ear.rotation.y = Math.PI / 4;
-        ear.castShadow = true;
-        g.add(ear);
-        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.3, 4),
-          new THREE.MeshStandardMaterial({ color: 0x2b2b2b }));
-        tip.position.set(sx, 2.45, 0);
-        tip.rotation.copy(ear.rotation);
-        g.add(tip);
-      }
-    }
-    if (F.includes('roundEars')) {
-      for (const sx of [-0.55, 0.55]) {
-        const ear = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), bodyMat);
-        ear.position.set(sx, 1.85, 0);
-        ear.castShadow = true;
-        g.add(ear);
-      }
-    }
-    if (F.includes('flameTail')) {
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.9, 12),
-        new THREE.MeshStandardMaterial({ color: TYPE_COLORS.fire, emissive: 0xff5500, emissiveIntensity: 0.8 }));
-      flame.position.set(0, 1.0, -0.85);
-      flame.rotation.x = -0.5;
-      g.add(flame);
-      g.userData && (g.userData.flame = flame);
-    }
-    if (F.includes('finBack')) {
-      const fin = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.8, 3), acc);
-      fin.position.set(0, 1.7, -0.45);
-      fin.rotation.x = 0.2;
-      g.add(fin);
-    }
-    if (F.includes('leafHead')) {
-      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4), acc);
-      stem.position.set(0, 2.0, 0);
-      g.add(stem);
-      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 8),
-        new THREE.MeshStandardMaterial({ color: 0x7be05a }));
-      leaf.scale.set(0.4, 0.1, 1.0);
-      leaf.position.set(0, 2.25, 0.1);
-      leaf.rotation.x = -0.4;
-      g.add(leaf);
-    }
-    if (F.includes('spikeBack')) {
-      for (const z of [-0.3, 0.1, 0.5]) {
-        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.5, 8), acc);
-        spike.position.set(0, 1.75 - Math.abs(z) * 0.3, z - 0.3);
-        spike.castShadow = true;
-        g.add(spike);
-      }
-    }
-    if (F.includes('hornSmall')) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.4, 8), acc);
-      horn.position.set(0, 2.0, 0.1);
-      g.add(horn);
-    }
-    if (F.includes('bubbleCheek')) {
-      for (const sx of [-0.7, 0.7]) {
-        const b = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10),
-          new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }));
-        b.position.set(sx, 1.0, 0.5);
-        g.add(b);
-      }
-    }
-    if (F.includes('cheeks')) {
-      for (const sx of [-0.62, 0.62]) {
-        const c = new THREE.Mesh(new THREE.CircleGeometry(0.16, 16),
-          new THREE.MeshBasicMaterial({ color: 0xff5060 }));
-        c.position.set(sx, 0.98, 0.72);
-        c.lookAt(sx * 2, 0.98, 3);
-        g.add(c);
-      }
-    }
-  }
-
-  // ---- 배치 ---------------------------------------------------------------
-  spawnAlly(def) {
-    if (this.ally) this.scene.remove(this.ally);
-    this.ally = this.buildCreature(def);
-    this.ally.position.copy(ALLY_POS);
-    this.ally.rotation.y = -0.5;
-    this.scene.add(this.ally);
-    this._appearAnim(this.ally);
-    return this.ally;
-  }
-
-  spawnEnemy(def) {
-    this.setBackdrop(def.type); // 적 타입에 맞춰 배경 전환
-    if (this.enemy) this.scene.remove(this.enemy);
-    this.enemy = this.buildCreature(def);
-    this.enemy.position.copy(ENEMY_POS);
-    this.enemy.rotation.y = 0.6;
-    this.scene.add(this.enemy);
-    this._appearAnim(this.enemy);
-    return this.enemy;
-  }
-
-  removeEnemy() {
-    if (this.enemy) { this.scene.remove(this.enemy); this.enemy = null; }
-  }
-
-  // 도망 연출: 적이 옆으로 깡총깡총 뛰며 사라진다 → 제거 후 콜백.
-  fleeEnemy(done) {
-    const g = this.enemy;
-    if (!g) { done && done(); return; }
-    const baseX = g.position.x, baseY = g.position.y;
-    this.effects.push(this._tween(0.75, (p) => {
-      g.position.x = baseX + p * 7;                                  // 화면 밖으로 이동
-      g.position.y = baseY + Math.abs(Math.sin(p * Math.PI * 4)) * 0.45; // 깡총깡총
-      g.rotation.y = 0.6 + p * 2.0;
-      g.traverse((o) => { if (o.isMesh && o.material) { o.material.transparent = true; o.material.opacity = Math.max(0, 1 - p * 1.2); } });
-    }, () => { this.removeEnemy(); done && done(); }));
-  }
-
-  // 진화 연출: 현재 아군이 빛나며 정지 → 새 형태로 교체 → 등장 연출.
-  evolveAlly(newDef, done) {
-    const old = this.ally;
-    if (!old) { this.spawnAlly(newDef); done && done(); return; }
-    this.screenShake(0.12, 1.0);
-    const baseScale = old.scale.x;
-    this.effects.push(this._tween(1.1, (p) => {
-      const f = (Math.sin(p * Math.PI * 8) * 0.5 + 0.5) * Math.min(1, p * 1.5); // 점점 빨라지는 깜빡임
-      old.traverse((o) => { if (o.isMesh && o.material && o.material.emissive) o.material.emissive.setRGB(f, f, f); });
-      old.scale.setScalar(baseScale * (1 + p * 0.06));
-    }, () => {
-      const pos = old.position.clone();
-      this._burst(pos.clone().add(new THREE.Vector3(0, 1.0, 0)), 'electric');
-      this.screenShake(0.3, 0.4);
-      this.spawnAlly(newDef);       // 진화형으로 교체 + 등장 트윈
-      done && done();
-    }));
-  }
-
-  // 실제 포켓몬 모델(.glb) 슬롯: models/<id>.glb 가 있으면 절차적 모델 대신 사용.
-  // 파일이 등록되기 전까지는 항상 절차적 모델로 폴백한다.
-  static modelUrl(id) { return `models/${id}.glb`; }
-
-  _appearAnim(g) {
-    const target = g.scale.x;
-    g.scale.setScalar(0.01);
-    this.effects.push(this._tween(0.45, (p) => {
-      const s = target * (1 + Math.sin(p * Math.PI) * 0.15) * easeOutBack(p);
-      g.scale.setScalar(Math.max(0.01, s));
-    }, () => g.scale.setScalar(target)));
-  }
-
-  // ---- 공격 이펙트 --------------------------------------------------------
-  // 타입(캐릭터 특성)별로 다른 공격. opts.finisher=true면 기절시키는 마지막 일격 → 더 강력한 연출.
-  attack(fromSide, type, onImpact, opts = {}) {
-    const finisher = !!(opts && opts.finisher);
-    const attacker = fromSide === 'ally' ? this.ally : this.enemy;
-    const target = fromSide === 'ally' ? this.enemy : this.ally;
-    if (!attacker || !target) { onImpact && onImpact(); return; }
-
-    const color = TYPE_COLORS[type] || 0xffffff;
-    const from = attacker.position.clone(); from.y += 1.1;
-    const to = target.position.clone(); to.y += 1.0;
-
-    this._lunge(attacker, target, finisher);
-    if (finisher) this._charge(from, color);
-
-    let impactDelay;
-    if (opts && opts.move) {
-      impactDelay = this._playMove(from, to, opts.move, finisher, target); // 명명된 기술(2~3종 랜덤)
-    } else {
-      const fn = this[`_move_${type}`] ? `_move_${type}` : '_move_default';
-      impactDelay = this[fn](from, to, color, finisher, target, type);
-    }
-
-    const power = (finisher ? 2.4 : 1) * (opts.power || 1); // 피니쉬 + 타입 상성
-    let fired = false;
-    const fire = () => { if (fired) return; fired = true; onImpact && onImpact(); };
-    setTimeout(() => {
-      this._burst(to, type, power);
-      this.hitFlash(target);
-      this.screenShake(Math.min(0.85, 0.28 + power * 0.22), finisher ? 0.55 : 0.35);
-      if (finisher) this._finisherFlash(color);
-      fire();
-    }, impactDelay);
-    setTimeout(fire, impactDelay + 500); // 임팩트 누락 보정
-  }
-
-  _lunge(attacker, target, fin) {
-    const start = attacker.position.clone();
-    const lunge = start.clone().lerp(target.position, fin ? 0.32 : 0.22);
-    this.effects.push(this._tween(fin ? 0.42 : 0.32, (p) => {
-      const k = p < 0.5 ? p * 2 : (1 - p) * 2;
-      attacker.position.lerpVectors(start, lunge, easeOutQuad(k));
-    }, () => attacker.position.copy(start)));
-  }
-
-  // 피니쉬 차지: 시전 지점에 빛이 모이는 링
-  _charge(pos, color) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.5, 28),
-      new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
-    ring.position.copy(pos); ring.lookAt(this.camera.position);
-    this.scene.add(ring);
-    this.effects.push(this._tween(0.35, (p) => {
-      ring.scale.setScalar(2.2 * (1 - p) + 0.3);
-      ring.material.opacity = p < 0.8 ? p : (1 - p) * 5;
-    }, () => { this.scene.remove(ring); ring.geometry.dispose(); ring.material.dispose(); }));
-  }
-
-  // 공통 투사체 스트림. 반환: 임팩트 지연(ms).
-  _stream(from, to, o) {
-    const color = o.color, type = o.type || 'normal';
-    const count = o.count || 16, dur = o.dur || 0.45;
-    const arc = o.arc == null ? 0.8 : o.arc, spin = o.spin == null ? 6 : o.spin;
-    const scaleK = o.scale || 1, straight = !!o.straight, swirl = !!o.swirl;
-    const particles = [];
-    for (let i = 0; i < count; i++) {
-      const mesh = new THREE.Mesh(this._particleGeo(type),
-        new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending }));
-      mesh.position.copy(from);
-      const sp = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(straight ? 0.35 : 0.85);
-      mesh.userData = { sp, delay: (i / count) * dur * 0.5, rot: new THREE.Vector3(Math.random(), Math.random(), Math.random()).multiplyScalar(spin), sw: Math.random() * Math.PI * 2 };
-      this.scene.add(mesh); particles.push(mesh);
-    }
-    this.effects.push({
-      time: 0, parent: this,
-      update(dt) {
-        this.time += dt; const p = Math.min(this.time / dur, 1);
-        for (const m of particles) {
-          const pp = Math.min(Math.max((this.time - m.userData.delay) / (dur - 0.1), 0), 1);
-          m.position.lerpVectors(from, to, pp);
-          m.position.add(m.userData.sp.clone().multiplyScalar(1 - pp));
-          if (!straight) m.position.y += Math.sin(pp * Math.PI) * arc;
-          if (swirl) { m.position.x += Math.cos(m.userData.sw + pp * 10) * 0.3 * (1 - pp); m.position.z += Math.sin(m.userData.sw + pp * 10) * 0.3 * (1 - pp); }
-          m.rotation.x += m.userData.rot.x * dt; m.rotation.y += m.userData.rot.y * dt;
-          m.material.opacity = pp < 1 ? 1 : Math.max(0, 1 - (pp - 1));
-          m.scale.setScalar((0.6 + pp * 0.6) * scaleK);
-        }
-        if (p >= 1) { for (const m of particles) { this.parent.scene.remove(m); m.geometry.dispose(); m.material.dispose(); } return false; }
-        return true;
-      },
-    });
-    return dur * 1000 * 0.85;
-  }
-
-  _move_default(from, to, color, fin, target, type) {
-    return this._stream(from, to, { color, type, count: fin ? 30 : 16, arc: 0.8, spin: 6, scale: fin ? 1.7 : 1 });
-  }
-  _move_fire(from, to, color, fin) {
-    this._stream(from, to, { color, type: 'fire', count: fin ? 40 : 26, arc: 0.45, spin: 3, scale: fin ? 1.8 : 1.1 });
-    return this._stream(from, to, { color: 0xffd24a, type: 'fire', count: fin ? 18 : 10, arc: 0.3, spin: 2, scale: fin ? 1.4 : 0.9 });
-  }
-  _move_water(from, to, color, fin) {
-    return this._stream(from, to, { color, type: 'water', count: fin ? 40 : 26, straight: true, spin: 4, scale: fin ? 1.5 : 1 });
-  }
-  _move_grass(from, to, color, fin) {
-    return this._stream(from, to, { color, type: 'grass', count: fin ? 34 : 22, arc: 0.9, spin: 12, scale: fin ? 1.5 : 1, swirl: true });
-  }
-  _move_ice(from, to, color, fin) {
-    return this._stream(from, to, { color, type: 'ice', count: fin ? 30 : 18, arc: 0.4, spin: 5, scale: fin ? 1.5 : 1 });
-  }
-  // 전기: 즉발 지그재그 번개 + 흰 글로우
-  _move_electric(from, to, color, fin) {
-    const seg = 9, pts = [];
-    for (let i = 0; i <= seg; i++) {
-      const v = from.clone().lerp(to, i / seg);
-      if (i > 0 && i < seg) { v.x += (Math.random() - 0.5) * 0.8; v.y += (Math.random() - 0.5) * 0.8; v.z += (Math.random() - 0.5) * 0.4; }
-      pts.push(v);
-    }
-    const curve = new THREE.CatmullRomCurve3(pts);
-    const geo = new THREE.TubeGeometry(curve, seg * 3, fin ? 0.13 : 0.07, 6, false);
-    const bolt = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending }));
-    const glow = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, blending: THREE.AdditiveBlending }));
-    this.scene.add(bolt); this.scene.add(glow);
-    this.effects.push({
-      time: 0, parent: this,
-      update(dt) {
-        this.time += dt; const p = this.time / (fin ? 0.4 : 0.3);
-        const fl = p < 0.65 ? (Math.random() * 0.5 + 0.5) : Math.max(0, 1 - (p - 0.65) / 0.35);
-        bolt.material.opacity = fl; glow.material.opacity = fl * 0.4;
-        if (p >= 1) { this.parent.scene.remove(bolt); this.parent.scene.remove(glow); geo.dispose(); bolt.material.dispose(); glow.material.dispose(); return false; }
-        return true;
-      },
-    });
-    return fin ? 240 : 150;
-  }
-  // 에스퍼: 대상을 살짝 띄우고 보라빛 오브가 휘감음
-  _move_psychic(from, to, color, fin, target) {
-    if (target) {
-      const baseY = target.position.y;
-      this.effects.push(this._tween(0.55, (p) => { target.position.y = baseY + Math.sin(p * Math.PI) * (fin ? 0.7 : 0.4); }, () => { target.position.y = baseY; }));
-    }
-    const n = fin ? 12 : 7, orbs = [];
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(fin ? 0.17 : 0.12, 10, 8),
-        new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending }));
-      this.scene.add(m); orbs.push(m);
-    }
-    const c = to.clone();
-    this.effects.push({
-      time: 0, parent: this,
-      update(dt) {
-        this.time += dt; const p = Math.min(this.time / 0.6, 1);
-        orbs.forEach((m, i) => {
-          const a = this.time * 7 + (i / orbs.length) * Math.PI * 2;
-          const r = (1 - p) * 1.3 + 0.2;
-          m.position.set(c.x + Math.cos(a) * r, c.y + Math.sin(a * 1.3) * r * 0.6 + (1 - p) * 0.4, c.z + Math.sin(a) * r);
-          m.material.opacity = 1 - p;
-        });
-        if (p >= 1) { for (const m of orbs) { this.parent.scene.remove(m); m.geometry.dispose(); m.material.dispose(); } return false; }
-        return true;
-      },
-    });
-    return 360;
-  }
-  // 굵은 빔(드래곤/솔라빔/냉동빔 등 공용)
-  _beam(from, to, color, fin) {
-    const dir = to.clone().sub(from); const len = dir.length();
-    const geo = new THREE.CylinderGeometry(fin ? 0.34 : 0.2, fin ? 0.22 : 0.12, len, 14, 1, true);
-    const beam = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
-    beam.position.copy(from.clone().add(to).multiplyScalar(0.5));
-    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-    beam.scale.set(0.1, 1, 0.1); this.scene.add(beam);
-    this.effects.push({
-      time: 0, parent: this,
-      update(dt) {
-        this.time += dt; const p = this.time / 0.42;
-        const g = Math.min(1, p * 3.5); beam.scale.set(g, 1, g);
-        beam.material.opacity = p < 0.5 ? 1 : Math.max(0, 1 - (p - 0.5) / 0.5);
-        if (p >= 1) { this.parent.scene.remove(beam); geo.dispose(); beam.material.dispose(); return false; }
-        return true;
-      },
-    });
-    return 230;
-  }
-  // 드래곤: 굵은 빔 + 직진 코어
-  _move_dragon(from, to, color, fin) {
-    this._beam(from, to, color, fin);
-    this._stream(from, to, { color, type: 'default', count: fin ? 16 : 8, arc: 0.2, spin: 5, scale: fin ? 1.5 : 1, straight: true });
-    return 230;
-  }
-
-  // 한자(大/雷 등)가 불·전기 모양으로 천천히 앞으로 날아가는 시그니처 연출.
-  _fx_kanji(from, to, glyph, color, fin, type) {
-    const hex = '#' + ('000000' + (color >>> 0).toString(16)).slice(-6);
-    const cnv = document.createElement('canvas'); cnv.width = cnv.height = 256;
-    const c = cnv.getContext('2d');
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.font = 'bold 190px "Apple SD Gothic Neo", serif';
-    c.shadowColor = hex; c.shadowBlur = 46; c.fillStyle = hex; c.fillText(glyph, 128, 140);
-    c.shadowBlur = 22; c.fillText(glyph, 128, 140);
-    c.shadowBlur = 10; c.fillStyle = '#ffffff'; c.fillText(glyph, 128, 140);
-    const tex = new THREE.CanvasTexture(cnv);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false });
-    const base = fin ? 2.6 : 2.0;
-    const plane = new THREE.Mesh(new THREE.PlaneGeometry(base, base), mat);
-    plane.position.copy(from); plane.renderOrder = 999; this.scene.add(plane);
-    // 불·전기 잔불 입자도 같이 직진
-    this._stream(from, to, { color, type: type || 'fire', count: fin ? 22 : 13, arc: 0.15, spin: 3, scale: fin ? 1.3 : 0.95, straight: true, dur: 0.85 });
-    const dur = fin ? 1.05 : 0.85;
-    this.effects.push({
-      time: 0, parent: this,
-      update(dt) {
-        this.time += dt; const p = Math.min(this.time / dur, 1);
-        plane.position.lerpVectors(from, to, p < 0.85 ? p / 0.85 : 1);
-        plane.quaternion.copy(this.parent.camera.quaternion);
-        plane.scale.setScalar((0.55 + p * 0.85) * (fin ? 1.25 : 1));
-        mat.opacity = (p < 0.82 ? 1 : Math.max(0, 1 - (p - 0.82) / 0.18)) * (0.82 + Math.random() * 0.18);
-        if (p >= 1) { this.parent.scene.remove(plane); plane.geometry.dispose(); mat.dispose(); tex.dispose(); return false; }
-        return true;
-      },
-    });
-    return dur * 1000 * 0.82;
-  }
-
-  // 두 줄기 물대포가 나란히 천천히 적에게 뻗는 연출.
-  _fx_twin(from, to, color, type, fin) {
-    const dur = 0.8;
-    for (const oy of [0.3, -0.3]) {
-      const f = from.clone(); f.y += oy; const t = to.clone(); t.y += oy * 0.4;
-      this._stream(f, t, { color, type: type || 'water', count: fin ? 28 : 18, arc: 0.04, spin: 2, scale: fin ? 1.5 : 1.1, straight: true, dur });
-    }
-    return dur * 1000 * 0.85;
-  }
-
-  // 기술 스펙(타입별 2~3종)에 따라 연출 실행. 반환: 임팩트 지연(ms).
-  _playMove(from, to, move, fin, target) {
-    const color = TYPE_COLORS[move.geo] || 0xffffff;
-    if (move.fx === 'kanji') return this._fx_kanji(from, to, move.glyph || '大', color, fin, move.geo);
-    if (move.fx === 'twin') return this._fx_twin(from, to, color, move.geo, fin);
-    switch (move.style) {
-      case 'lightning': return this._move_electric(from, to, color, fin);
-      case 'beam':
-        this._stream(from, to, { color, type: move.geo, count: fin ? 14 : 8, arc: 0.15, spin: 4, scale: fin ? 1.4 : 1, straight: true });
-        return this._beam(from, to, color, fin);
-      case 'orbs': return this._move_psychic(from, to, color, fin, target);
-      case 'tackle':
-        this._stream(from, to, { color, type: move.geo, count: fin ? 10 : 5, arc: 0.2, spin: 6, scale: fin ? 1.4 : 0.9, straight: true });
-        return 210;
-      case 'burst':
-        return this._stream(from, to, { color, type: move.geo, count: fin ? Math.round((move.count || 24) * 1.5) : (move.count || 24), arc: 0.15, spin: 6, scale: fin ? 1.7 : 1.15, straight: true });
-      case 'stream':
-      default:
-        return this._stream(from, to, { color, type: move.geo, count: fin ? Math.round((move.count || 16) * 1.6) : (move.count || 16), arc: move.arc == null ? 0.8 : move.arc, spin: move.spin == null ? 6 : move.spin, scale: (move.scale || 1) * (fin ? 1.5 : 1), straight: !!move.straight, swirl: !!move.swirl });
-    }
-  }
-
-  // 피니쉬: 화면 전체 섬광
-  _finisherFlash(color) {
-    const hex = '#' + ('000000' + (color >>> 0).toString(16)).slice(-6);
-    const el = document.createElement('div');
-    el.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:60;opacity:0.85;transition:opacity .5s ease-out;background:radial-gradient(circle at 50% 45%, ${hex}, #ffffffcc 35%, transparent 72%);`;
-    document.body.appendChild(el);
-    requestAnimationFrame(() => { el.style.opacity = '0'; });
-    setTimeout(() => el.remove(), 650);
-  }
-
-  _burst(pos, type, power = 1) {
-    const color = TYPE_COLORS[type] || 0xffffff;
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.1, 0.35, 24),
-      new THREE.MeshBasicMaterial({ color, transparent: true, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
-    ring.position.copy(pos);
-    ring.lookAt(this.camera.position);
-    this.scene.add(ring);
-    this.effects.push(this._tween(0.4 + 0.15 * (power - 1), (p) => {
-      ring.scale.setScalar(1 + p * 5 * power);
-      ring.material.opacity = 1 - p;
-    }, () => { this.scene.remove(ring); ring.geometry.dispose(); ring.material.dispose(); }));
-
-    const shards = [];
-    const nShards = Math.round(18 * power);
-    for (let i = 0; i < nShards; i++) {
-      const m = new THREE.Mesh(this._particleGeo(type),
-        new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending }));
-      m.position.copy(pos);
-      const v = new THREE.Vector3((Math.random() - 0.5), Math.random() * 0.8 + 0.2, (Math.random() - 0.5)).normalize().multiplyScalar((3 + Math.random() * 3) * power);
-      m.userData.v = v; m.scale.setScalar(power);
-      this.scene.add(m);
-      shards.push(m);
-    }
-    this.effects.push({
-      time: 0,
-      update(dt) {
-        this.time += dt;
-        const p = Math.min(this.time / 0.6, 1);
-        for (const m of shards) {
-          m.userData.v.y -= 9 * dt;
-          m.position.addScaledVector(m.userData.v, dt);
-          m.material.opacity = 1 - p;
-          m.rotation.x += dt * 8; m.rotation.y += dt * 6;
-        }
-        if (p >= 1) { for (const m of shards) { this.parent.scene.remove(m); m.geometry.dispose(); m.material.dispose(); } return false; }
-        return true;
-      },
-      parent: this,
-    });
-  }
-
-  _particleGeo(type) {
-    switch (type) {
-      case 'ice': return new THREE.TetrahedronGeometry(0.16);
-      case 'rock': return new THREE.DodecahedronGeometry(0.15);
-      case 'grass': return new THREE.BoxGeometry(0.22, 0.05, 0.12);
-      case 'electric': return new THREE.OctahedronGeometry(0.15);
-      default: return new THREE.SphereGeometry(0.13, 8, 8);
-    }
-  }
-
-  hitFlash(g) {
-    if (!g) return;
-    g.userData.flash = 0.3;
-    // 피격 흔들림
-    const base = g.position.clone();
-    this.effects.push(this._tween(0.3, (p) => {
-      g.position.x = base.x + Math.sin(p * 40) * 0.12 * (1 - p);
-    }, () => { g.position.copy(base); }));
-  }
-
-  faint(g, done) {
-    if (!g) { done && done(); return; }
-    const baseY = g.position.y;
-    this.effects.push(this._tween(0.6, (p) => {
-      g.rotation.z = p * 1.2;
-      g.position.y = baseY - p * 0.3;
-      for (const m of g.userData.mats) m.opacity = 1 - p, m.transparent = true;
-      g.traverse((o) => { if (o.isMesh && o.material) { o.material.transparent = true; o.material.opacity = 1 - p; } });
-    }, () => done && done()));
-  }
-
-  screenShake(mag, dur) {
-    this.shake = { t: 0, dur, mag };
-  }
-
-  // ---- 포켓볼 ------------------------------------------------------------
-  // ballType: 던질 볼 종류(몬스터/슈퍼/하이퍼/마스터) — 색·연출 반영
-  throwPokeball(onShake, onResult, success, ballType) {
-    const target = this.enemy;
-    if (!target) { onResult && onResult(false); return; }
-    const ball = this._makePokeball(ballType);
-    const start = ALLY_POS.clone(); start.y = 1.4;
-    const apex = new THREE.Vector3((start.x + target.position.x) / 2, 3.5, (start.z + target.position.z) / 2);
-    const end = target.position.clone(); end.y = 1.0;
-    ball.position.copy(start);
-    this.scene.add(ball);
-
-    // 1) 던지기 (포물선)
-    this.effects.push(this._tween(0.6, (p) => {
-      const a = start.clone().lerp(apex, p);
-      const b = apex.clone().lerp(end, p);
-      ball.position.lerpVectors(a, b, p);
-      ball.rotation.z -= 0.4;
-    }, () => {
-      // 2) 몬스터를 볼 안으로 흡수
-      this._burst(end, 'normal');
-      this.screenShake(0.2, 0.2);
-      const tScale = target.scale.x;
-      this.effects.push(this._tween(0.4, (p) => {
-        target.scale.setScalar(tScale * (1 - p));
-        target.position.lerp(end, p * 0.4);
-      }, () => {
-        target.visible = false;
-        // 3) 볼 떨어지고 흔들림 (받침대 윗면 y≈0.225 + 볼 반지름 0.4 → 0.62에 안착해 원판에 안 묻히게)
-        const REST_Y = 0.62;
-        ball.position.copy(end); ball.position.y = 1.0;
-        this.effects.push(this._tween(0.3, (p) => { ball.position.y = 1.0 - p * (1.0 - REST_Y); }, () => {
-          this._wobble(ball, 0, onShake, () => {
-            if (success) {
-              this._burst(ball.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 'electric');
-              this.screenShake(0.3, 0.3);
-              this.effects.push(this._tween(0.6, () => {}, () => {
-                this.scene.remove(ball);
-                onResult && onResult(true);
-              }));
-            } else {
-              // 탈출
-              target.visible = true; target.scale.setScalar(tScale);
-              this._burst(end, 'normal');
-              this.scene.remove(ball);
-              onResult && onResult(false);
-            }
-          });
-        }));
-      }));
-    }));
-  }
-
-  _wobble(ball, n, onShake, done) {
-    if (n >= 3) { done && done(); return; }
-    onShake && onShake(n + 1);
-    this.effects.push(this._tween(0.5, (p) => {
-      ball.rotation.z = Math.sin(p * Math.PI * 2) * 0.5 * (n % 2 === 0 ? 1 : -1);
-    }, () => {
-      ball.rotation.z = 0;
-      this.effects.push(this._tween(0.25, () => {}, () => this._wobble(ball, n + 1, onShake, done)));
-    }));
-  }
-
-  _makePokeball(ballType) {
-    const topColor = (ballType && ballType.top) != null ? ballType.top : 0xee3b3b;
-    const btnEmis = (ballType && ballType.accent) != null ? ballType.accent : 0x888888;
-    const g = new THREE.Group();
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.4, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: topColor, roughness: 0.3 }));
-    const bot = new THREE.Mesh(new THREE.SphereGeometry(0.4, 24, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2),
-      new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.3 }));
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.41, 0.41, 0.08, 24),
-      new THREE.MeshStandardMaterial({ color: 0x1a1a1a }));
-    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 16),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: btnEmis }));
-    btn.rotation.x = Math.PI / 2; btn.position.z = 0.4;
-    g.add(top, bot, band, btn);
-    g.castShadow = true;
-    return g;
-  }
-
-  // ---- 유틸 ---------------------------------------------------------------
-  _tween(dur, onUpdate, onDone) {
-    return {
-      time: 0,
-      update(dt) {
-        this.time += dt;
-        const p = Math.min(this.time / dur, 1);
-        onUpdate(p);
-        if (p >= 1) { onDone && onDone(); return false; }
-        return true;
-      },
-    };
-  }
-
+  // ---- 품질 ---------------------------------------------------------------
+  // mode: 'auto' | 'high' | 'low'
+  setQuality(mode) { this.qMode = mode; if (mode === 'high') this.quality.set(0, true); else if (mode === 'low') this.quality.set(2, true); else this.quality.set(0, false); }
+  _applyQuality(lv) { const L = LEVELS[lv]; this.dprCap = L.dpr; this.post.on = L.glow > 0; if (L.glow) this.post.scale = L.glow; this.fx.density = L.density; this._resize(); }
   _resize() {
-    const w = this.canvas.clientWidth || window.innerWidth;
-    const h = this.canvas.clientHeight || window.innerHeight;
-    this.renderer.setSize(w, h, false);
-    const aspect = w / h;
-    this.camera.aspect = aspect;
-    // 두 캐릭터(가로 ±2.7)가 어떤 화면 비율에서도 보이도록 fov 보정
-    const targetHalfWidth = 2.7;
-    const dist = this.cameraBase.z;
-    const hHalfTan = targetHalfWidth / dist;
-    const vHalfTan = hHalfTan / aspect;
-    this.camera.fov = Math.min(74, Math.max(40, (2 * Math.atan(vHalfTan) * 180) / Math.PI));
-    this.camera.updateProjectionMatrix();
+    const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight; if (!w || !h) return;
+    this.w = w; this.h = h; const dpr = Math.min(window.devicePixelRatio || 1, this.dprCap || 2); this.renderer.setPixelRatio(dpr); this.renderer.setSize(w, h, false);
+    this.post.resize(Math.round(w * dpr), Math.round(h * dpr)); if (this.stage.uH) this.stage.uH.value = h * dpr * 0.5;
+  }
+  // 처음 쓰는 셰이더는 준비에 시간이 걸려 첫 공격이 끊긴다 → 시작할 때 전부 한 번씩 미리 준비
+  _warmup() {
+    const c = V(0, -50, 0), f = this.fx; f.ring({ pos: c, color: '#fff' }); f.flare({ pos: c, color: '#fff' }); f.slash({ pos: c, color: '#fff' }); f.beam({ from: c, to: V(1, -50, 0), color: '#fff' }); f.decal({ pos: c, color: '#fff' }); f.orb({ dur: 0.2, color: '#fff', upd: (o) => o.pos.copy(c) });
+    f.burst({ pos: c, color: '#fff', dur: 0.2 }); f.bolt(c, V(1, -50, 0)); f.emit({ n: 4, pos: c, exact: true }); f.glyph({ text: '大', color: '#f40', dur: 0.1, upd: (o) => o.pos.copy(c) }); for (const k of ['rock', 'crystal', 'spike']) f.chunk(k, { pos: c, life: 0.1 });
+    if (!this._kept) { const b = makeBall(null); b.g.position.copy(c); b.g.traverse((o) => { o.frustumCulled = false; }); this.scene.add(b.g); this._kept = { ball: b.g, mon: warmCreature(this.scene) }; }   // 버리지 않고 숨겨만 둔다
+    const K = this._kept; K.ball.visible = K.mon.group.visible = true; K.mon.afterimage(f, '#ffffff', 0.2); this.stage.warm(true); f.after(0.2, () => { K.ball.visible = K.mon.group.visible = false; this.stage.warm(false); });
   }
 
-  _loop() {
-    requestAnimationFrame(() => this._loop());
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    this._t += dt;
+  // 전투가 보일 영역(px). 문제창·상단바를 뺀 빈 곳의 가운데에 전투가 오게 한다.
+  // clear: 상대 체력바의 왼쪽(x)과 아래쪽(y) 경계. 키 큰 내 포켓몬의 머리가 그 뒤로 숨지 않게 화면을 조금 내린다.
+  setSafeArea(top, bottom, clear = null) {
+    const A = this.area; if (A && A.top === top && A.bottom === bottom && (A.clear ? A.clear.y : 0) === (clear ? clear.y : 0)) return; this.area = { top, bottom, clear }; if (!this.areaNow) this.areaNow = { top, bottom }; this._headroom(); this._busy(0.9);
+  }
+  _lens(w, rh, fit) { const asp = w / rh, tall = clamp01((1.22 - asp) / 0.55); return { asp, cy: lerp(2.7, 5.1, tall), cz: lerp(9.6, 9.2, tall), ly: lerp(1.55, 1.05, tall), vt: Math.max(0.232, fit / asp) }; }
+  // 그래도 가려질 만큼 크면(거북왕, 거다이맥스 등) 문제를 푸는 동안에만 내 포켓몬을 조금 작게 보여 준다.
+  _headroom() {
+    const A = this.area, a = this.ally; this.drop = 0; if (a) a.fitT = 1; if (!A || !A.clear || !a || !a.loaded) return;
+    const rh = Math.max(150, A.bottom - A.top), L = this._lens(this.w, rh, this.fitT || this.fit), n = Math.hypot(L.ly - L.cy, L.cz), fy = (L.ly - L.cy) / n, fz = -L.cz / n, z = a.home.z - L.cz, far = (y) => ((y - L.cy) * fy + z * fz) * L.vt, px = (y) => A.top + (rh / 2) * (1 - (z * fy - (y - L.cy) * fz) / far(y));
+    const top = a.home.y + a.hover + a.H + (a.crown ? 0.35 : 0); if (((a.home.x + a.W * 0.3) / (far(top) * L.asp) * 0.5 + 0.5) * this.w < A.clear.x) return;                      // 넓은 화면: 애초에 겹치지 않는다
+    const head = px(top), need = A.clear.y + 4 - head; this.drop = Math.max(0, Math.min(30, need)); if (need > this.drop) a.fitT = Math.max(0.7, 1 - (need - this.drop) / (px(a.home.y) - head));
+  }
+  // 포켓몬 몸 위의 화면 좌표(CSS px). 피해 숫자처럼 HTML로 띄우는 효과의 위치로 쓴다. up: 0 발 ~ 1 머리
+  screenPos(side, up = 0.78) { const c = side === 'ally' ? this.ally : this.enemy; if (!c || !c.loaded || c.dead) return null; c.center(_v).setY(c.home.y + c.hover + c.H * up).project(this.camera); return { x: (_v.x * 0.5 + 0.5) * this.w, y: (0.5 - _v.y * 0.5) * this.h }; }
 
-    // 이펙트 업데이트.
-    // 주의: 이펙트의 onDone이 후속 이펙트를 push할 수 있으므로(연쇄 트윈),
-    // filter로 통째로 재할당하면 그 사이 추가된 이펙트가 사라진다.
-    // 새 버킷으로 옮기면서 갱신해 중간에 push된 이펙트도 보존한다.
-    const active = this.effects;
-    this.effects = [];
-    for (let i = 0; i < active.length; i++) {
-      const e = active[i];
-      let keep = false;
-      try { keep = e.update(dt) !== false; } catch (err) { console.error('effect error', err); }
-      if (keep) this.effects.push(e);
+  // ---- 시간·화면 효과 --------------------------------------------------------
+  hitStop(sec) { this.stop = Math.max(this.stop, sec); }
+  slowmo(sec, k) { this.slowT = sec; this.slow = k; }
+  setDim(v) { this.dimT = v; }
+  // 화면 섬광: 한 번 켜졌다 꺼지기만 하고, 잦으면 약하게(빛 자극 안전 기준: 1초 3회 이하)
+  flash(color, amt = 0.4, dur = 0.35) {
+    let a = Math.min(amt, this.calm ? 0.12 : 0.5); if (this.time - this.lastFlash < 0.5) a *= 0.2; else this.lastFlash = this.time;
+    const c = rgb(color); this.fx.tween(dur, (p) => { this.post.flash.set(c.x, c.y, c.z, a * (p < 0.12 ? p / 0.12 : Math.pow(1 - (p - 0.12) / 0.88, 1.7))); }, () => { this.post.flash.w = 0; });
+  }
+  speedLines(amt, dur, delay = 0) { if (!this.calm) this.fx.tween(dur, (p) => { this.post.speed = amt * Math.min(1, p * 6) * Math.min(1, (1 - p) * 4); }, () => { this.post.speed = 0; }, { delay }); }
+  vignette(amt, dur, delay = 0) { this.fx.tween(dur, (p) => { this.post.vig = amt * Math.min(1, p * 5) * Math.min(1, (1 - p) * 3); }, () => { this.post.vig = 0; }, { delay }); }
+  shake(m) { this.trauma = Math.min(1, this.trauma + m * (this.calm ? 0.35 : 1)); }
+  screenShake(mag, dur) { this.shake(Math.min(0.85, mag * 1.3)); this._busy(dur + 0.3); }
+  cam(o) { const s = this.shotT, k = this.calm ? 0.35 : 1; if (o.at) { s.x = o.at.x; s.y = o.at.y; s.z = o.at.z; } s.k = (o.k == null ? 0 : o.k) * k; s.zoom = 1 + ((o.zoom || 1) - 1) * k; s.roll = (o.roll || 0) * k; s.rate = o.rate || 6; }
+  camReset(rate = 4) { this.cam({ k: 0, zoom: 1, roll: 0, rate }); this.turn({ yaw: 0, low: 0, push: 0, w: rate * 0.95 }); }
+  // 카메라 돌기: 바라보는 곳을 축으로 무대를 돌아본다. yaw 좌우(도, +는 내 포켓몬 등 뒤쪽), low 낮추기(0~1, 음수는 높이기), push 다가가기(0~0.4), w 빠르기.
+  // 어지러울 수 있어 '동작 줄이기'를 켠 기기에서는 돌지 않는다.
+  turn(o) { if (this.calm) return; const t = this.orbT; for (const k in this.orb.v) if (o[k] != null) t[k] = k === 'yaw' ? (o.yaw * Math.PI) / 180 : o[k]; t.w = o.w || 5; }
+  _busy(sec) { this.busyT = Math.max(this.busyT, sec); }
+  // 장면에서 소리가 날 순간을 밖(onCue)에 알린다: place 장소 / nature 날씨 / whip·land·legend 등장 / ball 포켓볼 / flee / faint / evolve·burst
+  say(kind, v) { if (this.onCue) { try { this.onCue(kind, v); } catch (e) { console.error('소리 오류(무시):', e); } } }
+
+  // ---- 배치·등장 ------------------------------------------------------------
+  _place(def, side) {
+    const c = new Creature(this.actors, def, side === 'ally' ? ALLY_POS : ENEMY_POS, side); c.setLight(this.stage.rim, U.uSunDir.value); this._baseAura(c, def);
+    this.stage.padColor(side === 'ally' ? 1 : 0, col(def.type)); this._busy(2); c.ready.then((ok) => { if (ok && !c.dead) { this._refit(); this._appear(c, side); } }); return c;
+  }
+  _baseAura(c, def) {
+    if (def.tera) { c.auraBase = 0.36; c.setAura('#9fe8ff', 0, 0.16, mixRgb(col(def.teraType || def.type), '#ff9ae8', 0.35)); }
+    else if (def.formArt != null && (def.scale || 1) > 1.6) { c.auraBase = 0.75; c.setAura('#ff3a4a', 0, 0.3, '#a8102e'); }       // 거다이맥스: 붉은 기운
+    else if (def.formArt != null) { c.auraBase = 0.6; c.setAura('#ff9ae8', 0, 0.2, '#6ab8ff'); }                                // 메가: 무지갯빛
+    else if (def.isLegendary) { c.auraBase = 0.42; c.setAura('#ffd76a', 0, 0.26, col(def.type)); }                              // 전설: 금빛
+  }
+  // 두 포켓몬이 어떤 화면 비율에서도 잘리지 않도록 화각을 맞춘다
+  _refit() { let f = 0.262; for (const c of [this.ally, this.enemy]) if (c && c.loaded) f = Math.max(f, (Math.abs(c.home.x) + c.W * 0.5 + 0.06) / (9.6 - c.home.z)); this.fitT = Math.min(0.36, f); if (!this._fitted) { this.fit = this.fitT; this._fitted = true; } this._headroom(); }
+
+  _appear(c, side) {
+    const fx = this.fx, k = col(c.def.type), foot = c.foot(), big = c.def.isLegendary, d = big ? 0.95 : 0; c.b.alpha = 1; this._busy(2.2 + d); c.u.uDisCol.value.copy(rgb(k));
+    const wt = this._wt || { at: -9 }, swing = Math.max(0, 0.26 - (this.time - wt.at)); wt.done = true;        // 휙 도는 데 필요한 남은 시간
+    if (big && side === 'enemy') {                                  // 전설 등장: 빛기둥이 내려온다
+      this.say('legend'); c.b.alpha = 0; this.setDim(0.32); this.cam({ at: c.center(), k: 0.6, zoom: 1.08, rate: 3 }); fx.after(swing, () => { if (!c.dead) this.turn({ yaw: 12, low: 0.62, push: 0.14, w: 1.8 }); }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: '#ffe28a', size: 1.9, dur: 2.1, in: 0.6, spin: 1 });
+      fx.emit({ n: 46, tile: T.glow, pos: c.center(), r: 2.6, shape: 'shell', to: c.center(), attract: 7, drag: 1.5, life: [0.6, 0.9], delay: [0, 0.35], size: [0.13, 0.03], color: '#ffe9a8', color2: k });
+      fx.beam({ from: V(foot.x, 9, foot.z), to: foot, color: '#ffd76a', width: 0.55, grow: 0.16, hold: 0.55, fade: 0.4, flat: true, flow: -1.2, delay: 0.55 }); fx.light(c.center(), '#ffe2a0', 2.2, 8, 1.3, { delay: 0.55 }); fx.after(0.62, () => { this.shake(0.5); this.flash('#fff0c0', 0.32, 0.5); }); fx.after(d + 0.5, () => { this.setDim(1); this.camReset(3); });
     }
+    else { this.cam({ at: c.center(), k: 0.26, zoom: 1.1, rate: 7 }); fx.after(swing + 0.14, () => { if (!c.dead) this.camReset(3.4); }); }
+    fx.after(d, () => {
+      if (c.dead) return; c.b.alpha = 1; const H = c.H, D = 0.62; this.say('land', { big: big && side === 'enemy' });
+      c.pose(D, (m, p) => { m.dissolve = Math.max(0, 1 - p * 1.35); m.flash = Math.max(m.flash, p < 0.55 ? 0.9 : 0.9 * (1 - (p - 0.55) / 0.45)); const e = p < 0.5 ? ease.outCubic(p * 2) : 1; m.sy *= (0.6 + 0.4 * e) * (1 + 0.12 * Math.sin(clamp01((p - 0.5) * 2) * Math.PI)); m.sx *= 1 + 0.16 * (1 - e) - 0.07 * Math.sin(clamp01((p - 0.5) * 2) * Math.PI); });
+      c.setAuraPulse = fx.tween(0.9, (p) => { c.auraA = 1.1 * Math.pow(1 - p, 1.5); }, () => { c.auraA = 0; }); if (!c.auraBase) c.setAura(k, 1, 0.24);
+      fx.ring({ pos: V(foot.x, foot.y + 0.04, foot.z), color: k, size: 2.5, dur: 0.6, ground: true, width: 0.35, fill: 0.5 }); fx.ring({ pos: V(foot.x, foot.y + 0.05, foot.z), color: '#ffffff', size: 1.7, dur: 0.42, ground: true, delay: 0.07 });
+      fx.emit({ n: 30, tile: [T.glow, T.star4], pos: V(foot.x, foot.y + 0.1, foot.z), shape: 'ring', r: 1.0, vel: V(0, 2.6, 0), velR: 0.7, drag: 1.6, life: [0.5, 0.95], size: [0.12, 0.02], color: '#ffffff', color2: k, delay: [0, 0.18] });
+      fx.emit({ n: 12, tile: T.smokeA, add: 0, pos: foot, shape: 'ring', r: 0.8, out: [1.1, 1.9], life: [0.45, 0.75], size: [0.16, 0.42], alpha: 0.5, color: '#f4f2ee', drag: 3 });
+      fx.light(c.center(), k, 1.5, 5, 0.7); this.stage.padPulse(side === 'ally' ? 1 : 0, 1); if (side === 'ally' || big) fx.after(0.05, () => this.shake(0.12));
+      fx.emit({ n: 8, tile: T.star4, pos: c.center(), r: H * 0.45, life: [0.3, 0.55], size: [0.05, 0.22], color: '#ffffff', delay: [0.3, 0.55], spin: [1, 3] });
+    });
+  }
 
-    // 아이들 애니메이션
-    for (const g of [this.ally, this.enemy]) {
-      if (!g || !g.userData) continue;
-      const u = g.userData;
-      if (u.isSprite) { this._animateSprite(g, u, dt); continue; }
-      const bob = Math.sin(this._t * 2 + u.phase) * 0.06;
-      // baseY는 비활성; 위치 y는 피격 트윈이 건드리므로 메쉬 내부 흔들림만
-      if (g.children[0]) g.children[0].position.y = 1.0 + bob;
-      // 깜빡임
-      u.blink -= dt;
-      if (u.blink <= 0) {
-        u.nextBlink -= dt;
-        if (u.nextBlink <= 0) { u.blink = 0.12; u.nextBlink = 2 + Math.random() * 3; }
-      }
-      const eyeScale = u.blink > 0 ? 0.1 : 1;
-      for (const e of u.eyes) e.scale.y = e.scale.y * 0.6 + (e === u.eyes[0] || e === u.eyes[3] ? 1.25 : 1) * eyeScale * 0.4;
-      // 피격 플래시
-      if (u.flash > 0) {
-        u.flash -= dt;
-        const f = Math.max(0, u.flash) / 0.3;
-        u.mats[0].emissive = u.mats[0].emissive || new THREE.Color();
-        u.mats[0].emissive.setRGB(f, f, f);
-      }
-      // 불꼬리 깜빡임
-      if (u.flame) u.flame.scale.y = 1 + Math.sin(this._t * 12) * 0.15;
-    }
+  spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); this._whip(11, 0.34); return this.ally; }
+  // 새 포켓몬이 나올 때 무대를 휙 돌아본다. 그림이 늦게 와도 1초 뒤에는 정면으로 돌아온다.
+  _whip(yaw, low) { if (!this._wt || this.time - this._wt.at > 0.3) this.say('whip'); const T = (this._wt = { at: this.time }); this.turn({ yaw, low, push: 0.08, w: 9.5 }); this.fx.after(1, () => { if (this._wt === T && !T.done) this.camReset(3.4); }); }
+  // place: 무대로 쓸 타입(체육관 대결은 관장의 타입으로 끝까지 같은 무대)
+  spawnEnemy(def, place = def.type) {
+    this.weak = null; if (this.enemy) this.enemy.dispose(); this.enemy = null; this.camReset(4); this.setDim(1); this._whip(def.isLegendary ? -27 : -21, def.isLegendary ? 0.7 : 0.5); const go = () => { this.stage.set(place); this.say('place', this.stage.key); for (const c of [this.ally, this.enemy]) if (c) c.setLight(this.stage.rim, U.uSunDir.value); };
+    const c = this._placeLater(def); if (this.stage.key === place) go(); else { const tok = this._envTok = {}; this._busy(1.5); this.fx.tween(0.16, (p) => { this.env = Math.min(this.env, 1 - p); }, () => { if (this._envTok !== tok) return; go(); this.fx.tween(0.5, (p) => { if (this._envTok === tok) this.env = p; }); }); } return c;
+  }
+  _placeLater(def) { return (this.enemy = this._place(def, 'enemy')); }
+  removeEnemy() { this.weak = null; if (this.enemy) { this.enemy.dispose(); this.enemy = null; } }
 
-    // 카메라 흔들림
-    if (this.shake.dur > 0) {
-      this.shake.t += dt;
-      const k = 1 - this.shake.t / this.shake.dur;
-      if (k <= 0) { this.shake.dur = 0; this.camera.position.copy(this.cameraBase); }
-      else {
-        this.camera.position.set(
-          this.cameraBase.x + (Math.random() - 0.5) * this.shake.mag * k,
-          this.cameraBase.y + (Math.random() - 0.5) * this.shake.mag * k,
-          this.cameraBase.z
-        );
-      }
-      this.camera.lookAt(0, 1.1, 0);
-    }
+  // 도망: 놀라 움찔 → 먼지를 일으키며 화면 밖으로 깡총깡총
+  fleeEnemy(done) {
+    const c = this.enemy; if (!c) { done && done(); return; } this.weak = null; c.b.tint = 0; this._busy(2.4); this.say('flee'); let n = 0; const fx = this.fx; this.cam({ at: V(c.home.x - 0.9, c.home.y + 0.6, c.home.z), k: 0.34, zoom: 1.12, rate: 5 }); this.turn({ yaw: 12, low: 0.3, push: 0.06, w: 4.5 }); fx.after(0.85, () => this.camReset(3));
+    c.pose(0.16, (m, p) => { m.sy *= 1 - 0.16 * Math.sin(p * Math.PI); m.sx *= 1 + 0.12 * Math.sin(p * Math.PI); });
+    c.pose(0.85, (m, p) => { const hop = Math.abs(Math.sin(p * Math.PI * 4)); m.x -= ease.inQuad(p) * 5.2; m.y += hop * 0.55; m.sy *= 1 + (hop - 0.5) * 0.14; m.sx *= 1 - (hop - 0.5) * 0.12; m.lean += 0.12; m.alpha *= clamp01((1 - p) * 4); const s = Math.floor(p * 4); if (s >= n) { n = s + 1; fx.emit({ n: 7, tile: T.smokeA, add: 0, pos: V(c.home.x + m.x, c.home.y, c.home.z), r: 0.25, out: [0.5, 1.2], up: 0.8, life: [0.35, 0.6], size: [0.14, 0.4], alpha: 0.65, color: '#efe8dc', drag: 3 }); } }, { delay: 0.16, done: () => { if (this.enemy === c) this.removeEnemy(); done && done(); } });
+  }
 
-    // 동적 배경: 목표색으로 부드럽게 전환 + 밝기 일렁임(지속 변화)
-    if (this._bgTarget) {
-      const k = 1 - Math.pow(0.02, dt);            // 프레임레이트 독립 전환 속도
-      const osc = 0.93 + Math.sin(this._t * 0.6) * 0.07;
-      _tmpCol.copy(this._bgTarget).multiplyScalar(osc);
-      this.scene.background.lerp(_tmpCol, k);
-      _tmpCol.copy(this._fogTarget).multiplyScalar(osc);
-      this.scene.fog.color.lerp(_tmpCol, k);
-      if (this.groundMat) this.groundMat.color.lerp(this._groundTarget, k);
-    }
+  // 기절 직전(포획 가능) 상태: 축 처지고 머리 위로 별이 돈다
+  weaken() { const c = this.enemy; if (!c || c.dead) return; c.b.tint = 0.3; this.weak = { c, t: 0 }; this._busy(1.6); this.cam({ at: c.center(), k: 0.2, zoom: 1.07, rate: 2.2 }); this.turn({ yaw: -8, low: 0.2, push: 0.05, w: 2 }); }
+  _weakTick(dt) {
+    const w = this.weak; if (!w || w.c.dead) return; const c = w.c; w.t += dt; c.b.breath = 0.55; c.b.lean = Math.sin(w.t * 1.7) * 0.05; c.b.sy = 0.95; const tp = c.top();
+    w.s = w.s || 0; while (w.s < w.t) { w.s += 0.045; for (let i = 0; i < 3; i++) { const a = w.s * 3.2 + (i * TAU) / 3; this.fx.emit({ n: 1, exact: true, tile: i === 2 ? T.swirl : T.star5, add: 0, pos: V(tp.x + Math.cos(a) * 0.6, tp.y + 0.16 + Math.sin(a) * 0.1, tp.z + Math.sin(a) * 0.3 + 0.1), life: 0.11, size: [0.2, 0.17], sizeVar: 0, color: i === 2 ? '#ffffff' : '#ffe14d', rot: a * 0.6, fadeIn: 0, fadeOut: 0.9 }); } }
+  }
 
-    this.renderer.render(this.scene, this.camera);
+  faint(c, done) {
+    if (!c) { done && done(); return; } this._busy(1.4); this.say('faint'); const foot = c.foot(), s = c.side === 'ally' ? 1 : -1; if (c.side === 'ally') { this.cam({ at: c.center(), k: 0.3, zoom: 1.14, rate: 4 }); this.turn({ yaw: 10, low: 0.42, push: 0.1, w: 3 }); this.fx.after(1.1, () => this.camReset(3)); }
+    c.pose(0.75, (m, p) => { m.lean += s * 0.3 * p; m.sy *= 1 - 0.45 * p; m.y -= 0.12 * p; m.alpha *= clamp01((1 - p) * 2.2); m.tint = Math.max(m.tint, p); }, { ease: ease.inQuad, done: () => { c.b.alpha = 0; done && done(); } });
+    this.fx.emit({ n: 14, tile: T.glow, pos: foot, r: 0.6, vel: V(0, 1.4, 0), velR: 0.4, life: [0.6, 1], size: [0.1, 0.02], color: '#cfe0ff', delay: [0.2, 0.5] });
+    this.fx.emit({ n: 9, tile: T.smokeA, add: 0, pos: foot, shape: 'ring', r: 0.5, out: [0.6, 1.2], life: [0.5, 0.8], size: [0.2, 0.5], alpha: 0.5, color: '#e8e4ee', drag: 2.5, delay: [0.35, 0.5] });
+  }
+  hitFlash(c) { if (c) c.pose(0.28, (m, p) => { m.flash = Math.max(m.flash, 0.8 * (1 - p)); m.x += Math.sin(p * 30) * 0.07 * (1 - p); }); }
+
+  // ---- 공격 ---------------------------------------------------------------
+  // 반환: { impact, total } (ms). 맞는 순간 onImpact를 정확히 한 번 부른다.
+  attack(fromSide, type, onImpact, opts = {}) {
+    this._endEvolve(); const A = fromSide === 'ally' ? this.ally : this.enemy, B = fromSide === 'ally' ? this.enemy : this.ally; let fired = false; const fire = () => { if (fired) return; fired = true; try { onImpact && onImpact(); } catch (e) { console.error('타격 처리 오류:', e); } };
+    if (!A || !B || !A.loaded || !B.loaded) { setTimeout(fire, 250); return { impact: 250, total: 700 }; }      // 그림이 아직 안 뜬 경우에도 게임은 계속
+    let r; try { r = playMove(this, A, B, { type, move: opts.move, fin: !!opts.finisher, power: opts.power || 1 }); } catch (e) { console.error('공격 연출 오류(무시):', e); this.setDim(1); this.camReset(); setTimeout(fire, 200); return { impact: 200, total: 700 }; }
+    this.fx.after(r.impact, fire); setTimeout(fire, r.impact * 1000 + 500);                                       // 화면이 멈춰 있어도(앱 전환 등) 판정은 보장
+    this._busy(r.total + 1.2); return { impact: r.impact * 1000, total: Math.max(r.total * 1000, r.impact * 1000 + 520) };
+  }
+
+  // 아이템을 쓰는 장면: heal power candy revive(내 포켓몬) / love calm lucky(야생). 게임은 기다리지 않는다.
+  useItem(kind, big) { playItem(this, kind, big); }
+
+  // ---- 진화 ---------------------------------------------------------------
+  // 하얀 실루엣이 새 모습과 번갈아 바뀌다가(1초에 3번 이하) 빛과 함께 드러난다.
+  evolveAlly(def, done) {
+    this._endEvolve(); const old = this.ally; if (!old || !old.loaded || old.proc) { this.spawnAlly(def); done && done(); return; }
+    const fx = this.fx, c = old, st = this._evo = { over: false, finish: null }; this._busy(4); let next = null; const prep = old.prepare(def).then((n) => { next = n; }).catch(() => {});
+    const k = col(def.teraType || def.type), foot = c.foot(), tasks = [], poses = [];
+    st.finish = () => { if (st.over) return; st.over = true; this._evo = null; for (const q of tasks) q.dead = true; for (const q of poses) q.dead = true; this.setDim(1); this.camReset(); this.spawnAlly(def); done && done(); };
+    this.say('evolve', 1.95); this.setDim(0.25); this.cam({ at: c.center(), k: 0.55, zoom: 1.3, rate: 3 }); this.turn({ yaw: 20, low: 0.42, push: 0.12, w: 5 }); tasks.push(fx.after(0.55, () => this.turn({ yaw: -17, low: 0.6, push: 0.2, w: 1.9 }))); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: k, size: 1.7, dur: 2.3, in: 0.5, spin: 2 });
+    poses.push(c.pose(9, (m) => { m.flash = Math.min(1, st.w || 0); m.breath = 0.3; m.y += (st.lift || 0); m.sx *= st.sq || 1; m.sy *= 2 - (st.sq || 1); }));
+    c.u.uFlashCol.value.copy(mixRgb('#ffffff', k, 0.1)); const deep = mixRgb(k, '#0a1030', 0.35); tasks.push(fx.tween(0.45, (p) => { st.w = p; st.lift = p * 0.25; c.setAura(k, p * 0.62, 0.3, deep); }));
+    fx.emit({ n: 90, tile: T.glow, pos: foot, shape: 'ring', r: 1.15, swirl: 5.5, center: c.center(), vel: V(0, 1.9, 0), life: [0.9, 1.3], size: [0.11, 0.03], color: '#ffffff', color2: k, stagger: 1.5 });
+    const swaps = [0.55, 0.95, 1.3, 1.62], from = { t: c.su.map.value, def: c.def }; let on = false;
+    for (const t of swaps) tasks.push(fx.after(t, () => { if (next) { on = !on; c.wear(on ? next : from); } st.sq = 1.12; tasks.push(fx.tween(0.22, (p) => { st.sq = 1 + 0.12 * (1 - p); })); fx.ring({ pos: c.center(), color: k, size: 1.5 + t * 0.5, dur: 0.4 }); }));
+    tasks.push(fx.after(1.95, () => { const go = () => { if (st.over) return; st.over = true; this._evo = null; for (const q of poses) q.dead = true; const at = c.center();
+      this.say('burst'); this.flash('#ffffff', 0.45, 0.6); this.shake(0.55); this.ally.dispose(); this.ally = this._place(def, 'ally'); fx.flare({ pos: at, color: '#ffffff', size: 2.5, dur: 0.45 }); for (let i = 0; i < 3; i++) fx.ring({ pos: at, color: i ? k : '#ffffff', size: 2.4 + i, dur: 0.6 + i * 0.12, delay: i * 0.07, width: 0.25 });
+      fx.emit({ n: 70, tile: [T.star4, T.glow, T.star5], pos: at, out: [2, 5.5], drag: 2.2, grav: 1.5, life: [0.7, 1.3], size: [0.2, 0.03], color: '#ffffff', color2: k, spin: [1, 5] }); fx.light(at, k, 2.4, 8, 0.9); this.setDim(1); this.camReset(2.5); done && done(); };
+      if (next) go(); else Promise.race([prep, new Promise((r) => setTimeout(r, 1500))]).then(go); }));
+  }
+  _endEvolve() { if (this._evo) this._evo.finish(); }
+
+  // ---- 포켓볼 --------------------------------------------------------------
+  throwPokeball(onShake, onResult, success, ballType) {
+    const c = this.enemy; if (!c) { onResult && onResult(false); return; } const fx = this.fx, ball = makeBall(ballType), g = ball.g, home = c.foot(), hit = V(c.home.x + c.W * 0.1, c.home.y + Math.min(1.9, c.H * 0.6), c.home.z + 0.55), start = V(1.9, 0.9, 4.4), master = ballType && ballType.id === 'master', glow = ballType && ballType.top != null ? ballType.top : 0xff5a4a;
+    this.weak = null; c.b.lean = 0; c.b.sy = 1; c.b.breath = 1; this.actors.add(g); g.position.copy(start); this._busy(6.5); this.cam({ at: c.center(), k: 0.3, zoom: 1.12, rate: 3 }); this.turn({ yaw: 13, low: 0.34, push: 0.08, w: 5 }); this.setDim(0.72); let fly = true; const p0 = V(0, 0, 0);
+    fx.trail(() => (fly ? g.position : null), { color: glow, width: 0.13, life: 0.24 });
+    fx.tween(0.62, (p, dt) => { p0.lerpVectors(start, hit, p); p0.y += Math.sin(p * Math.PI) * 1.75; g.position.copy(p0); g.rotation.x -= dt * 17; g.rotation.y += dt * 5; if (Math.random() < 0.6) fx.emit({ n: 1, tile: T.star4, pos: p0, life: [0.25, 0.4], size: [0.12, 0.02], color: glow }); }, () => { fly = false; open(); });
+    const clean = () => { this.actors.remove(g); ball.dispose(); };
+    const gone = () => { if (!c.dead) return false; clean(); this.camReset(4); this.setDim(1); return true; };   // 던지는 사이 지방을 바꿈 → 공만 치운다
+    const open = () => {
+      if (gone()) return;
+      g.rotation.set(0.15, Math.atan2(this.camera.position.x - g.position.x, this.camera.position.z - g.position.z), 0); this.say('ball', 'hit'); this.shake(0.22); fx.flare({ pos: hit, color: '#ffffff', size: 1.5, dur: 0.3 }); fx.ring({ pos: hit, color: glow, size: 1.5, dur: 0.35 });
+      const y0 = hit.y, up = V(hit.x, y0 + 0.35, hit.z + 0.1), cc = c.center(), W0 = 0.62;                       // 튕겨 올라 열리며 빛으로 빨아들인다
+      fx.tween(0.26, (p) => { g.position.lerpVectors(hit, up, ease.outQuad(p)); ball.open(ease.outBack(p)); }); this.turn({ yaw: -9, low: 0.4, push: 0.1, w: 5 }); const beamTo = () => (c.b.alpha > 0.02 ? c.center() : up);
+      fx.beam({ from: () => g.position, to: beamTo, color: '#ff4a3a', core: '#ffd0c4', width: 0.24, grow: 0.1, hold: 0.42, fade: 0.12, delay: 0.16, rough: 0.9 }); fx.light(up, '#ff6a5a', 1.6, 4, 0.7, { delay: 0.16 });
+      fx.emit({ n: 46, tile: T.glow, pos: cc, r: c.H * 0.42, to: up, attract: 26, drag: 3, life: [0.35, 0.55], delay: [0.18, 0.5], size: [0.12, 0.03], color: '#ffb0a0', color2: '#ff3a2a' });
+      c.u.uFlashCol.value.copy(rgb('#ff6a5a')); c.pose(W0 - 0.18, (m, p) => { m.flash = Math.min(1, p * 3); const e = ease.inCubic(p); m.scale *= 1 - e * 0.97; m.x += (up.x - c.home.x) * e; m.y += (up.y - c.home.y) * e; m.z += (up.z - c.home.z) * e; m.rot += e * 2.4; m.shadow *= 1 - e; }, { delay: 0.18, done: () => { c.b.alpha = 0; } });
+      fx.after(W0 + 0.02, () => { fx.tween(0.12, (p) => ball.open(1 - p)); fx.ring({ pos: up, color: '#ffffff', size: 0.9, dur: 0.25 }); fx.after(0.12, () => { this.say('ball', 'shut'); this.shake(0.12); drop(up); }); });
+    };
+    const rest = V(home.x, home.y + ball.R, home.z + 0.35);
+    const drop = (up) => { if (gone()) return;                                                                                       // 통통 튀며 내려앉기
+      this.cam({ at: V(rest.x, rest.y + 0.35, rest.z), k: 0.62, zoom: 1.75, rate: 2.6 }); this.turn({ yaw: -20, low: 0.6, push: 0.14, w: 3.4 }); fx.after(0.7, () => { if (!c.dead) this.turn({ yaw: 15, low: 0.66, push: 0.2, w: 1.15 }); }); this.setDim(0.5); fx.tween(0.52, (p) => { const b = p < 0.55 ? 1 - ease.inQuad(p / 0.55) : Math.sin(((p - 0.55) / 0.45) * Math.PI) * 0.16; g.position.set(lerp(up.x, rest.x, Math.min(1, p * 1.6)), rest.y + (up.y - rest.y) * b, lerp(up.z, rest.z, Math.min(1, p * 1.6))); g.rotation.x = 0.1 * (1 - p); }, () => { g.position.copy(rest); g.rotation.x = 0; wobble(0); });
+      fx.after(0.29, () => { this.say('ball', 'bounce'); this.shake(0.1); fx.ring({ pos: V(rest.x, home.y + 0.03, rest.z), color: '#ffffff', size: 0.9, dur: 0.35, ground: true }); fx.emit({ n: 7, tile: T.smokeA, add: 0, pos: V(rest.x, home.y + 0.05, rest.z), shape: 'ring', r: 0.3, out: [0.5, 1], life: [0.3, 0.5], size: [0.08, 0.24], alpha: 0.5, color: '#ffffff', drag: 3 }); });
+    };
+    const wobble = (n) => {
+      if (gone()) return; if (n >= 3) { fx.after(0.18, () => gone() || (success ? caught() : escape())); return; } onShake && onShake(n + 1); const s = n % 2 ? -1 : 1; this.stage.padPulse(0, 0.6);
+      fx.tween(0.5, (p) => { const w = Math.sin(p * TAU) * Math.exp(-p * 1.6) * (0.55 + n * 0.12) * s; g.rotation.z = w; g.position.x = rest.x - w * ball.R * 0.9; ball.button.value = Math.max(0, Math.sin(p * Math.PI)); }, () => { g.rotation.z = 0; g.position.x = rest.x; ball.button.value = 0; fx.after(0.27, () => wobble(n + 1)); });
+      fx.emit({ n: 4, tile: T.spark, pos: V(rest.x + s * 0.3, rest.y - 0.2, rest.z + 0.1), dir: V(s, 0.9, 0.2), cone: 0.5, speed: [1, 2], stretch: 0.05, life: [0.2, 0.35], size: [0.06, 0.02], color: '#fff2a8' });
+    };
+    const caught = () => {                                                                                       // 딸깍! 별이 터지며 포획 성공
+      const at = V(rest.x, rest.y + 0.1, rest.z); fx.flare({ pos: at, color: master ? '#ff9ae8' : '#ffe27a', size: 1.9, dur: 0.5 }); this.say('ball', 'click'); this.shake(0.2); fx.ring({ pos: at, color: '#ffe27a', size: 1.9, dur: 0.6 }); fx.ring({ pos: V(rest.x, home.y + 0.03, rest.z), color: '#ffffff', size: 2.2, dur: 0.7, ground: true });
+      for (let i = 0; i < 3; i++) fx.emit({ n: 1, exact: true, tile: T.star5, add: 0, pos: V(at.x, at.y + 0.2, at.z), vel: V((i - 1) * 1.15, 2.7 - Math.abs(i - 1) * 0.4, 0.4), grav: 4.4, life: 0.95, size: [0.16, 0.24], sizeVar: 0, color: '#ffe14d', spin: [2, 3], rot: 0, fadeOut: 0.25 });
+      fx.emit({ n: 44, tile: [T.star4, T.glow], pos: at, out: [1.4, 3.6], up: 1.6, grav: 3, drag: 1.4, life: [0.6, 1.1], size: [0.15, 0.02], colors: ['#ffe27a', '#ffffff', '#ff9ad0', '#8fe0ff'], spin: [1, 4] }); fx.light(at, '#ffe9a0', 1.8, 5, 0.8);
+      fx.tween(0.5, (p) => { g.position.y = rest.y + Math.sin(p * Math.PI) * 0.12; }); fx.after(0.95, () => { this.camReset(3); this.setDim(1); clean(); onResult && onResult(true); });
+    };
+    const escape = () => {                                                                                       // 뻥! 튀어나옴
+      const at = V(rest.x, rest.y, rest.z); this.say('ball', 'pop'); ball.open(1); fx.flare({ pos: at, color: '#ffffff', size: 2.2, dur: 0.35 }); fx.ring({ pos: at, color: '#ff7a6a', size: 2.2, dur: 0.45, fill: 0.4 }); this.shake(0.4); this.camReset(5); this.setDim(1); fx.light(at, '#ffffff', 1.8, 5, 0.4);
+      fx.emit({ n: 26, tile: [T.glow, T.spark], pos: at, out: [2, 4.5], drag: 2, life: [0.3, 0.6], size: [0.13, 0.02], color: '#ffd0c4', color2: '#ff5a4a' }); c.b.alpha = 1; this.weak = { c, t: 0 };
+      c.pose(0.42, (m, p) => { m.flash = 1 - p; m.scale *= 0.15 + 0.85 * ease.outBack(p); m.y += Math.sin(p * Math.PI) * 0.35; }, { done: () => c.u.uFlashCol.value.set(1, 1, 1) }); fx.tween(0.3, (p) => { g.scale.setScalar(1 - p); g.position.y = rest.y + p * 0.5; }, () => { clean(); onResult && onResult(false); });
+    };
+  }
+
+  // ---- 카메라 --------------------------------------------------------------
+  _camera(dt) {
+    const w = this.w, h = this.h, A = this.area || { top: 0, bottom: h }, N = this.areaNow || (this.areaNow = { ...A }), q = 1 - Math.exp(-dt * 7); const D = this.drop || 0; N.top += (A.top + D - N.top) * q; N.bottom += (A.bottom + D - N.bottom) * q; if (this.fitT) this.fit += (this.fitT - this.fit) * (1 - Math.exp(-dt * 3)); if (this.ally) this.ally.b.scale += ((this.ally.fitT || 1) - this.ally.b.scale) * q;
+    const rh = Math.max(150, N.bottom - N.top), L = this._lens(w, rh, this.fit), asp = L.asp, s = this.shot, t = this.shotT, r = 1 - Math.exp(-t.rate * dt); for (const k of ['x', 'y', 'z', 'k', 'zoom', 'roll']) s[k] += (t[k] - s[k]) * r;
+    const o = this.orb, g = this.orbT, ew = Math.exp(-g.w * dt); for (const k in o.v) { const d = o[k] - g[k], c = (o.v[k] + g.w * d) * dt; o[k] = g[k] + (d + c) * ew; o.v[k] = (o.v[k] - g.w * c) * ew; }   // 부드럽게 출발해 부드럽게 멈춘다
+    const { cy, cz, ly } = L, vt = L.vt / s.zoom, cam = this.camera, side = Math.min(1, Math.abs(o.yaw) * 3.8), k = Math.min(0.94, s.k * (1 + 0.45 * side));   // 옆으로 돌수록 주인공을 더 가운데로
+    cam.position.set(s.x * k * 0.35 + Math.sin(this.time * 0.23) * 0.05, cy + (s.y - ly) * k * 0.12 + Math.sin(this.time * 0.31) * 0.03, cz); const lk = _v.set(s.x * k, lerp(ly, s.y, k), s.z * k * 0.6);
+    const yaw = o.yaw + (this.calm ? 0 : Math.sin(this.time * 0.26) * 0.022), cs = Math.cos(yaw), sn = Math.sin(yaw), near = 1 - o.push, dx = (cam.position.x - lk.x) * near, dz = (cam.position.z - lk.z) * near;
+    cam.position.x = lk.x + dx * cs + dz * sn; cam.position.z = lk.z + dz * cs - dx * sn; cam.position.y = Math.max(0.7, lk.y + (cam.position.y - lk.y) * near); cam.position.y += o.low > 0 ? (0.8 - cam.position.y) * o.low : -o.low * 1.8;
+    this.trauma = Math.max(0, this.trauma - dt * 1.55); const tr = this.trauma * this.trauma, tm = this.time * 1.0 + performance.now() * 0.001; if (tr > 0.0005) { cam.position.x += Math.sin(tm * 71) * tr * 0.34; cam.position.y += Math.sin(tm * 83 + 1) * tr * 0.3; lk.x += Math.sin(tm * 67 + 2) * tr * 0.2; lk.y += Math.sin(tm * 59 + 4) * tr * 0.2; }
+    cam.up.set(Math.sin(s.roll + Math.sin(tm * 47) * tr * 0.03), Math.cos(s.roll), 0); cam.lookAt(lk); cam.fov = (Math.atan(vt) * 360) / Math.PI; cam.aspect = asp; cam.setViewOffset(w, rh, 0, -N.top, w, h); cam.updateMatrixWorld();
+  }
+
+  // ---- 매 프레임 ------------------------------------------------------------
+  // real: 실제로 흐른 시간. 히트스톱/슬로모션은 장면 시간(dt)에만 적용된다.
+  tick(real) {
+    let dt = real; if (this.stop > 0) { this.stop -= real; dt = 0; } else if (this.slowT > 0) { this.slowT -= real; dt = real * this.slow; }
+    this.time += dt; U.uTime.value = this.time % 600; this.dim += (this.dimT - this.dim) * (1 - Math.exp(-real * (this.dimT > this.dim ? 3.6 : 9)));   // 어두워질 땐 빠르게, 밝아질 땐 천천히
+    U.uDim.value = this.dim * this.env;
+    this.fx.update(dt, this.time); for (const c of [this.enemy, this.ally]) if (c) c.update(dt, this.camera, real); this._weakTick(dt); this.stage.update(dt, this.calm); this._camera(real);
+  }
+  render() { this.renderer.info.reset(); this.post.render(this.scene, this.camera); }
+
+  _loop(now) {
+    requestAnimationFrame(this._loop); const gap = now - this._last; if (gap <= 0) return;
+    // 문제를 읽는 동안은 30fps(창이 떠 있으면 20fps)로 쉬어 배터리와 발열을 줄인다. 연출 중엔 60fps.
+    if (!this._mt || now - this._mt > 400) { this._mt = now; this._modal = !!document.querySelector('.modal:not(.hidden), #profile-overlay'); }
+    const ov = this.orb.v, busy = this.busyT > 0 || this.stop > 0 || this.trauma > 0.01 || Math.abs(ov.yaw) + Math.abs(ov.low) > 0.05, min = busy ? 0 : this._modal ? 48 : 31; if (gap < min) return;
+    this._last = now; const real = Math.min(gap / 1000, 0.1); this.busyT = Math.max(0, this.busyT - real); if (busy && this._wasBusy) this.quality.frame(gap); this._wasBusy = busy;
+    this.tick(real); this.render();
   }
 }
-
-function easeOutBack(p) { const c = 1.70158, c3 = c + 1; return 1 + c3 * Math.pow(p - 1, 3) + c * Math.pow(p - 1, 2); }
-function easeOutQuad(p) { return 1 - (1 - p) * (1 - p); }
+const _v = V(0, 0, 0);
