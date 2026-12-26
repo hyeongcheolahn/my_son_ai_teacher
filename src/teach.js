@@ -13,7 +13,7 @@ const md = (s) => esc(s).replace(/\[\[(.+?)\]\]/g, '<b class="td-ans">$1</b>').r
 
 // 화면 글 → 읽어 주는 말: 기호는 말로 바꾸고 그림 글자는 뺀다.
 export function speakable(text) {
-  return String(text).replace(/\[\[|\]\]|\*/g, '').replace(/‘([-+×÷=])’/g, (_, c) => ({ '+': '더하기 표시', '-': '빼기 표시', '×': '곱하기 표시', '÷': '나누기 표시', '=': '등호' }[c])).replace(/[\p{Extended_Pictographic}\u200d\ufe0f‘’“”●○]/gu, '')
+  return String(text).replace(/\[\[|\]\]|\*/g, '').replace(/[①②③]번?/g, (c) => `${'①②③'.indexOf(c[0]) + 1}번`).replace(/‘([-+×÷=])’/g, (_, c) => ({ '+': '더하기 표시', '-': '빼기 표시', '×': '곱하기 표시', '÷': '나누기 표시', '=': '등호' }[c])).replace(/[\p{Extended_Pictographic}\u200d\ufe0f‘’“”●○]/gu, '')
     .replace(/(\d+|[☐□])\s*=\s*\?/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} 얼마일까요?`)
     .replace(/(\d+|[☐□])\s*=\s*/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} `)
     .replace(/^[\s\S]*$/, boxed).replace(/×/g, ' 곱하기 ').replace(/÷/g, ' 나누기 ').replace(/ \+ /g, ' 더하기 ').replace(/ [-－] /g, ' 빼기 ')
@@ -211,7 +211,7 @@ function arithCard({ op: o, a, b, answer }, step2, reveal) {
 // ── 다른 과목: 문제마다 달린 힌트(h)와 이유(x) ─────────────────────────
 function bankCard(q, step2, reveal, pair) {
   if (reveal) return card('💡 정답을 같이 봐요', q.pic ? `<div class="td-shape">${esc(q.pic)}</div>` : '', [`정답은 [[${q.answer}]]!`, q.x || q.h]);
-  return card('💡 힌트', '', [q.h || '문제를 소리 내어 읽고, 보기를 하나씩 넣어서 다시 읽어 봐.', step2 && (q.h2 || pair)]);   // h2: 그 문제만의 두 번째 힌트
+  return card(`💡 ${q.t || '힌트'}`, '', [q.h || '문제를 소리 내어 읽고, 보기를 하나씩 넣어서 다시 읽어 봐.', step2 && (q.h2 || pair)]);   // h2: 그 문제만의 두 번째 힌트
 }
 
 // 보기를 둘로 줄여 준다(정답 + 방금 고르지 않은 틀린 보기 하나). 자리는 문제마다 달라진다.

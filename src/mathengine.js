@@ -3,8 +3,9 @@
 // (예전: 정답률 기반으로 너무 빨리 진급 → 지금: 정답 개수 기반으로 천천히, 틀리면 진도 정지)
 import { SHAPE_STAGES, shapeQuestion } from './shapes.js';
 import { SKILLS, mathQuestion, storyQuestion, shuffle } from './mathq.js';
+import { askQuestion } from './askq.js';
 
-export { SKILLS, mathQuestion, storyQuestion };
+export { SKILLS, mathQuestion, storyQuestion, askQuestion };
 export const MATH_LEVELS = SKILLS.length;
 
 // 한 단계를 통과(진급)하는 데 필요한 "정답" 개수. (예전보다 약 3배 — 천천히 충분히 연습)
@@ -48,6 +49,9 @@ export function examPaper(n, make) {
   return out;
 }
 
+// 가장 많이 생각하는 문제(센 기술 도전)
+export function hardMath(idx, rng, name) { const r = rng(); return r < 0.35 ? askQuestion(idx, rng, name, 3, 3) : r < 0.8 ? storyQuestion(idx, rng, name, 3, 3) : mathQuestion(idx, rng, 3, null, name, 3); }
+
 export class MathEngine {
   constructor(state, rng = Math.random, name = '친구') {
     this.rng = rng;
@@ -65,11 +69,11 @@ export class MathEngine {
   currentSkill() { return SKILLS[this.state.current]; }
   skillsCount() { return SKILLS.length; }
 
-  // 다음 문제: 직전에 틀렸으면 같은 문제 재출제(진도 정지), 아니면 계산/이야기/도형·시계 섞어서
+  // 다음 문제: 직전에 틀렸으면 같은 문제 재출제(진도 정지), 아니면 도형·시계/묻고 생각하기/이야기/계산을 섞어서
   nextQuestion() {
     if (this._repeat) {
       const q = this._repeat; this._repeat = null;
-      return { ...q, choices: shuffle([...q.choices], this.rng) };
+      return q.keep ? q : { ...q, choices: shuffle([...q.choices], this.rng) };
     }
     return freshQuestion(this, () => this._make());
   }
@@ -77,8 +81,9 @@ export class MathEngine {
     let idx = this.state.current;
     if (this.state.current > 0 && this.rng() < 0.2) idx = Math.floor(this.rng() * this.state.current); // 복습
     const r = this.rng(), tier = this._tier(idx);
-    if (r < 0.2) return this.shapesQuestion();                          // 도형·시계
-    if (r < 0.62) return storyQuestion(idx, this.rng, this.name, tier); // 이야기(서술형)
+    if (r < 0.17) return this.shapesQuestion();                         // 도형·시계
+    if (r < 0.44) return askQuestion(idx, this.rng, this.name, tier);   // 묻고 생각하기(까닭·방법·추리)
+    if (r < 0.72) return storyQuestion(idx, this.rng, this.name, tier); // 이야기(서술형)
     return mathQuestion(idx, this.rng, tier, null, this.name);          // 계산
   }
   _tier(idx) { return tierOf(this.state, SKILLS[idx].id, idx); }
@@ -87,16 +92,16 @@ export class MathEngine {
     if (this._repeat) return this.nextQuestion();
     return freshQuestion(this, () => {
       const idx = lo + Math.floor(this.rng() * (hi - lo + 1)), r = this.rng(), at = { skillId: SKILLS[idx].id, skillIdx: idx };
-      if (r < 0.12) return { ...shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), this.rng, 3, this.name), ...at };
-      return r < 0.8 ? storyQuestion(idx, this.rng, this.name, 3) : mathQuestion(idx, this.rng, 3, null, this.name);
+      if (r < 0.1) return { ...shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), this.rng, 3, this.name), ...at };
+      if (r < 0.38) return askQuestion(idx, this.rng, this.name, 3, 2);
+      return r < 0.82 ? storyQuestion(idx, this.rng, this.name, 3) : mathQuestion(idx, this.rng, 3, null, this.name);
     });
   }
 
   // 센 기술 도전: 지금 단계(가끔 바로 앞 단계)에서 가장 많이 생각하는 문제만. 아직 배우지 않은 단계의 문제는 내지 않는다.
   hardQuestion(top = this.state.current) {
     return freshQuestion(this, () => {
-      const idx = top > 0 && this.rng() < 0.3 ? top - 1 : top;
-      return this.rng() < 0.75 ? storyQuestion(idx, this.rng, this.name, 3, 3) : mathQuestion(idx, this.rng, 3, null, this.name, 3);
+      return hardMath(top > 0 && this.rng() < 0.3 ? top - 1 : top, this.rng, this.name);
     });
   }
 
@@ -133,7 +138,8 @@ export class MathEngine {
     const top = this.state.current;
     return examPaper(n, () => {
       const idx = top > 0 && this.rng() < 0.35 ? Math.floor(this.rng() * (top + 1)) : top;
-      return this.rng() < 0.5 ? storyQuestion(idx, this.rng, this.name, 2) : mathQuestion(idx, this.rng, 2, null, this.name);
+      const r = this.rng();
+      return r < 0.2 ? askQuestion(idx, this.rng, this.name, 2) : r < 0.6 ? storyQuestion(idx, this.rng, this.name, 2) : mathQuestion(idx, this.rng, 2, null, this.name);
     });
   }
   passExam() {

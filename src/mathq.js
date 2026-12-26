@@ -50,9 +50,9 @@ export const fill = (t, v) => t.replace(/\{(\w)(?:\|([^|}]*)\|([^}]*))?\}/g, (_,
 // ☐를 ‘네모’라고 읽을 때 뒤따르는 조사도 맞춘다(☐이 → 네모가)
 export const boxed = (t) => t.replace(/[☐□](이|을|은|과|으로)(?=[\s.,?!]|$)/g, (_, j) => '네모' + { 이: '가', 을: '를', 은: '는', 과: '와', 으로: '로' }[j]).replace(/[☐□]/g, '네모');
 const pickOf = (r, arr) => arr[Math.floor(r() * arr.length)];
-function names(name, r) {
+export function names(name, r) {
   const N = callName(name), f = shuffle(FRIENDS.filter((x) => x !== N), r);
-  return { N, F: f[0], G: f[1] };
+  return { N, F: f[0], G: f[1], H: f[2] };
 }
 
 // ── 보기 만들기 ─────────────────────────────────────────────────────────
@@ -269,7 +269,7 @@ const CALC = {
 export function mathQuestion(idx, rng = Math.random, tier = 3, form = null, name = '친구', low = 1) {
   idx = Math.min(idx, SKILLS.length - 1);
   const skill = SKILLS[idx], op = skill.op, kinds = Object.keys(PLAN[idx].calc).filter((k) => PLAN[idx].calc[k] <= tier && PLAN[idx].calc[k] >= low);
-  if (form !== 'plain' && (low > 1 || rng() < 0.55)) {
+  if (form !== 'plain' && (low > 1 || rng() < 0.7)) {
     for (let i = 0; i < (low > 1 ? 40 : 12); i++) {
       const k = pickOf(rng, kinds), g = skill.gen(rng), who = names(name, rng), q = CALC[k](g, rng, op, idx, who);
       if (!q || (q.choices && new Set([q.ans, ...q.choices]).size !== 4)) continue;

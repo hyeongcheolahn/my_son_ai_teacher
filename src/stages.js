@@ -1,7 +1,7 @@
 // 부모 화면의 '학습 현황': 과목별 단계 기록을 보고, 시작할 단계를 직접 고른다.
 // 단계를 바꿔도 맞힌 기록·포켓몬·가방·졸업은 그대로다. '지금 단계'와 그 뒤 단계의 '끝냄' 표시만 바뀐다.
 import { SUBJECTS } from './creatures.js';
-import { MathEngine, SKILLS, NEED_PER_LEVEL, mathQuestion, storyQuestion, examPaper } from './mathengine.js';
+import { MathEngine, SKILLS, NEED_PER_LEVEL, mathQuestion, storyQuestion, askQuestion, examPaper } from './mathengine.js';
 import { SHAPE_STAGES, shapeQuestion } from './shapes.js';
 import { BankEngine } from './bankengine.js';
 import { RandomEngine } from './randomengine.js';
@@ -41,9 +41,9 @@ export function stageRows(state, subject) {
 // 그 단계에서 나오는 문제 보기(시계 그림이 있어야 하는 문제는 뺀다)
 export function stageSamples(subject, idx, name) {
   const r = Math.random; let i = 0;
-  const make = subject === 'math' ? [() => mathQuestion(idx, r, 2, null, name), () => storyQuestion(idx, r, name, 2), () => shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), r, 2, name)]
+  const make = subject === 'math' ? [() => mathQuestion(idx, r, 2, null, name), () => storyQuestion(idx, r, name, 2), () => askQuestion(idx, r, name, 2), () => shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), r, 2, name)]
     : subject === 'random' ? [() => new RandomEngine({ current: idx, levelCorrect: 6 }, r, name)._makeQ(false)] : [() => bankQuestion(buildBank(subject).levels[idx], r, 2, name, false)];
-  return examPaper(3, () => { const q = make[i % make.length](); if (q.clock) return null; i++; return q; });
+  return examPaper(Math.max(3, make.length), () => { const q = make[i % make.length](); if (q.clock) return null; i++; return q; });
 }
 
 // 화면 그리기. g: Game

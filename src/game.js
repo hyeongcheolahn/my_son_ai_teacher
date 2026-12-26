@@ -46,6 +46,8 @@ function shuffleArr(a) {
 }
 // 문제 글의 길이에 맞는 글씨 크기, 보기가 길면 한 줄에 하나씩
 const textSize = (t) => { const n = [...String(t)].length + 5 * (String(t).split('\n').length - 1); return n > 62 ? 'tiny long' : n > 34 ? 'tiny' : n > 12 || (n > 9 && /[가-힣]{3}/.test(t)) ? 'small' : ''; };
+// '\t'이 든 줄은 표처럼 칸을 맞춘다(그림그래프, 친구들의 말, 풀이 ①②③)
+const lined = (t) => t.replace(/(?:[^\n]*\t[^\n]*\n)+/g, (m) => `<span class="q-rows">${m.trim().split(/[\t\n]/).map((c) => `<i>${c}</i>`).join('')}</span>\n`);
 const longChoices = (cs) => ((cs || []).some((c) => String(c).length > 13) ? ' long' : '');
 const escapeText = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -514,7 +516,7 @@ export class Game {
   applyQuestionText(q, qEl = $('question'), base = '') {
     qEl.className = `${base} ${textSize(q.text)}`.trim();
     const sp = this.questionSpeak(q);
-    qEl.innerHTML = escapeText(q.text) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
+    qEl.innerHTML = lined(escapeText(q.text)) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
     if (sp) {
       qEl.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(sp.text, sp.lang); };
       if (sp.auto) setTimeout(() => { if (!this.exit.isOpen) speak(sp.text, sp.lang); }, 280);
@@ -1400,7 +1402,7 @@ export class Game {
       key, text: q.text, answer: q.answer,
       choices: [...q.choices], skillId: q.skillId, subject: q.subjectTag || this.state.currentSubject,
       ...(q.kind === 'clock' ? { kind: 'clock', clock: q.clock } : {}),    // 시계 그림도 함께 저장
-      ...Object.fromEntries(['say', 'form', 'meta', 'pic', 'x'].filter((k) => q[k]).map((k) => [k, q[k]])), // 읽어 줄 말, 틀렸을 때 보여 줄 까닭의 재료
+      ...Object.fromEntries(['say', 'form', 'meta', 'pic', 'x', 'keep'].filter((k) => q[k]).map((k) => [k, q[k]])), // 읽어 줄 말, 틀렸을 때 보여 줄 까닭의 재료
     });
     if (this.state.review.length > 40) this.state.review.shift(); // 너무 쌓이지 않게
     this.updateReviewBadge();
@@ -1437,7 +1439,7 @@ export class Game {
       return;
     }
     const item = session[this.reviewPos];
-    const choices = shuffleArr([...item.choices]);
+    const choices = item.keep ? item.choices : shuffleArr([...item.choices]);
     const isText = typeof item.answer !== 'number';
     body.innerHTML = `
       <div class="review-progress">${this.reviewPos + 1} / ${session.length}</div>
@@ -1512,7 +1514,7 @@ export class Game {
       return;
     }
     const item = this.examQs[this.examPos];
-    const choices = shuffleArr([...item.choices]);
+    const choices = item.keep ? item.choices : shuffleArr([...item.choices]);
     const isText = typeof item.answer !== 'number';
     const isClock = item.kind === 'clock';
     body.innerHTML = `
