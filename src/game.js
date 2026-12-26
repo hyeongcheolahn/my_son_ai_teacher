@@ -586,7 +586,7 @@ export class Game {
     if (correct) {
       this.state.totalCorrect++;
       if (this.enemy) this.enemy.q = null;   // 맞힌 문제는 이어 할 때 다시 내지 않는다
-      sfx.correct();
+      sfx.correct(); this.flying = performance.now();        // 공격이 끝날 때까지는 나가기 창이 '저장하는 중'이라고 보여 준다
       this.doAttack((same) => this.afterAnswer(promoted, true, same));
     } else {
       this.state.totalWrong++;
@@ -1011,6 +1011,7 @@ export class Game {
 
   afterAnswer(promoted, correct, sameBattle = true) {
     if (correct) { this.gainXp(2); this._award({}); } // 정답 → 경험치 + 업적 점검
+    this.flying = 0; if (this.exit.isOpen) this.exit.draw();
     this.refreshTop();
     if (!sameBattle) return; // 공격 도중 지방을 바꿨으면 새 배틀이 이미 문제를 내고 있다
     if (promoted) {
@@ -1129,9 +1130,9 @@ export class Game {
     // 잡은 포켓몬은 원래 지방 소속으로 저장(랜덤 모드에서도 도감/진화가 올바르게 동작)
     const subject = enemy.def.subject || this.state.currentSubject;
     this.addOwned(subject, enemy.def.id, false, enemy.lv || 1, enemy.shiny);          // 잡을 때의 레벨 그대로
+    const done = this.state.currentSubject; if (enemy.graduation) this.state.graduated[done] = true;      // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
     this.gainXp(3); // 배틀 승리 보너스(출전 포켓몬)
-    if (enemy.graduation) {                                             // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
-      const done = this.state.currentSubject; this.state.graduated[done] = true;
+    if (enemy.graduation) {
       this.showMessage(`👑 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
     } else if (enemy.shiny) {
       sfx.fanfare(); this.showMessage(`✨ 색이 다른 ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#fff29a', 2400);

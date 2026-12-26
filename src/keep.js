@@ -14,7 +14,13 @@ const isQ = (q) => !!q && !!q.text && (Array.isArray(q.choices) || !!q.kind);
 const ended = (f, match) => !!f.over || (!!f.trainer && !match) || (f.energy > 0 ? !num(f.turnsLeft) : !f.trainer && !f.caught && !num(f.throwsLeft));
 
 export class Keep {
-  constructor(game) { this.g = game; storage.beforeSave(() => this.write()); }
+  constructor(game) {
+    this.g = game; this.pending = null;                        // pending: 이어 하는 연출 중인 상대
+    storage.beforeSave(() => this.write());
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.calm()) storage.saveLocal(game.state); });
+  }
+  // 이어 하는 연출 중에 사람이 나갔다(다른 과목·창 닫기) → 멈춘 것이 아니므로 횟수에서 뺀다
+  calm() { const f = this.pending; this.pending = null; if (f && f === this.g.enemy && f.tries) f.tries--; return !!f; }
   get all() { const s = this.g.state; if (!s.battle || typeof s.battle !== 'object' || Array.isArray(s.battle)) s.battle = {}; return s.battle; }
 
   // ---- 적기 -----------------------------------------------------------------
@@ -30,9 +36,9 @@ export class Keep {
     };
   }
   // 다른 과목으로 떠난다: 적어 두고 자리를 비운다(늦게 끝나는 공격이 다음 배틀에 끼어들지 않는다)
-  leave() { if (this.g.enemy) this.played = true; this.write(); this.g.enemy = null; }
-  // 그 과목에서 싸우던 배틀을 버린다(부모가 단계를 바꾸면 새 단계의 상대부터)
-  drop(subject) { const g = this.g; if (g.enemy && g.enemy.at === subject) g.enemy = null; delete this.all[subject]; }
+  leave() { if (this.g.enemy) this.played = true; this.calm(); this.write(); this.g.enemy = null; }
+  // 그 과목에서 싸우던 배틀을 버린다(부모가 단계를 바꾸면 새 단계의 상대부터). 이미 볼에 들어간 포켓몬은 남겨 두었다가 데려온다
+  drop(subject) { const g = this.g, b = this.all[subject]; if (g.enemy && g.enemy.at === subject) g.enemy = null; this.pending = null; if (b && b.caught) b.graduation = false; else delete this.all[subject]; }
 
   // ---- 읽기 -----------------------------------------------------------------
   // 그 과목에서 기다리는 상대의 이름. 없으면 ''
@@ -57,10 +63,10 @@ export class Keep {
 
   // ---- 이어 하기 --------------------------------------------------------------
   back({ foe, match, combo }) {
-    const g = this.g, who = match ? match.o.name : foe.def.name; g.locked = true; foe.tries = (foe.tries || 0) + 1; g.enemy = foe; g.league.match = match; if (!this.played) g.bag.combo = combo;      // 연속 정답 수는 새로 열었을 때만 되살린다
+    const g = this.g, who = match ? match.o.name : foe.def.name; g.locked = true; foe.tries = (foe.tries || 0) + 1; this.pending = foe; g.enemy = foe; g.league.match = match; if (!this.played) g.bag.combo = combo;      // 연속 정답 수는 새로 열었을 때만 되살린다
     g.hud.show('battle'); g.scene.spawnEnemy(foe.def, (match && match.o.type) || foe.def.type); g.showEnemy(); g.refreshTop(); g.bag.closeCatch(); storage.save(g.state);
     g.showMessage(foe.caught ? `🎉 아까 잡은 ${who}!` : foe.energy <= 0 && !match ? `${C.josa(who, '을', '를')} 잡을 차례!` : `⚔️ ${C.josa(who, '과', '와')} 이어서 대결!`, '#ffd23f', 1500);
-    setTimeout(() => { if (g.enemy !== foe) return; this.go(foe); delete foe.tries; storage.saveLocal(g.state); }, foe.isLegendary ? 2300 : 1400);
+    setTimeout(() => { if (g.enemy !== foe) return; this.pending = null; this.go(foe); delete foe.tries; storage.saveLocal(g.state); }, foe.isLegendary ? 2300 : 1400);
   }
   // 멈췄던 곳: 쓰러뜨린 리그 상대 / 볼에 들어간 포켓몬 / 볼을 고르던 중 / 풀던 문제
   go(foe) {

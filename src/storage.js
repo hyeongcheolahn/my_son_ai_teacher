@@ -115,6 +115,8 @@ function read() {
 }
 
 let _pushT = null;
+// 이 창은 이제 저장하지 않는다(곧 다시 열린다)
+export function shut() { _shut = true; clearTimeout(_pushT); }
 // 서버에서 한 번이라도 성공적으로 받아왔는지 — true가 되기 전에는 서버로 올리지 않는다.
 let _pullOk = false;
 export function pullOk() { return _pullOk; }
@@ -128,6 +130,7 @@ export function beforeSave(fn) { _before = fn; }
 // 서버 데이터를 이 기기의 (오래된) 데이터로 덮어쓰는 사고를 막는다.
 export function saveLocal(state) {
   if (_shut) return;
+  if (outdated()) { shut(); location.reload(); return; }      // 다른 창이 더 나중에 저장했다 → 덮어쓰지 않고 새 기록으로 다시 연다
   try { if (_before) _before(); } catch (e) { console.error('배틀 적기 오류(무시):', e); }
   try { localStorage.setItem(saveKey(), JSON.stringify(state)); setLocalU(saveKey(), Date.now()); } catch {}
   _seen = localU(saveKey());
@@ -144,7 +147,7 @@ export function outdated() { const u = localU(saveKey()); return !!_id && u > 0 
 
 export function save(state, wait = 1200) {
   if (_shut) return;
-  saveLocal(state);
+  saveLocal(state); if (_shut) return;
   // ⚠️ 서버에서 한 번이라도 '성공적으로 받아온 뒤'에만 올린다.
   // (받아오기가 실패한 상태에서 올리면, 다른 기기의 최신 진도를 날릴 수 있다)
   if (syncOn() && _pullOk) {
@@ -156,14 +159,15 @@ export function save(state, wait = 1200) {
 
 // 학습 진도만 초기화. 보유 포켓몬·레벨·도감·가방은 그대로 유지한다.
 export function reset() {
-  const cur = read(); _shut = true; clearTimeout(_pushT);
+  const cur = read(); shut();
   const fresh = DEFAULT();
   fresh.owned = cur.owned || [];          // 잡은 포켓몬 + 레벨/경험치 유지
   fresh.activeUid = cur.leadUid || cur.activeUid || null;
   fresh.uidSeq = cur.uidSeq || 1;
   fresh.dexSeen = cur.dexSeen || {};       // 도감 기록 유지
   fresh.dexCaught = cur.dexCaught || {};
-  for (const k of ['items', 'itemsFound', 'bagSeen']) if (cur[k] != null) fresh[k] = cur[k];   // 가방 유지
+  for (const k of ['items', 'itemsFound', 'bagSeen', 'dexShiny', 'shinyWait']) if (cur[k] != null) fresh[k] = cur[k];   // 가방, 색이 다른 포켓몬 기록 유지
+  for (const [k, b] of Object.entries(cur.battle || {})) if (b && b.caught) fresh.battle[k] = { ...b, graduation: false };   // 볼에 들어갔는데 아직 데려오지 않은 포켓몬도 유지
   try { localStorage.setItem(saveKey(), JSON.stringify(fresh)); setLocalU(saveKey(), Date.now()); } catch {}
   const id = activeProfileId();
   if (syncOn() && id) pushSaveId(id, fresh, Date.now());

@@ -13,9 +13,10 @@ if ('serviceWorker' in navigator) {
 try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch {}
 
 // 다른 창이나 복구 도구가 더 나중에 저장했으면, 다시 보게 된 이 창은 옛 기록이다 → 옛 기록으로 덮어쓰기 전에 새로 연다.
-const reopen = () => { if (!document.hidden && window.__game && storage.outdated()) location.reload(); };
+const reopen = () => { if (!document.hidden && window.__game && storage.outdated()) { storage.shut(); location.reload(); } };
 document.addEventListener('visibilitychange', reopen);
 window.addEventListener('pageshow', reopen);
+window.addEventListener('storage', reopen);          // 창 두 개를 나란히 볼 때: 다른 창이 저장하는 순간 알아챈다
 
 window.addEventListener('DOMContentLoaded', () => {
   // 사파리 창으로 쓰면 한동안 안 썼을 때 저장 데이터가 지워질 수 있어 설치 안내를 띄운다.

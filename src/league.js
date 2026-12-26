@@ -36,7 +36,11 @@ export class League {
   // ---- 들어오고 나가기 ---------------------------------------------------------
   // 과목을 옮기면 하던 대결을 그만둔다
   cancel() { this.match = this.resume = this.ending = null; const v = $('vs'); if (v) v.classList.remove('on'); }
-  open() { if (!this.isOpen || this.ending) return; if (this.match) this.pause(); else this.board(); }
+  open() {
+    const f = this.g.enemy; if (!this.isOpen || this.ending) return; if (this.match) { this.pause(); return; }
+    if (f && !f.over && (f.throwing || f.caught)) { this.g.showMessage('포켓몬을 데려온 다음에 가요!', '#ffd23f', 1500); return; }      // 볼이 날아가는 중에 떠나면 잡은 포켓몬을 놓친다
+    this.board();
+  }
   close() { $('league-modal').classList.add('hidden'); const r = this.resume; this.resume = null; if (r) r(); }
 
   // 졸업한 지방에 처음 왔을 때 한 번: 초대장
