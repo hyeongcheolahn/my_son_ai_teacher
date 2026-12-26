@@ -11,6 +11,7 @@ import { Post, AutoQuality, LEVELS } from './gfx/post.js';
 import { playMove } from './gfx/moves.js';
 import './gfx/moves2.js';
 import { playItem } from './gfx/itemfx.js';
+import { EggShow } from './gfx/eggfx.js';
 
 const ENEMY_POS = V(-1.5, PAD_Y, -2.9);    // 멀리 왼쪽 위
 const ALLY_POS = V(1.3, PAD_Y, 1.05);      // 가까이 오른쪽 아래
@@ -184,6 +185,9 @@ export class BattleScene {
   }
   _placeLater(def) { return (this.enemy = this._place(def, 'enemy')); }
   removeEnemy() { this.weak = null; if (this.enemy) { this.enemy.dispose(); this.enemy = null; } }
+
+  // 포켓몬 알을 상대 자리에 놓는다 → tap() 두드리기, hatch(def, done) 깨어나기, join(done) 내 곁으로
+  egg(type) { return new EggShow(this, type); }
 
   // 도망: 놀라 움찔 → 먼지를 일으키며 화면 밖으로 깡총깡총
   fleeEnemy(done) {

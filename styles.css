@@ -294,7 +294,7 @@ body {
 }
 .modal-box.start h1 { font-size: 40px; margin-bottom: 12px; }
 .modal-box.start p { opacity: .85; margin-bottom: 18px; font-size: 17px; }
-.modal-box h2 { margin-bottom: 18px; }
+.modal-box h2 { margin-bottom: 18px; word-break: keep-all; }
 .close-btn {
   position: sticky; bottom: -26px; margin: 18px -26px -26px; width: calc(100% + 52px);
   padding: 16px 28px; border: none; border-radius: 0 0 20px 20px; background: #2e3a63; color: #fff;
@@ -341,11 +341,20 @@ body {
 .secret .item-ic { filter: brightness(0) opacity(.42); }
 
 /* 이번 문제를 맞히면 아이템을 찾을 확률(문제창 오른쪽 위) */
-#find-chip {
-  position: absolute; top: -13px; right: 14px; padding: 3px 11px 4px; border: 2px solid rgba(255,255,255,.55); border-radius: 999px; background: linear-gradient(180deg, #4a3a9c, #2b1f66); color: #fff;
+#chips { position: absolute; top: -13px; right: 14px; display: flex; gap: 6px; }
+.chip {
+  position: relative; padding: 3px 11px 4px; border: 2px solid rgba(255,255,255,.55); border-radius: 999px; background: linear-gradient(180deg, #4a3a9c, #2b1f66); color: #fff;
   font-size: 13px; font-weight: 800; line-height: 1.2; cursor: pointer; box-shadow: 0 3px 8px rgba(0,0,0,.4);
 }
-#find-chip b { color: #ffb14a; margin-right: 6px; } #find-chip:active { transform: scale(.94); }
+#find-chip b { color: #ffb14a; margin-right: 6px; } .chip:active { transform: scale(.94); }
+/* 포켓몬 알: 앞으로 맞힐 문제 수 */
+#egg-chip { padding: 3px 11px 4px 32px; } #egg-chip img { position: absolute; left: 3px; bottom: 0; width: 28px; height: 28px; transform-origin: 50% 92%; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+#egg-chip.warm img { animation: egg-hop .5s .25s cubic-bezier(.3,1.6,.5,1); } #egg-chip.crack img { animation: egg-rock .9s .25s ease-in-out; } #egg-chip.soon { border-color: #ffe14d; } #egg-chip.soon img { animation: egg-rock 1.7s ease-in-out infinite; }
+#egg-chip::after { content: attr(data-say); position: absolute; left: 50%; bottom: calc(100% + 7px); transform: translateX(-50%); padding: 3px 12px 4px; border-radius: 999px; background: #fff3c4; color: #4a2f1a; font-size: 15px; font-weight: 900; white-space: nowrap; opacity: 0; pointer-events: none; }
+#egg-chip.crack::after { animation: egg-say 2.2s .25s ease-out; }
+@keyframes egg-hop { 40% { transform: translateY(-7px) rotate(-8deg) scale(1.12); } }
+@keyframes egg-rock { 0%, 60%, 100% { transform: rotate(0); } 10%, 30%, 50% { transform: rotate(-13deg); } 20%, 40% { transform: rotate(13deg); } }
+@keyframes egg-say { 0% { opacity: 0; transform: translate(-50%, 8px); } 10%, 82% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; } }
 /* 지금 쓰면 좋은 아이템(내 체력창 바로 옆, 문제가 큰 화면에서는 문제창 바로 위) */
 #quick-item {
   position: absolute; z-index: 4; left: calc(var(--ally-w, 160px) + 19px); bottom: calc(var(--quiz-h, 230px) + 7px); width: 58px; padding: 4px 0 5px; border: 2px solid #7dffae; border-radius: 16px; background: linear-gradient(180deg, rgba(38,92,74,.96), rgba(16,44,40,.97)); color: #fff; cursor: pointer;
@@ -359,6 +368,24 @@ body {
 .slim #quick-item { left: 82px; bottom: calc(var(--quiz-h, 230px) + 5px); display: flex; align-items: center; gap: 3px; width: auto; padding: 0 7px 0 4px; border-radius: 999px; }
 .slim #quick-item .item-ic { width: 21px; height: 21px; margin: 0; } .slim #quick-item i { position: static; padding: 0; border: 0; background: none; } .slim #transform-btn { right: 88px; }
 .full #swap-btn, .full #quick-item, .full #transform-btn { display: none; }
+
+/* ---- 포켓몬 알 ---- */
+/* 알 장면: 정보창을 치우고 무대 전체를 두드릴 수 있게 */
+.hatching .mon-panel, .hatching #quick-item { display: none; }
+#egg-tap { position: absolute; left: 0; right: 0; top: var(--top-h, 74px); bottom: 0; z-index: 8; border: 0; background: none; color: #fff; cursor: pointer; touch-action: manipulation; }
+#egg-tap span { position: absolute; left: 50%; bottom: calc(92px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: 94%; padding: 11px 24px 13px; border-radius: 22px; background: linear-gradient(180deg, #ffe98a, #ffb52e); color: #4a2f1a; box-shadow: 0 5px 0 #b9720f, 0 10px 26px rgba(0,0,0,.4); animation: egg-call 1s ease-in-out infinite; }
+#egg-tap b { display: block; font-size: clamp(20px, 5.6vw, 28px); font-weight: 900; } #egg-tap i { display: flex; justify-content: center; gap: 9px; margin-top: 7px; } #egg-tap u { width: 15px; height: 15px; border-radius: 50%; background: rgba(74,47,26,.28); } #egg-tap u.on { background: #e0452f; }
+@keyframes egg-call { 50% { transform: translateX(-50%) translateY(-5px); } }
+.egg-big { height: 170px; margin: 2px 0 6px; display: flex; align-items: center; justify-content: center; } .egg-big img { width: 160px; height: 160px; object-fit: contain; transform-origin: 50% 92%; filter: drop-shadow(0 8px 12px rgba(0,0,0,.45)); animation: egg-rock 3.4s 1s ease-in-out infinite; }
+.egg-big.k2 img, .egg-big.k3 img { animation-duration: 1.7s; } .egg-big.born img { animation: learn-hop .6s cubic-bezier(.3,1.6,.5,1) both; }
+.egg-mood { margin: 0 0 10px; font-size: 18px; font-weight: 800; line-height: 1.4; word-break: keep-all; } .egg-left { margin: 7px 0 0; font-size: 17px; font-weight: 700; word-break: keep-all; } .egg-left b { color: #ffe14d; font-size: 21px; } .egg-feel { margin: 5px 0 0; font-size: 15px; opacity: .85; }
+.egg-bar { height: 16px; border-radius: 9px; background: rgba(0,0,0,.45); overflow: hidden; box-shadow: 0 0 0 2px rgba(255,255,255,.18); } .egg-bar i { display: block; height: 100%; border-radius: 9px; background: linear-gradient(90deg, #ff9a3d, #ffe14d); }
+#egg-body h3 { margin: 20px 0 9px; font-size: 17px; } #egg-body h3 b { color: #ffe14d; } .egg-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.egg-grid div { position: relative; padding: 5px 2px 7px; border-radius: 14px; background: rgba(255,255,255,.09); font-size: 14px; font-weight: 800; text-align: center; } .egg-grid img { display: block; width: 58px; height: 58px; margin: 0 auto 2px; object-fit: contain; } .egg-grid .no { opacity: .5; } .egg-grid .no b { display: block; height: 58px; margin-bottom: 2px; font-size: 34px; line-height: 58px; } .egg-grid em { position: absolute; right: 7px; top: 4px; font-style: normal; font-size: 13px; color: #ffe14d; }
+#born-modal { background: rgba(6,9,24,.45); backdrop-filter: none; -webkit-backdrop-filter: none; align-items: flex-end; } #born-modal .modal-box { text-align: center; margin-bottom: 4vh; } #born-body h2 { margin: 0 0 4px; } #born-body h2 small { font-size: .66em; opacity: .85; } #born-body p { margin: 5px 0; font-size: 17px; font-weight: 700; word-break: keep-all; } #born-body .egg-big { height: 130px; } #born-body .egg-big img { width: 126px; height: 126px; }
+.born-line { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0 2px; font-weight: 800; } .born-line span { display: flex; flex-direction: column; align-items: center; font-size: 14px; }
+#born-lead { margin: 12px auto; padding: 14px 26px; font-size: clamp(19px, 5.5vw, 25px); white-space: nowrap; } .born-line img { width: 50px; height: 50px; object-fit: contain; filter: brightness(0) invert(1) opacity(.55); }
+#dex-egg { display: block; width: 100%; margin: 0 0 12px; }
 
 /* 아이템 발견: 튀어나와 이름을 보여 주고 가방으로 날아간다(가로·세로를 따로 움직여 포물선이 된다) */
 .loot { position: absolute; z-index: 9; width: 0; height: 0; pointer-events: none; animation: loot-x .62s var(--hold, 900ms) cubic-bezier(.35,0,.7,1) both; }
@@ -774,6 +801,7 @@ body {
 /* 키가 작은 폰: 시계와 문제 글을 줄여 포켓몬이 보이게 */
 @media (orientation: portrait) and (max-height: 620px) { #exit-modal { padding: 8px 14px; } #exit-modal .modal-box { max-height: 97vh; padding: 14px 16px 12px; } #exit-title { font-size: 25px; } #exit-mons { margin: 8px 0; } #exit-mons img { width: 80px; height: 80px; } #exit-stat { margin: 8px 0 10px; } .exit-acts .report-btn { margin-top: 11px; padding: 11px 10px; } #exit-tip { margin-top: 9px; }
   #quiz .clock-canvas { width: 126px; height: 126px; } #question { font-size: 29px; } }
+@media (orientation: portrait) and (max-height: 620px) { #born-modal { padding: 8px 14px; } #born-modal .modal-box { max-height: 97vh; padding: 12px 16px 14px; margin-bottom: 0; } #born-body .egg-big { height: 104px; } #born-body .egg-big img { width: 102px; height: 102px; } #born-lead { margin: 9px auto; } .egg-big { height: 130px; } .egg-big img { width: 122px; height: 122px; } }
 /* 화면이 아주 좁아도 위쪽 단추 다섯 개가 한 줄에 들어가게 */
 @media (max-width: 374px) {
   #swap-tip { font-size: 13px; } #swap-go { padding: 9px 18px 10px; font-size: 23px; } #party-grid { gap: 8px; } .party-cell { padding: 10px 1px; } #quick-item { left: calc(var(--ally-w, 150px) + 15px); width: 52px; } #transform-btn { right: 6px; padding: 5px 9px 7px; }
@@ -790,7 +818,7 @@ body {
   .type-badge, .turns-badge { font-size: 16px; margin-top: 9px; }
   #transform-btn { font-size: 18px; bottom: calc(var(--quiz-h, 230px) + 26px); } #transform-btn .tf-ic { font-size: 36px; }
   .dmg { font-size: 72px; } .dmg.big { font-size: 96px; } .dmg.weak { font-size: 54px; }
-  #find-chip { font-size: 18px; top: -18px; right: 26px; padding: 5px 16px 6px; } #quick-item { width: 80px; } #quick-item .item-ic { width: 50px; height: 50px; } #quick-item span, #quick-item i { font-size: 14px; }
+  #chips { top: -18px; right: 26px; gap: 9px; } .chip { font-size: 18px; padding: 5px 16px 6px; } #egg-chip { padding-left: 45px; } #egg-chip img { width: 40px; height: 40px; } #quick-item { width: 80px; } #quick-item .item-ic { width: 50px; height: 50px; } #quick-item span, #quick-item i { font-size: 14px; }
   .ball { width: 96px; padding: 9px 2px 7px; } .ball .item-ic { width: 62px; height: 62px; } .ball span, .ball i { font-size: 14px; } .ball b { font-size: 20px; } #ball-row { gap: 12px; }
   #razz-btn { font-size: 16px; padding: 9px 18px 9px 10px; } #razz-btn .item-ic { width: 46px; height: 46px; } #razz-btn b { font-size: 18px; } #catch-btn { font-size: 26px; } #catch-btn small { font-size: 15px; }
   #swap-btn { font-size: 18px; padding: 5px 16px 6px; bottom: calc(100% - 11px); } #swap-tip { font-size: 18px; } #swap-tip .lg-type { font-size: 16px; } #swap-row { gap: 12px; } #swap-row .lg-pick { flex-basis: 124px; } #swap-row .lg-mini { width: 74px; height: 74px; } #swap-row .lg-pick b { font-size: 16px; } #swap-row .lg-pick span, #swap-row .lg-pick em, #swap-row .lg-type { font-size: 14px; }
@@ -804,6 +832,8 @@ body {
   #question { font-size: 24px; margin-bottom: 8px; }
   #choices { grid-template-columns: repeat(4, 1fr); max-width: 780px; }
   #exit-modal .modal-box { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; align-items: center; max-width: 720px; max-height: 94vh; padding: 14px 20px; } #exit-title, #exit-msg, #exit-mons, #exit-stat { grid-column: 1; } #exit-next, .exit-acts, #exit-tip { grid-column: 2; } #exit-next { grid-row: 1 / 3; }
+  #egg-tap span { left: auto; right: 14px; bottom: calc(74px + env(safe-area-inset-bottom)); transform: none; padding: 8px 18px 10px; animation: none; } #egg-tap b { font-size: 19px; }
+  #born-modal { align-items: center; } #born-modal .modal-box { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; align-items: center; max-width: 660px; max-height: 94vh; margin: 0; padding: 12px 20px; } #born-body { grid-row: 1 / 3; } #born-body .egg-big { height: 92px; margin: 0; } #born-body .egg-big img { width: 90px; height: 90px; } #born-body h2 { font-size: 21px; } .born-line img { width: 40px; height: 40px; } #born-lead { align-self: end; } #born-bag { align-self: start; }
   #exit-title { font-size: 25px; } #exit-msg { font-size: 17px; } #exit-mons { margin: 6px 0; } #exit-mons img { width: 78px; height: 78px; } #exit-stat { margin: 4px 0 0; } .exit-acts { grid-row: 3; } #exit-tip { grid-row: 4; margin-top: 8px; font-size: 12px; }
   .choice { font-size: 21px; padding: 10px; }
   #choices.clock, .trace-wrap { flex-direction: row; justify-content: center; gap: 18px; }
@@ -824,7 +854,7 @@ body {
 
 /* 화면 움직임을 줄이도록 설정한 기기: 흔들림·미끄러짐 없이 짧게 나타났다 사라지기만 한다 */
 @media (prefers-reduced-motion: reduce) {
-  .mon-panel.hit, .on .cut-lines, .on .cut-shine, #catch-dock, #swap-dock, .icon-btn.bump { animation: none; } #quick-item, #swap-btn.bad { animation: none; }
+  .mon-panel.hit, .on .cut-lines, .on .cut-shine, #catch-dock, #swap-dock, .icon-btn.bump { animation: none; } #quick-item, #swap-btn.bad, #egg-chip.soon img, #egg-tap span, .egg-big img { animation: none; }
   .loot { animation: calm-loot calc(var(--hold, 900ms) + .5s) linear forwards; } .loot-y, .loot-pic, .loot b, .loot-ray { animation: none; } @keyframes calm-loot { 0%, 100% { opacity: 0; } 14%, 82% { opacity: 1; } }
   .on .vs-side.foe, .on .vs-side.me, .on .vs-mark, .lg-cell.next, .lg-prize .lg-badge, .lg-prize i { animation: none; }
   .cut-band { transform: skewY(-7deg) scaleY(1); opacity: 0; } .cut-art, .cut-art.flip { transform: skewY(7deg); } .cut-text { transform: rotate(-7deg); }

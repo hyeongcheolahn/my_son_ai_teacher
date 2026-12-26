@@ -32,7 +32,7 @@ export class Swap {
   get isOpen() { return !!this.then; }
   // 배틀마다 먼저 나오는 포켓몬
   get leadUid() { const s = this.state; return this.next != null ? this.next : s.leadUid != null ? s.leadUid : s.activeUid; }
-  get live() { const f = this.g.enemy; return !!f && f.energy > 0; }
+  get live() { const f = this.g.enemy; return !!f && f.energy > 0 && !f.over; }
 
   // ---- 상성 -----------------------------------------------------------------
   // 이 포켓몬의 공격이 지금 상대에게 몇 배로 통하는지

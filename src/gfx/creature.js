@@ -2,7 +2,7 @@
 // 위치/자세는 home(제자리) + m(움직임 값)으로 매 프레임 다시 계산하므로, 연출이 겹쳐도 자리가 어긋나지 않는다.
 import * as THREE from 'three';
 import { U, FX_BLEND, GLOW_LAYER, rgb, clamp01, ease, TAU, V } from './common.js';
-import { DEX, artOf, artUrl, facesRight, plainArt } from '../data/dex.js';
+import { artOf, artUrl, facesRight, plainArt } from '../data/dex.js';
 import { TYPE_COLORS } from '../creatures.js';
 import { buildFallback } from './fallback.js';
 
@@ -120,7 +120,7 @@ export class Creature {
   }
 
   async _load() {
-    if (!(this.def.formArt != null || DEX[this.def.id])) return this._fallback();
+    if (!artUrl(this.artId)) return this._fallback();
     try { const t = await loadArt(this.artId); if (this.dead) return false; hold(this.artId, 1); this.held = this.artId; this._apply(t, this.def); this.loaded = true; return true; } catch { return this.dead ? false : this._fallback(); }
   }
   _apply(t, def) {

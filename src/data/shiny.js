@@ -2,7 +2,7 @@
 // 저장: state.shinyWait = 마지막으로 만난 뒤 싸운 횟수, state.dexShiny = { 잡아 본 종: true }, owned[].shiny
 export const SHINY_CATCH = 1.6, SHINY_TURNS = 3;      // 놓치면 속상하니 조금 더 잘 잡히고 조금 더 기다려 준다
 // 그림에서 색 차이가 거의 보이지 않는 종은 뺀다(보통 색과 견주어 고름)
-const ALIKE = new Set(['typhlosion', 'haunter', 'gengar', 'goldeen', 'aron', 'glalie', 'elekid', 'whiscash']);
+export const ALIKE = new Set(['typhlosion', 'haunter', 'gengar', 'goldeen', 'aron', 'glalie', 'elekid', 'whiscash', 'igglybuff']);
 const START = 20;                                     // 처음 한 번은 조금 빨리 만난다
 
 export const shinyChance = (wait) => 0.01 + 0.0006 * wait;

@@ -1,5 +1,7 @@
 // 종 id → 전국도감 번호. 진짜 포켓몬 공식 일러스트(PokéAPI)를 불러올 때 사용.
 // 이미지는 jsDelivr가 미러링하는 PokeAPI/sprites 저장소에서 로드(앞면 official-artwork).
+import { eggUrl } from './eggart.js';
+
 export const DEX = {
   // 관동(math)
   bulbasaur: 1, ivysaur: 2, venusaur: 3,
@@ -38,6 +40,7 @@ const FACES_RIGHT = new Set([
   'tyrunt', 'pyroar', 'helioptile', 'sliggoo', 'xerneas', 'cyndaquil', 'quilava', 'marill', 'wooper', 'granbull', 'misdreavus', 'qwilfish', 'shuckle', 'corsola', 'miltank',
   'blaziken', 'wurmple', 'cascoon', 'dustox', 'lombre', 'swalot', 'sealeo', 'absol', 'trapinch',
   'hitmonlee', 'crobat', 'umbreon', 'nosepass', 'mawile', 'cranidos', // 포켓몬 리그
+  'cleffa', 'wigglytuff', 'blissey', 'munchlax', // 알에서 태어나는 가족
   10034, 10196, 10197, 10065, // 메가 리자몽·거다이맥스 리자몽·거다이맥스 거북왕·메가 나무킹
 ]);
 
@@ -46,6 +49,7 @@ export const artOf = (def) => { const k = def.formArt != null ? def.formArt : de
 export const plainArt = (key) => (typeof key !== 'string' || !key.endsWith('*') ? key : /^\d/.test(key) ? parseInt(key, 10) : key.slice(0, -1));
 export const facesRight = (key) => FACES_RIGHT.has(plainArt(key));
 export function artUrl(key) {
+  if (typeof key === 'string' && key.startsWith('egg:')) { const [, type, crack] = key.split(':'); return eggUrl(type, +crack, 512); }      // 포켓몬 알(직접 그린 그림)
   const k = plainArt(key), n = typeof k === 'number' ? k : DEX[k];
   if (!n) return null;
   return `https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/sprites/pokemon/other/official-artwork/${k === key ? '' : 'shiny/'}${n}.png`;

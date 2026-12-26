@@ -14,7 +14,7 @@ const LIST = {
   ice: [['얼음뭉치:iceShard', '눈싸라기:powderSnow'], ['냉동빔:iceBeam', '얼어붙은바람:icyWind', '오로라빔:auroraBeam'], ['눈보라:blizzard', '냉동빔:iceBeam'], ['절대영도:*ice', '눈보라:blizzard'], ['고드름떨구기:icicleCrash', '얼어붙은바람:icyWind', '오로라빔:auroraBeam', '냉동펀치:icePunch']],
   psychic: [['염동력:confusion', '어시스트파워:confusion'], ['환상빔:psybeam', '사이코쇼크:psyshock'], ['사이코키네시스:psychic', '사이코쇼크:psyshock'], ['미래예지:*psychic', '사이코키네시스:psychic'], ['사념의박치기:zenHeadbutt', '사이코쇼크:psyshock']],
   dragon: [['용의숨결:dragonBreath', '회오리:twister'], ['드래곤클로:dragonClaw', '용의파동:dragonPulse'], ['역린:outrage'], ['용성군:*dragon'], ['드래곤다이브:dragonRush', '용의파동:dragonPulse', '드래곤클로:dragonClaw']],
-  normal: [['몸통박치기:tackle', '할퀴기:scratch', '전광석화:quickAttack', '에코보이스:echoVoice'], ['스피드스타:swift', '베어가르기:slash', '박치기:headbutt'], ['누르기:bodySlam', '하이퍼보이스:hyperVoice', '이판사판태클:doubleEdge'], ['기가임팩트:*normal', '파괴광선:*hyperBeam', '이판사판태클:doubleEdge', '폭음파:*boomburst', '하이퍼보이스:hyperVoice'], ['이판사판태클:doubleEdge', '트라이어택:triAttack', '누르기:bodySlam', '하이퍼보이스:hyperVoice', '스피드스타:swift', '박치기:headbutt', '돌진:headbutt']],
+  normal: [['몸통박치기:tackle', '할퀴기:scratch', '전광석화:quickAttack', '에코보이스:echoVoice', '힘껏치기:headbutt'], ['스피드스타:swift', '베어가르기:slash', '박치기:headbutt'], ['누르기:bodySlam', '하이퍼보이스:hyperVoice', '이판사판태클:doubleEdge'], ['기가임팩트:*normal', '파괴광선:*hyperBeam', '이판사판태클:doubleEdge', '폭음파:*boomburst', '하이퍼보이스:hyperVoice'], ['이판사판태클:doubleEdge', '트라이어택:triAttack', '누르기:bodySlam', '하이퍼보이스:hyperVoice', '스피드스타:swift', '박치기:headbutt', '돌진:headbutt']],
   bug: [['벌레의저항:struggleBug', '벌레먹기:bugBite'], ['시그널빔:signalBeam', '벌레먹기:bugBite', '은빛바람:silverWind', '시저크로스:xScissor'], ['덤벼들기:lunge', '흡혈:leechLife', '시저크로스:xScissor', '시그널빔:signalBeam', '은빛바람:silverWind', '엄습하는일격:lunge'], ['벌레의야단법석:*bugRoar', '메가혼:*bug', '시저크로스:xScissor', '엄습하는일격:lunge'], ['은빛바람:silverWind', '흡혈:leechLife', '덤벼들기:lunge', '벌레의야단법석:bugBuzz', '유턴:uTurn', '연속자르기:furyCutter']],
   rock: [['돌떨구기:rockThrow', '떨어뜨리기:rockThrow'], ['록블라스트:rockBlast'], ['스톤샤워:rockSlide'], ['스톤에지:*rock'], ['원시의힘:ancientPower', '파워젬:powerGem']],
   ground: [['진흙뿌리기:mudSlap'], ['땅고르기:bulldoze'], ['대지의힘:earthPower'], ['지진:*ground'], ['구멍파기:dig', '10만마력:highHorsepower']],
@@ -49,6 +49,9 @@ function slot(d, i) { const T = TABLE[type(d.type)][i], c = (CODE.get(d.id) || '
 // 기술 단계: 아직 진화할 수 있으면 진화한 만큼, 다 자랐으면 레벨도 함께 본다(혼자인 포켓몬도 자란다)
 export function rankOf(d, lv = 1) { return d.isLegendary ? 3 : d.evolvesToId ? Math.min(3, d.stage || 1) : Math.max(d.stage || 1, lv >= 12 ? 3 : lv >= 5 ? 2 : 1); }
 
+// 진화할 수 있는 레벨. 알에서 태어난 포켓몬(born: 태어난 레벨)은 아기일 때 조금 더 함께 지낸 다음 진화한다
+export const evoLevel = (o, d) => (d.stage === 1 ? Math.max(5, (o.born || 0) + 2) : Math.max(12, (o.born || 0) + 6));
+
 // 지금 쓸 수 있는 기술 { rank, atk: 보통 공격, fin: 필살기 }. 둘 다 새로 배운 것이 앞에 온다.
 // o: { lv, form, tera }, d: 기본 모습의 def(진화 단계와 타입). foe면 Z·다이맥스는 쓰지 않는다
 export function kit(o, d, foe = false) {
@@ -71,7 +74,7 @@ export const fresh = (now, old) => { const has = new Set(old.map((m) => m.name))
 // 다음에 배울 기술 { when: 언제, lv: 필요한 레벨, atk, fin }. 더 없으면 null. next: 진화하면 될 모습의 def
 export function nextMoves(o, d, next) {
   const now = kit(o, d), gain = (s, e) => { const k = kit(s, e), a = fresh(k.atk, now.atk)[0], f = fresh(k.fin, now.fin)[0]; return a || f ? { atk: a, fin: f } : null; };
-  if (next) { const g = gain(o, next); return g && { when: '진화하면', to: next, lv: d.stage === 1 ? 5 : 12, ...g }; }
+  if (next) { const g = gain(o, next); return g && { when: '진화하면', to: next, lv: evoLevel(o, d), ...g }; }
   let s = { lv: o.lv, form: o.form, tera: o.tera };
   for (const [lv, f] of ahead(d)) {
     if ((f === 'mega' && s.form) || (f === 'gmax' && s.form === 'gmax') || (f === 'tera' && s.tera) || (!f && s.lv >= lv)) continue;

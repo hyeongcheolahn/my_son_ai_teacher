@@ -165,6 +165,14 @@ const CUE = {
   evolve: (a, t, v) => { const d = Math.max(0.6, Math.min(4, v || 2)); air(a, t, d, { f0: 260, f1: 3800, q: 1.2, vol: 0.2, rise: d * 0.8 }); many(Math.round(d * 6), (i, p) => note(a, t + p * d * 0.94, 0.3, { f0: 330 * Math.pow(2, p * 2 + (i % 3) * 0.25), type: 'triangle', vol: 0.05 + p * 0.04 })); },
   learn: (a, t) => { [[0, 587], [0.1, 740], [0.2, 880], [0.36, 740], [0.46, 1175]].forEach(([at, f], i) => { note(a, t + at, i === 4 ? 0.9 : 0.2, { f0: f, type: 'triangle', vol: 0.22, rise: 0.005 }); note(a, t + at, i === 4 ? 0.7 : 0.14, { f0: f / 2, type: 'square', vol: 0.05, rise: 0.005 }); }); many(6, (i) => note(a, t + 0.5 + i * 0.05, 0.4, { f0: 2349 * Math.pow(1.12, i), type: 'triangle', vol: 0.04 })); },     // 새 기술을 배웠다
   shiny: (a, t) => { many(12, (i) => note(a, t + i * 0.045, 0.34, { f0: 1760 * Math.pow(2, [0, 4, 7, 12, 7, 12, 16, 19, 16, 19, 24, 28][i] / 12), type: 'triangle', vol: 0.075, rise: 0.003 })); [2637, 3322, 3951].forEach((f, i) => note(a, t + 0.56 + i * 0.03, 1.1, { f0: f, type: 'triangle', vol: 0.09, rise: 0.004 })); air(a, t + 0.5, 0.8, { type: 'highpass', f0: 6200, f1: 8600, vol: 0.06, rise: 0.1 }); },     // 색이 다른 포켓몬: 또르르 반짝
+  crack: (a, t, v = 1) => {                                                                                             // 알을 톡 두드려 금이 간다
+    note(a, t, 0.08, { f0: 1180 + v * 170, f1: 480, type: 'triangle', vol: 0.42, rise: 0.001 }); note(a, t, 0.12, { f0: 250, f1: 120, type: 'triangle', vol: 0.32, rise: 0.001 });
+    many(3 + v * 2, (i) => air(a, t + 0.03 + i * 0.026, 0.03, { type: 'highpass', f0: jit(3400, 0.5), vol: 0.2, rise: 0.001 }));
+  },
+  hatch: (a, t) => {                                                                                                    // 알에서 빛이 새어 나오다가(0.95초 뒤 burst) 아기가 삐약
+    air(a, t, 0.95, { f0: 380, f1: 4200, q: 1.2, vol: 0.17, rise: 0.8 }); note(a, t, 0.95, { f0: 118, f1: 236, type: 'sawtooth', vol: 0.045, rise: 0.8, vib: 9, rate: 18 });
+    many(11, (i, p) => note(a, t + p * 0.86, 0.26, { f0: 523 * Math.pow(2, p * 1.6 + (i % 3) * 0.25), type: 'triangle', vol: 0.05 + p * 0.05 })); [[1.62, 1250, 1900], [1.8, 1500, 2350]].forEach(([at, f, g]) => note(a, t + at, 0.14, { f0: f, f1: g, vol: 0.16, rise: 0.02 }));
+  },
   burst: (a, t) => { boom(a, t, 0.75); many(6, (i) => note(a, t + i * 0.03, 0.9, { f0: [784, 988, 1175, 1568, 1976, 2349][i], type: 'triangle', vol: 0.07 })); },
   ball: (a, t, v) => ({
     hit: () => { note(a, t, 0.08, { f0: 900, f1: 420, type: 'triangle', vol: 0.3, rise: 0.002 }); air(a, t, 0.05, { type: 'highpass', f0: 2400, vol: 0.2, rise: 0.002 }); note(a, t + 0.16, 0.5, { f0: 1500, f1: 260, vol: 0.13, vib: 60, rate: 17, rise: 0.05 }); air(a, t + 0.16, 0.5, { f0: 2600, f1: 500, q: 1.5, vol: 0.2, rise: 0.06 }); },   // 딱! 하고 열려 빨아들인다
