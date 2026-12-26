@@ -20,6 +20,7 @@ export class Egg {
     this.run = null;                 // 지금 하고 있는 알 장면(지방을 바꾸면 비워진다)
     this.seen = null;                // 이미 알을 살핀 배틀
     this.news = '';                  // 다음 문제를 낼 때 알 단추가 보여 줄 움직임
+    this.gave = false;               // 게임을 시작하면서 방금 첫 알을 맡겼다
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('egg-chip', () => { sfx.tap(); this.open(); }); on('dex-egg', () => { sfx.tap(); this.open(); }); on('egg-tap', () => this.tap());
     this.chip();
@@ -46,7 +47,7 @@ export class Egg {
   // 게임을 시작할 때: 다 된 알이 기다리면 먼저 깨운다(이어 할 배틀이 있으면 busy → 그 배틀이 끝난 다음에). 알을 받은 적이 없으면 오박사님이 첫 알을 맡긴다
   gift(done, busy) {
     const s = this.state, e = this.egg; if (e && e.n >= e.need && !busy) { this.hatch(done); return; } if (s.hatched || (s.totalCorrect || 0) < FIRST) { done(); return; }
-    s.hatched = {}; const egg = (s.egg = newEgg(s)); storage.save(s); this.chip();
+    s.hatched = {}; this.gave = true; const egg = (s.egg = newEgg(s)); storage.save(s); this.chip();
     this.g._openTeach('🥚 오박사님이 알을 맡겼어요!', `<div class="egg-big"><img src="${eggUrl(EGG_DEFS.get(egg.id).type, 0, 256)}" alt="" /></div><div class="teach-explain td-text">문제를 맞힐 때마다 알이 따뜻해져요.<br><b>${egg.need}문제</b>를 맞히면 <b>아기 포켓몬</b>이 깨어나요!<br>누가 태어날까요?</div>`,
       '소중히 돌볼게요! ▶', done, null, null, `오박사님이 포켓몬 알을 맡겼어! 문제를 맞힐 때마다 알이 따뜻해져. ${egg.need}문제를 맞히면 아기 포켓몬이 깨어나. 누가 태어날까?`);
   }

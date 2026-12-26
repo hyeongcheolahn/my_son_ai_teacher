@@ -36,9 +36,10 @@ const CREATURE_ALIAS = { korean: 'hanja' };
 export function creatureSubject(subject) { return CREATURE_ALIAS[subject] || subject; }
 
 // 랜덤 모드 야생: 아무 지방의 야생 포켓몬을 뽑는다.
-export function pickAnyWildDef(rng = Math.random) {
-  const s = REAL_SUBJECTS[Math.floor(rng() * REAL_SUBJECTS.length)];
-  return pickWildDef(s, rng);
+// type: 오늘의 미션에서 찾는 타입(그 타입이 사는 지방에서만 고른다)
+export function pickAnyWildDef(rng = Math.random, type = null) {
+  const has = type ? REAL_SUBJECTS.filter((k) => REGIONS[k].wild.some((w) => !w.legendary && w.type === type)) : [], subs = has.length ? has : REAL_SUBJECTS, s = subs[Math.floor(rng() * subs.length)];
+  return pickWildDef(s, rng, type);
 }
 
 function _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -223,11 +224,11 @@ export function legendaryDef(subject) {
 }
 
 // 야생 등장: 기본형(1단계) 위주로(잡아서 진화시키는 재미). 전설은 드물게(4%).
-export function pickWildDef(subject, rng = Math.random) {
+export function pickWildDef(subject, rng = Math.random, type = null) {
   const wild = REGIONS[subject].wild;
   const legends = wild.filter((w) => w.legendary);
   if (legends.length && rng() < 0.04) return toDef(legends[Math.floor(rng() * legends.length)], subject);
-  const normal = wild.filter((w) => !w.legendary);
+  const every = wild.filter((w) => !w.legendary), want = type ? every.filter((w) => w.type === type) : [], normal = want.length ? want : every;
   const base = normal.filter((w) => (w.stage || 1) === 1);
   const pool = rng() < 0.75 && base.length ? base : normal;
   return toDef(pool[Math.floor(rng() * pool.length)], subject);

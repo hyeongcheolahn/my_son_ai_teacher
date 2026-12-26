@@ -153,7 +153,7 @@ export class League {
   }
 
   win() {
-    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++;
+    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++; g.mission.hit('win');
     const keys = [...m.mine].map((u) => st.owned.find((x) => x.uid === u)).filter(Boolean).map((x) => x.speciesId + (x.form || x.shiny ? ':' + (x.form || '') : '') + (x.shiny ? ':1' : '')); if (first) { r.n = o.i + 1; r.used = [...new Set([...r.used.filter((x) => !keys.includes(x)), ...keys])].slice(-6); }
     if (first && champ) { r.hall.push({ t: Date.now(), round: r.round, team: r.used }); r.used = []; }
     const items = []; if (first) for (let i = 0; i < (champ ? 3 : 1); i++) items.push(g.bag.roll(100, { lucky: true, quiet: true })); else { const x = g.bag.roll(50, { quiet: true }); if (x) items.push(x); }

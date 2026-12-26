@@ -47,7 +47,7 @@ export class Bag {
   answered(correct, hard) { this.combo = correct ? this.combo + 1 : hard ? this.combo : 0; const f = this.g.enemy; if (f) f.used = (f.used || 0) + 1; }
   hit() { this.roll(correctChance(this.combo)); }
   won(foe) {
-    foe.looted = true; const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
+    foe.looted = true; this.g.mission.hit('win'); const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
     if (foe.pinap) this.roll(100, { lucky });
   }
 
@@ -78,6 +78,7 @@ export class Bag {
     else if (id === 'xattack') { f.boost = BOOST; g.scene.useItem('power'); say('플러스파워! 이번 배틀 공격이 세졌다!', '#ffb14a', 1700); }
     else if (id === 'expcandy') { g.scene.useItem('candy'); say(`경험사탕! 경험치 +${x.xp}`, '#ffd23f'); g.gainXp(x.xp); }
     else if (id === 'rarecandy') { const o = g.activeOwned(), was = g.skill.kit(o); g.scene.useItem('candy'); o.lv++; g.onLevelUp(o, was, 1300); g.setAllyXp(); }
+    if (x.kind === 'berry') g.mission.hit('berry');
     storage.save(this.state); this.refresh(); if (this.catching) this.drawDock();
     return true;
   }

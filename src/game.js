@@ -12,6 +12,7 @@ import { Exit } from './exit.js';
 import { Skill } from './skill.js';
 import { evoLevel } from './data/moves.js';
 import { Egg } from './egg.js';
+import { Mission } from './mission.js';
 import { POWER, Power } from './power.js';
 import { artOf, artUrl } from './data/dex.js';
 import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
@@ -82,6 +83,7 @@ export class Game {
     this.exit = new Exit(this);       // 저장하고 나가기
     this.egg = new Egg(this);         // 문제를 맞히면 깨어나는 포켓몬 알
     this.power = new Power(this);     // 센 기술 도전: 어려운 문제를 맞히면 힘이 두 배
+    this.mission = new Mission(this); // 오늘의 미션 세 개와 선물 상자
     this.bindUI();
     this.applyProfile();
     this.updateReviewBadge();
@@ -219,13 +221,13 @@ export class Game {
     const mine = this.state.owned.filter((o) => subject === 'random' || o.subject === cs || o.subject === 'egg');      // 알에서 태어난 포켓몬은 어느 지방에나 함께 간다
     if (mine.length && !mine.some((o) => o.uid === this.state.activeUid)) this.state.activeUid = (mine.find((o) => left && o.uid === left.lead) || mine.find((o) => o.subject === cs) || mine[0]).uid;
 
-    this.league.cancel(); this.egg.stop();
+    this.league.cancel(); this.egg.stop(); this.mission.stop();
     this.hideAllModals();
     if (left) this.swap.put(left);
     this.setActiveAlly(left ? left.hp : 100);
     this.refreshTop();
     storage.save(this.state);
-    this.bag.gift(() => this.egg.gift(() => this.league.greet(() => (left ? this.keep.back(left) : this.spawnWild())), !!left));   // 가방을 처음 받았으면 선물부터, 알을 맡거나 깨우고, 졸업한 지방이면 리그 초대장을 보여 준다
+    this.bag.gift(() => this.egg.gift(() => this.mission.gift(() => this.league.greet(() => (left ? this.keep.back(left) : this.spawnWild())), !!left), !!left));   // 가방을 처음 받았으면 선물부터, 알을 맡거나 깨우고, 오늘의 미션을 받고, 졸업한 지방이면 리그 초대장을 보여 준다
   }
 
   ensureStarter(subject) {
@@ -446,9 +448,9 @@ export class Game {
       def = C.legendaryDef(cs);
       isLegendary = true;
     } else if (subject === 'random') {
-      def = C.pickAnyWildDef();
+      def = C.pickAnyWildDef(Math.random, this.mission.lure());
     } else {
-      def = C.pickWildDef(cs);
+      def = C.pickWildDef(cs, Math.random, this.mission.lure());
     }
     // 야생으로 전설이 뽑히면 전설 대우(레벨↑·잡기 어려움·특별 메시지)
     if (def && def.isLegendary) isLegendary = true;
@@ -480,6 +482,7 @@ export class Game {
     if (graduation) this.showMessage(`👑 졸업 시험! 전설의 ${def.name}!`, '#ffd23f', 1800);
     else if (shiny) this.showMessage(`✨ 우와! 색이 다른 ${C.josa(def.name, '이', '가')} 나타났다!`, '#fff29a', 2300);
     else if (isLegendary) this.showMessage(`✨ 전설의 ${def.name} 출현!! 잡아보자!`, '#ffd23f', 1800);
+    else if (this.mission.wants(def)) this.showMessage(`🎯 찾던 ${C.typeLabel(def.type)} 타입! ${C.josa(def.name, '이다', '다')}!`, '#7dffae', 1100);
     else this.showMessage(`앗! 야생 ${def.name} 등장!`, '#ffd23f', 1100);
 
     storage.save(this.state);
@@ -492,7 +495,7 @@ export class Game {
     const { def, lv, trainer } = this.enemy, badge = $('enemy-type'), team = $('enemy-team');
     this.hud.tint('enemy-panel', def.type);
     $('enemy-name').textContent = tagOf(def, lv);
-    badge.textContent = C.typeLabel(def.type);
+    badge.textContent = C.typeLabel(def.type) + (!trainer && this.mission.wants(def) ? ' 🎯' : '');      // 🎯 오늘의 미션에서 찾는 타입
     badge.style.background = C.typeColor(def.type);
     if (team) { team.classList.toggle('hidden', !trainer); team.innerHTML = trainer ? this.league.balls() : ''; }
     this.setEnemyEnergy();
@@ -542,7 +545,7 @@ export class Game {
     this.locked = false;
     this.bag.refresh();        // 이번 문제의 아이템 확률, 지금 쓰면 좋은 아이템
     this.swap.refresh();       // 유리한지 불리한지
-    this.egg.show();
+    const cracked = this.egg.news === 'crack'; this.egg.show(); this.mission.show(cracked);
     if (this.q.kind === 'trace') { this.renderTrace(this.q); this.refreshTransformBtn(); return; }
     if (this.q.kind === 'clock') { this.renderClock(this.q); this.refreshTransformBtn(); return; }
     const isText = typeof this.q.answer !== 'number';
@@ -589,7 +592,7 @@ export class Game {
   resolveAnswer(correct, reveal) {
     const time = performance.now() - this.qStart, hard = this.power.on;      // hard: 센 기술 도전 문제
     if (hard) this.power.spend(correct);
-    this.bag.answered(correct, hard); this.league.answered(correct);
+    this.bag.answered(correct, hard); this.league.answered(correct); this.mission.hit('combo', this.bag.combo);
     // 분석용 로그 기록(최근 1000개 유지)
     if (!this.state.log) this.state.log = [];
     this.state.log.push({ t: Date.now(), subject: this.q.subjectTag || this.state.currentSubject, skillId: this.q.skillId, correct, ms: Math.round(time), kind: this.q.kind || null, ...(hard ? { hard: 1 } : {}) });
@@ -600,7 +603,7 @@ export class Game {
     if (correct) {
       this.state.totalCorrect++;
       if (this.enemy && !hard) this.enemy.q = null;   // 맞힌 문제는 이어 할 때 다시 내지 않는다(도전 문제를 맞혔으면 풀던 문제가 남아 있다)
-      this.egg.warm();
+      this.egg.warm(); this.mission.right(this.q.subjectTag || this.state.currentSubject); if (hard) this.mission.hit('power');
       sfx.correct(); this.flying = performance.now();        // 공격이 끝날 때까지는 나가기 창이 '저장하는 중'이라고 보여 준다
       this.doAttack((same) => this.afterAnswer(promoted, true, same), hard);
     } else if (hard) {
@@ -972,7 +975,7 @@ export class Game {
         sfx.hit(look, power, fin);
         foe.energy = Math.max(0, foe.energy - dmg);
         this.setEnemyEnergy(true);
-        this.hud.damage('enemy', dmg, fin ? 2 : eff);
+        this.hud.damage('enemy', dmg, fin ? 2 : eff); if (eff >= 2) this.mission.hit('super');
         const lab = C.effectivenessLabel(eff);
         if (lab && foe.energy > 0 && look === allyType) this.showMessage(lab.text, lab.color, 1000);
         if (foe.energy <= 0 && foe.trainer) setTimeout(() => { if (this.enemy === foe) this.league.down(foe); }, Math.max(900, r.total - r.impact - 250));
@@ -1150,10 +1153,11 @@ export class Game {
   _keepCaught(enemy) {
     enemy.over = true;                                                   // 끝난 배틀(다시 열어도 이어지지 않는다)
     // 잡은 포켓몬은 원래 지방 소속으로 저장(랜덤 모드에서도 도감/진화가 올바르게 동작)
-    const subject = enemy.def.subject || this.state.currentSubject;
+    const subject = enemy.def.subject || this.state.currentSubject, first = !this.state.dexCaught[enemy.def.id];
     this.addOwned(subject, enemy.def.id, false, enemy.lv || 1, enemy.shiny);          // 잡을 때의 레벨 그대로
     const done = this.state.currentSubject; if (enemy.graduation) this.state.graduated[done] = true;      // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
     this.gainXp(3); // 배틀 승리 보너스(출전 포켓몬)
+    this.mission.caught(enemy.def, first);
     if (enemy.graduation) {
       this.showMessage(`👑 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
     } else if (enemy.shiny) {
@@ -1175,7 +1179,7 @@ export class Game {
   _convertToXp(enemy) {
     enemy.over = true;
     const amount = 6 + (enemy.lv || 1);
-    this.state.dexSeen[enemy.def.id] = true;
+    this.state.dexSeen[enemy.def.id] = true; this.mission.caught(enemy.def, false);
     this.showMessage(`⭐ ${enemy.def.name} → 경험치 +${amount}!`, '#ffd23f', 1800);
     this.gainXp(amount);
     this.refreshTop();
@@ -1188,6 +1192,7 @@ export class Game {
     if (this.exit.hold(() => this.betweenBattle())) return;
     if (this.skill.hold(() => this.betweenBattle())) return;
     if (this.egg.hold(() => this.betweenBattle())) return;   // 깨어날 알이나 새로 찾은 알이 있으면 먼저
+    if (this.mission.hold(() => this.betweenBattle())) return;   // 오늘의 미션: 선물 상자나 새 미션
     this.maybeEvolveThen(() => this.maybeMiniGame(() => this.maybePokemonQuiz(() => this.spawnWild())));
   }
 
@@ -1436,7 +1441,7 @@ export class Game {
     if (String(value) === String(item.answer)) {
       btn.classList.add('correct');
       sfx.correct();
-      this.reviewRight++;
+      this.reviewRight++; this.mission.hit('review'); this.mission.right(item.subject);
       // 맞히면 복습 목록에서 제거
       this.state.review = (this.state.review || []).filter((r) => r.key !== item.key);
       storage.save(this.state);
@@ -1509,7 +1514,7 @@ export class Game {
     const buttons = [...body.querySelectorAll('.choice')];
     buttons.forEach((b) => (b.disabled = true));
     const correct = String(value) === String(item.answer);
-    if (correct) { btn.classList.add('correct'); sfx.correct(); this.examScore++; this.egg.warm(); }
+    if (correct) { btn.classList.add('correct'); sfx.correct(); this.examScore++; this.egg.warm(); this.mission.right(item.subjectTag || this.state.currentSubject); }
     else { btn.classList.add('wrong'); buttons.find((b) => String(b.dataset.c) === String(item.answer))?.classList.add('correct'); sfx.wrong(); }
     setTimeout(() => { this.examPos++; this.renderExamCard(); }, correct ? 650 : 1100);
   }
