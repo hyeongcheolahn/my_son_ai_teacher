@@ -8,6 +8,7 @@ import { FX, T } from './gfx/fx.js';
 import { Creature, loadArt, makeBall, warmCreature } from './gfx/creature.js';
 import { Post, AutoQuality, LEVELS } from './gfx/post.js';
 import { playMove } from './gfx/moves.js';
+import './gfx/moves2.js';
 import { playItem } from './gfx/itemfx.js';
 
 const ENEMY_POS = V(-1.5, PAD_Y, -2.9);    // 멀리 왼쪽 위

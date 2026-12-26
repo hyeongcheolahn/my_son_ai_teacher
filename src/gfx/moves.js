@@ -21,7 +21,7 @@ const VIEW = { ally: [[10, -11, -16], [-10, 5, 7]], enemy: [[-10, 8, 13], [9, -9
 const UVIEW = [[25, 8, -19, -22, -5], [-25, -11, 6, -20, -4]];                                        // 필살기 [휙 돌기, 천천히 돌기, 쏘기, 맞는 순간, 천천히 돌기]
 class Act {
   constructor(S, A, B, o) {
-    this.S = S; this.A = A; this.B = B; this.fx = S.fx; this.k = PAL[o.type] || PAL.normal; this.move = o.move || {}; this.extra = 0;
+    this.S = S; this.A = A; this.B = B; this.fx = S.fx; this.ty = PAL[o.type] ? o.type : 'normal'; this.k = PAL[this.ty]; this.move = o.move || {}; this.extra = 0; this.fin = !!o.fin;
     this.g = Math.min(1.32, Math.max(0.88, 0.76 + 0.26 * o.power));               // 효과가 굉장하면 크게, 별로면 작게
     this.dir = Math.sign(B.home.x - A.home.x) || 1; this.at = B.center(); this.foot = B.foot(); this.src = A.muzzle(B); const n = (S.view[A.side] = 1 - S.view[A.side]); this.vw = VIEW[A.side][n]; this.uw = UVIEW[n]; this.R = Math.max(0.7, Math.min(1.5, (B.W + B.H) * 0.28));
   }
@@ -50,6 +50,7 @@ class Act {
   }
   // 맞는 순간: 멈칫(히트스톱) + 밀려남 + 번쩍 + 카메라 펀치
   hit(t, o = {}) {
+    if (this.fin && !o.big) { o = { ...o, big: true, pw: Math.max(1.22, (o.pw || 1) * 1.12), stop: 0.12, shake: 0.66, flash: 0.3, rest: 0.62, dur: 0.95 }; this.encore(t); }   // 보통 기술로 마무리할 때는 더 크게
     const { S, B, fx, k, dir } = this, pw = (o.pw || 1) * this.g, stop = o.stop == null ? 0.075 : o.stop; this.extra += stop;
     this.go(t, () => {
       S.hitStop(stop); S.shake((o.shake == null ? 0.42 : o.shake) * pw); B.jit = 0.11 * pw; if (o.flash !== 0) S.flash(o.flashColor || k.m, (o.flash || 0.2) * 0.6 * pw, 0.4); B.u.uFlashCol.value.copy(rgb(k.l)).lerp(rgb('#ffffff'), 0.5);
@@ -58,6 +59,10 @@ class Act {
       if (o.status) this.status(0, o.status, o.sd || 0.85, o.sk || 0.7);
     });
     this.go(t + (o.rest || 0.3), () => { S.camReset(3.2); S.setDim(1); });
+  }
+  encore(t) { // 마지막 일격에 덧붙는 큰 고리·불덩이·슬로모션
+    const { S, fx, at, k } = this; this.go(t + 0.12, () => S.slowmo(0.22, 0.4)); this.extra += 0.22 * 0.6; S.speedLines(0.45, 0.4, t); fx.ring({ pos: at, color: k.m, size: 4, dur: 0.7, delay: t + 0.05, width: 0.1, noise: 0.015 }); this.groundRing(t, { size: 3.6, dur: 0.75 }); this.groundRing(t + 0.12, { size: 2.6, color: k.m, dur: 0.65 });
+    for (let i = 0; i < 4; i++) { const w = i * 1.57 + 0.7; fx.burst({ pos: V(at.x + Math.cos(w) * this.R * 0.8, at.y + Math.sin(w) * this.R * 0.65, at.z + 0.15 - (i % 2) * 0.3), color: k.m, light: k.l, dark: k.d, size: rand(0.65, 0.9), dur: 0.55, delay: t + 0.06 + i * 0.05, rise: 0.3 }); }
   }
   // 약한 연타: 흔들리기만 하고 번쩍이지 않는다(잦은 깜빡임 방지)
   tap(t, o = {}) { const { S, B, dir } = this; this.go(t, () => { S.shake(0.16); B.jit = 0.05; const s = o.s || 1; B.pose(0.16, (m, p) => { const e = hump(p); m.x += dir * 0.12 * e * s; m.lean += dir * 0.1 * e * s; m.sy *= 1 - 0.06 * e; }); }); }
@@ -446,10 +451,24 @@ const UL = {
   },
 };
 export const ULTIMATES = UL, MOVES_FX = MV, ACT = Act;
+export { PAL, hump, times, charge, finale };
 
-// 공격 시작. {impact, total}(초)
+// 안무 fn을 통째로 sec초 뒤로(음수면 앞으로 당겨 앞부분을 줄여) 옮겨 붙인다. 카메라·어둡기처럼 바로 바뀌는 것도 함께 미룬다.
+export function shift(a, sec, fn) {
+  const { S, A, B, fx } = a, late = ['cam', 'turn', 'setDim', 'vignette', 'speedLines', 'camReset']; let r;
+  for (const k of late) S[k] = (...v) => fx.after(0, () => S[k](...v));
+  A.setAura = (...v) => fx.after(0, () => A.setAura(...v)); fx.base = A.base = B.base = sec;
+  try { r = fn(a); } finally { fx.base = A.base = B.base = 0; delete A.setAura; for (const k of late) delete S[k]; }
+  return [r[0] + sec, r[1] + sec];
+}
+
+// 필살기 앞에 붙는 준비 동작. 이름 → (a) => 필살기를 시작할 때(초). moves2.js가 채운다.
+export const PRE = {};
+
+// 공격 시작. {impact, total}(초). move: { fx } 보통 기술 / { ult } 필살기 / pre 준비 동작 / quick 힘 모으기를 줄인 필살기
 export function playMove(S, A, B, o) {
-  const a = new Act(S, A, B, o), ult = o.move && o.move.ult, fn = ult ? UL[o.move.ult] : MV[o.move && o.move.fx] || MV.tackle, [impact, total] = fn(a);
-  if (o.fin && !ult) { const { fx, at } = a; fx.ring({ pos: at, color: a.k.l, size: 3.2, dur: 0.7, delay: impact + 0.05, width: 0.16 }); a.groundRing(impact + 0.04, { size: 3.4 }); }
-  return { impact, total: total + a.extra };
+  const a = new Act(S, A, B, o), m = a.move, ult = m.ult && UL[m.ult]; let r;
+  if (ult) r = PRE[m.pre] ? shift(a, PRE[m.pre](a), ult) : m.quick ? shift(a, -0.34, ult) : ult(a);
+  else { const fn = MV[m.fx] || MV.tackle; if (a.fin) { charge(a, 0.44); r = shift(a, 0.32, fn); } else r = fn(a); }
+  return { impact: r[0], total: r[1] + a.extra };
 }

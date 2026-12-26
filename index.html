@@ -116,6 +116,9 @@
       <div class="cut-text"><span id="cut-who"></span><b id="cut-name"></b></div>
     </div>
 
+    <!-- 새 기술을 배웠다! -->
+    <div id="learn-card" role="status"></div>
+
     <!-- 포켓몬 리그: 대결 시작 연출 -->
     <div id="vs" aria-hidden="true">
       <div class="vs-side me"><img id="vs-me" alt="" /><b id="vs-me-name"></b></div>
@@ -238,7 +241,7 @@
 
         <button id="reset-btn" class="reset-btn">진행도 초기화</button>
         <div class="recover-link"><a href="recover.html">🛟 백업·복구 도구 (백업 받기 / 사라진 진행도 찾기)</a></div>
-        <div class="app-ver">버전 2026-12-26 · v26 (저장하고 나가기)</div>
+        <div class="app-ver">버전 2026-12-26 · v27 (진화하면 새 기술)</div>
         <button class="close-btn" data-close="parent-modal">닫기</button>
       </div>
     </div>
@@ -269,6 +272,7 @@
           <details id="find-info"><summary>🔍 아이템은 언제 나와요?</summary><div id="find-odds"></div></details>
         </div>
         <div id="bag-mon">
+          <div id="mon-lead"></div>
           <p class="modal-sub">배틀마다 먼저 나갈 포켓몬을 골라요 ⭐</p>
           <div id="party-grid"></div>
         </div>

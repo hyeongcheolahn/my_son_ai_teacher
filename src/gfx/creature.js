@@ -83,7 +83,7 @@ export class Creature {
     this.def = def; this.home = home.clone(); this.side = side; this.loaded = false; this.dead = false; this.artId = def.formArt != null ? def.formArt : def.id;
     this.H = 2; this.W = 2; this.phase = Math.random() * TAU; this.t = 0; this.hover = def.type === 'flying' || def.type === 'ghost' ? 0.22 : 0; this.big = !!(def.isLegendary || def.formArt != null || (def.scale || 1) > 1.4);
     this.b = { x: 0, y: 0, z: 0, sx: 1, sy: 1, lean: 0, rot: 0, alpha: 0, flash: 0, dissolve: 0, status: 0, tint: 0, scale: 1, shadow: 1, breath: 1 };
-    this.m = { ...this.b }; this.poses = []; this.jit = 0;
+    this.m = { ...this.b }; this.poses = []; this.jit = 0; this.base = 0;
     this.group = new THREE.Group(); this.group.position.copy(home); root.add(this.group);
     this.auraA = 0; this.auraBase = 0; this._initSprite();
     this.ready = this._load();
@@ -150,7 +150,7 @@ export class Creature {
   setLight(rim, sunDir) { this.u.uRim.value.copy(rim); this.u.uRimDir.value.set(sunDir.x, Math.max(0.35, sunDir.y)).normalize(); this.shU.uDir.value.set(-Math.sign(sunDir.x || 1) * 0.42, -0.26); }
 
   // 움직임 더하기: fn(m, p)가 이번 프레임 자세 m에 값을 더한다. 끝나면 저절로 원래 자세로 돌아온다.
-  pose(dur, fn, o = {}) { const q = { t: -(o.delay || 0), dur, fn, e: o.ease || ease.lin, done: o.done, dead: false }; this.poses.push(q); return q; }
+  pose(dur, fn, o = {}) { const q = { t: -(o.delay || 0) - this.base, dur, fn, e: o.ease || ease.lin, done: o.done, dead: false }; this.poses.push(q); return q; }
   _pose(dt) {
     const m = Object.assign(this.m, this.b), list = this.poses; this.poses = [];
     for (const q of list) { if (q.dead) continue; q.t += dt; if (q.t < 0) { this.poses.push(q); continue; } const p = q.dur > 0 ? Math.min(q.t / q.dur, 1) : 1; q.fn(m, q.e(p), p); if (p < 1) this.poses.push(q); else if (q.done) q.done(); }
@@ -158,8 +158,8 @@ export class Creature {
 
   // 연출용 기준점(월드 좌표)
   foot(v = V(0, 0, 0)) { return v.copy(this.home); }
-  center(v = V(0, 0, 0)) { return v.set(this.home.x + this.m.x, this.home.y + this.m.y + this.hover + this.H * 0.48, this.home.z + this.m.z + 0.05); }
-  top(v = V(0, 0, 0)) { return this.center(v).setY(this.home.y + this.m.y + this.hover + this.H); }
+  center(v = V(0, 0, 0)) { const r = this.H * 0.48, w = this.m.rot; return v.set(this.home.x + this.m.x - Math.sin(w) * r, this.home.y + this.m.y + this.hover + Math.cos(w) * r, this.home.z + this.m.z + 0.05); }   // 몸이 기울거나 구르면 가운데도 따라간다
+  top(v = V(0, 0, 0)) { return this.center(v).setX(this.home.x + this.m.x).setY(this.home.y + this.m.y + this.hover + this.H); }
   muzzle(target, v = V(0, 0, 0)) { const s = Math.sign(target.home.x - this.home.x) || 1; return v.set(this.home.x + this.m.x + s * this.W * 0.22, this.home.y + this.m.y + this.hover + this.H * 0.62, this.home.z + this.m.z + 0.15); }
 
   update(dt, cam, real = dt) {

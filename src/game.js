@@ -9,7 +9,7 @@ import { Swap } from './swap.js';
 import { League, leagueText } from './league.js';
 import { Keep } from './keep.js';
 import { Exit } from './exit.js';
-import { pickMove, pickUltimate } from './data/moves.js';
+import { Skill } from './skill.js';
 import { artUrl } from './data/dex.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
 import { requestMotionPermission } from './motion.js';
@@ -68,6 +68,7 @@ export class Game {
     this.bag = new Bag(this);   // 아이템(없던 저장이면 시작 선물을 넣어 만든다)
     this.swap = new Swap(this);       // 배틀 중 포켓몬 교체
     this.league = new League(this);   // 졸업한 뒤의 도전(체육관·사천왕·챔피언)
+    this.skill = new Skill(this);     // 자라면서 배우는 기술
     this.keep = new Keep(this);       // 싸우던 배틀을 저장해 두었다가 이어 하기
     this.exit = new Exit(this);       // 저장하고 나가기
     this.bindUI();
@@ -290,7 +291,7 @@ export class Game {
     const btn = $('transform-btn');
     if (!btn) return;
     const t = this.transformFor(this.activeOwned());
-    if (t && !this.locked) { btn.innerHTML = `<span class="tf-ic">${t.icon}</span>${escapeText(t.label)}!`; btn.classList.remove('hidden'); }
+    if (t && !this.locked) { btn.innerHTML = `<span class="tf-ic">${t.icon}</span><span>${escapeText(t.label)}!${this.skill.hint(this.activeOwned())}</span>`; btn.classList.remove('hidden'); }
     else btn.classList.add('hidden');
   }
 
@@ -298,6 +299,7 @@ export class Game {
     const o = this.activeOwned();
     const t = this.transformFor(o);
     if (!o || !t) return;
+    const was = this.skill.kit(o);
     $('transform-btn').classList.add('hidden');
     if (t.kind === 'evolve') {
       const next = C.evolveDef(o.subject, o.speciesId);
@@ -324,10 +326,11 @@ export class Game {
     this.hud.show('battle');
     this.hud.setAlly(disp);
     this.scene.evolveAlly(disp, () => sfx.levelup());
+    const card = this.skill.learned(o, was, 2300);                        // 모습이 드러나면 '○○를 배웠다!'
     setTimeout(() => {
       if (wasOpen && this.enemy === foe) { this.locked = false; this.hud.show('quiz'); }
       this.refreshTransformBtn();
-    }, 3000);
+    }, card ? 2300 + card : 3000);
   }
 
   // 출전 포켓몬을 무대에 세우고 정보창을 맞춘다
@@ -352,9 +355,10 @@ export class Game {
     const o = this.activeOwned();
     if (!o) return;
     o.xp = (o.xp || 0) + amount;
+    const was = this.skill.kit(o);
     let leveled = false;
     while (o.xp >= this.xpNeeded(o.lv)) { o.xp -= this.xpNeeded(o.lv); o.lv++; leveled = true; }
-    if (leveled) this.onLevelUp(o);
+    if (leveled) this.onLevelUp(o, was);
     else if (o.uid === this.state.activeUid) this.refreshAllyName(o);
     if (o.uid === this.state.activeUid) this.setAllyXp();
     storage.save(this.state);
@@ -365,7 +369,8 @@ export class Game {
     if (def) $('ally-name').textContent = `${def.name} Lv.${o.lv}`;
   }
 
-  onLevelUp(o) {
+  // was: 레벨이 오르기 전의 기술. at: 새로 배운 기술을 이만큼 뒤에 바로 알린다(없으면 다음 문제를 내기 직전에)
+  onLevelUp(o, was, at) {
     sfx.levelup();
     const def = this.displayDef(o);
     this.showMessage(`⬆️ ${def.name} Lv.${o.lv}!`, '#ffd23f', 1300);
@@ -377,6 +382,7 @@ export class Game {
       if (t) this.showMessage(`${t.icon} ${t.label} 가능! 버튼을 눌러요`, '#ffd23f', 2200);
       this.refreshTransformBtn();
     }
+    if (was) this.skill.learned(o, was, at);
   }
 
   // ---- 포획 확률 ---------------------------------------------------------
@@ -394,9 +400,10 @@ export class Game {
   }
 
   // 내 포켓몬 o가 레벨 lv인 상대에게 주는 평균 피해(상성은 보통으로 친다)
-  avgDmg(o, lv) { return 22 * this._power(o, lv); }
-  _power(o, lv) { // 레벨 차이 × 메가/거다이맥스/테라
-    return Math.max(0.6, Math.min(1.7, 1 + ((o ? o.lv : 1) - lv) * 0.05)) * (o && o.form ? (o.form === 'gmax' ? 1.7 : 1.4) : 1) * (o && o.tera ? 1.4 : 1);
+  // 상대 체력을 정할 때 쓰므로, 자라서 세진 만큼을 다 넣지 않고 조금 남긴다(skill.ease)
+  avgDmg(o, lv) { return 22 * this._power(o, lv) * this.skill.ease(o); }
+  _power(o, lv) { // 레벨 차이 × 메가/거다이맥스/테라 × 기술 단계
+    return Math.max(0.6, Math.min(1.7, 1 + ((o ? o.lv : 1) - lv) * 0.05)) * (o && o.form ? (o.form === 'gmax' ? 1.7 : 1.4) : 1) * (o && o.tera ? 1.4 : 1) * this.skill.force(o);
   }
 
   // 상대 foe에게 한 번 맞을 때 내 포켓몬 o가 잃는 체력
@@ -498,6 +505,7 @@ export class Game {
 
   nextQuestion() {
     if (this.exit.hold(() => this.nextQuestion())) return;   // 나가기 창이 떠 있으면 닫을 때까지 기다린다
+    if (this.skill.hold(() => this.nextQuestion())) return;  // 방금 배운 기술이 있으면 먼저 보여 준다
     // 단계 정답을 다 모았으면 → 다음 일반 문제 대신 "종합 시험" 시작
     if (this.pendingExam && !this.inExam && !this.league.match) { this.pendingExam = false; this.startExam(); return; }   // 리그 대결 중이면 끝난 뒤에
     if (this.swap.before()) return;   // 불리한 상대면 누구로 바꿀지 먼저 묻는다
@@ -921,33 +929,33 @@ export class Game {
     const o = this.activeOwned();
     const dmg = (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1);   // boost: 플러스파워
     const willFaint = foe.energy - dmg <= 0;
-    const power = (eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 연출 크기
-    const move = willFaint ? pickUltimate(allyType) : pickMove(allyType); // 마지막 일격은 타입별 필살기
+    const power = (eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 타격음 크기
+    const move = this.skill.pick(o, willFaint), look = move.type || allyType; // 마지막 일격은 필살기. look: 다른 타입인 전설의 기술(에어로블라스트 등)은 그 타입의 빛깔로
     const who = (allyDef && allyDef.name) || '내 포켓몬';
     const attack = () => {
       if (this.enemy !== foe) { done(false); return; }                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
-      const r = this.scene.attack('ally', allyType, () => {
+      const r = this.scene.attack('ally', look, () => {
         if (this.enemy !== foe) return;
-        sfx.hit(allyType, power, willFaint);
+        sfx.hit(look, power, willFaint);
         foe.energy = Math.max(0, foe.energy - dmg);
         this.setEnemyEnergy(true);
         this.hud.damage('enemy', dmg, willFaint ? 2 : eff);
         const lab = C.effectivenessLabel(eff);
-        if (lab && foe.energy > 0) this.showMessage(lab.text, lab.color, 1000);
+        if (lab && foe.energy > 0 && look === allyType) this.showMessage(lab.text, lab.color, 1000);
         if (foe.energy <= 0 && foe.trainer) setTimeout(() => { if (this.enemy === foe) this.league.down(foe); }, Math.max(900, r.total - r.impact - 250));
         else if (foe.energy <= 0) {
           this.showMessage(foe.isLegendary ? '지금이야! 볼을 골라 던져!' : '기절 직전! 볼을 골라 던져!', '#36d36e', 2000);
           setTimeout(() => { if (this.enemy === foe) { this.scene.weaken(); this.bag.won(foe); this.showCatch(); } }, Math.max(900, r.total - r.impact - 250));
         }
-      }, { finisher: willFaint, power, move });
-      sfx.cast(allyType, r.impact / 1000, willFaint);
+      }, { finisher: willFaint, power: power * this.skill.grand(o), move });
+      sfx.cast(look, r.impact / 1000, willFaint);
       setTimeout(() => done(this.enemy === foe), Math.max(r.impact + 450, r.total - 220)); // 연기가 걷히는 동안 다음 문제를 준비
     };
     // 정답 표시를 잠깐 보여 준 뒤 문제창을 내리고 공격한다. 필살기는 컷인이 먼저 나온다.
     this.hud.show('battle', 170);
     if (willFaint) {
-      this.showMessage(`${who}의 필살기!`, '#ffd23f', 1500);
-      setTimeout(() => { sfx.cutin(); setTimeout(attack, this.hud.cutIn(who, move.name, allyType)); }, 200);
+      this.showMessage(this.skill.shout(move, who), '#ffd23f', 1500);
+      setTimeout(() => { sfx.cutin(); setTimeout(attack, this.hud.cutIn(who, move.name, look)); }, 200);
     } else {
       this.showMessage(`${who}의 ${move.name}!`, '#fff', 1300);
       setTimeout(attack, 140);
@@ -964,11 +972,11 @@ export class Game {
       const dmg = this.hurtBy(this.activeOwned(), foe);
       const willFaint = this.allyHP - dmg <= 0;
       const power = eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1;
-      const move = pickMove(foe.def.type);
+      const move = this.skill.foe(foe, willFaint), look = move.type || foe.def.type;
       this.showMessage(`${foe.def.name}의 ${move.name}!`, '#ff9a8a', 1300);
-      const r = this.scene.attack('enemy', foe.def.type, () => {
+      const r = this.scene.attack('enemy', look, () => {
         if (this.enemy !== foe) return;
-        sfx.hit(foe.def.type, power * 0.85);
+        sfx.hit(look, power * 0.85);
         this.allyHP = Math.max(0, this.allyHP - dmg);
         this.setAllyHP(true);
         this.hud.damage('ally', dmg, eff);
@@ -984,7 +992,7 @@ export class Game {
           }, 350);
         }
       }, { finisher: willFaint, power, move });
-      sfx.cast(foe.def.type, r.impact / 1000);
+      sfx.cast(look, r.impact / 1000);
       // 내 포켓몬이 쓰러지면 다시 일어나는 장면까지 보고 다음 문제로
       setTimeout(() => done(this.enemy === foe), willFaint ? Math.max(r.total, r.impact + 1900) : r.total);
     }, 400);
@@ -1142,6 +1150,7 @@ export class Game {
 
   betweenBattle() {
     if (this.exit.hold(() => this.betweenBattle())) return;
+    if (this.skill.hold(() => this.betweenBattle())) return;
     this.maybeEvolveThen(() => this.maybeMiniGame(() => this.maybePokemonQuiz(() => this.spawnWild())));
   }
 
@@ -1234,7 +1243,7 @@ export class Game {
   openParty() { this.bag.open(); }
   renderParty() {                          // 가방의 포켓몬 탭(⭐ 늘 먼저 나가는 포켓몬, 배틀 중이면 지금 상대와의 상성도)
     const grid = $('party-grid'), lead = this.swap.leadUid;
-    grid.innerHTML = '';
+    grid.innerHTML = ''; const first0 = this.state.owned.find((x) => x.uid === lead), box = $('mon-lead'); if (box) box.innerHTML = first0 ? this.skill.panel(first0) : '';
     if (!this.state.owned.length) { grid.innerHTML = '<p style="opacity:.7">아직 포켓몬이 없어요.</p>'; }
     for (const o of this.state.owned) {
       const def = this.displayDef(o);

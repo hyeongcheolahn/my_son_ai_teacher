@@ -77,7 +77,7 @@ export class Bag {
     else if (id === 'pinap') { f.pinap = true; g.scene.useItem('lucky'); say('파인열매! 이기면 아이템을 하나 더 찾아요!', '#ffe14d', 1700); }
     else if (id === 'xattack') { f.boost = BOOST; g.scene.useItem('power'); say('플러스파워! 이번 배틀 공격이 세졌다!', '#ffb14a', 1700); }
     else if (id === 'expcandy') { g.scene.useItem('candy'); say(`경험사탕! 경험치 +${x.xp}`, '#ffd23f'); g.gainXp(x.xp); }
-    else if (id === 'rarecandy') { const o = g.activeOwned(); g.scene.useItem('candy'); o.lv++; g.onLevelUp(o); g.setAllyXp(); }
+    else if (id === 'rarecandy') { const o = g.activeOwned(), was = g.skill.kit(o); g.scene.useItem('candy'); o.lv++; g.onLevelUp(o, was, 1300); g.setAllyXp(); }
     storage.save(this.state); this.refresh(); if (this.catching) this.drawDock();
     return true;
   }
