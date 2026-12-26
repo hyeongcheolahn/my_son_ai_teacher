@@ -120,6 +120,9 @@ export class Swap {
     if (uid !== was) g.showMessage(`${g.activeDef().name}, 가자!`, '#7fe3e0', 1000); if (then) then();
   }
 
+  // 저장해 둔 배틀로 돌아왔다: 그때 싸우던 포켓몬을 내보내고, 쉬던 포켓몬의 체력을 되살린다
+  put({ uid, rest }) { const s = this.state; this.rest = new Map(rest); if (uid !== s.activeUid && s.owned.some((o) => o.uid === uid)) { s.leadUid = s.activeUid; s.activeUid = uid; } }
+
   // 새 배틀을 시작하기 전: 교체했던 포켓몬은 쉬고 원래 포켓몬이 돌아온다. 돌아왔으면 그 포켓몬의 체력을 돌려준다(화면은 부른 쪽에서 맞춘다).
   home() {
     const s = this.state, uid = this.leadUid, hp = this.rest.get(uid), back = uid !== s.activeUid && s.owned.some((o) => o.uid === uid);

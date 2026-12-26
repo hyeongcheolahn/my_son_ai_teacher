@@ -10,6 +10,7 @@ const DEFAULT = () => ({
   owned: [],                   // [{ uid, subject, speciesId }] — 보유 개체
   activeUid: null,             // 출전 중인 개체 uid
   leadUid: null,               // 배틀 중에 교체했을 때, 배틀이 끝나면 돌아올 개체 uid
+  battle: {},                  // { subject: 싸우던 배틀 } — 다시 열면 이어서 한다(keep.js)
   uidSeq: 1,
   dexSeen: {},                 // { speciesId: true }
   dexCaught: {},               // { speciesId: count }
@@ -40,10 +41,13 @@ function writeProfiles(p) {
 }
 
 export function listProfiles() { return readProfiles().profiles; }
-export function activeProfileId() { return readProfiles().activeId; }
+// 이 창이 열고 있는 프로필. 게임을 시작할 때 정해지고 바뀌지 않는다
+// (다른 창에서 다른 아이를 골라도, 이 창의 기록이 그 아이 자리에 저장되지 않게).
+let _id = null;
+export function activeProfileId() { return _id || readProfiles().activeId; }
 export function getActiveProfile() {
-  const p = readProfiles();
-  return p.profiles.find((x) => x.id === p.activeId) || null;
+  const id = activeProfileId();
+  return readProfiles().profiles.find((x) => x.id === id) || null;
 }
 
 export function createProfile(name, avatar) {
@@ -93,7 +97,14 @@ function saveKey() {
   return id ? SAVE_PREFIX + id : LEGACY_SAVE;
 }
 
+let _seen = 0;                 // 이 창이 마지막으로 읽거나 쓴 저장의 시각
+let _shut = false;             // 초기화한 뒤 다시 열릴 때까지 저장하지 않는다(지운 기록이 되살아나지 않게)
+// 게임을 시작할 때 한 번: 지금 고른 프로필의 저장을 연다
 export function load() {
+  _id = readProfiles().activeId; _seen = localU(saveKey()); _shut = false;
+  return read();
+}
+function read() {
   try {
     const raw = localStorage.getItem(saveKey());
     if (!raw) return DEFAULT();
@@ -108,27 +119,44 @@ let _pushT = null;
 let _pullOk = false;
 export function pullOk() { return _pullOk; }
 
+// 저장하기 직전에 할 일(싸우던 배틀 적기). 여기서 오류가 나도 저장은 그대로 한다.
+let _before = null;
+export function beforeSave(fn) { _before = fn; }
+
 // 이 기기에만 저장(서버로 올리지 않음).
 // 게임을 '열기만' 한 단계에서 서버를 건드리지 않게 하려고 쓴다 —
 // 서버 데이터를 이 기기의 (오래된) 데이터로 덮어쓰는 사고를 막는다.
 export function saveLocal(state) {
+  if (_shut) return;
+  try { if (_before) _before(); } catch (e) { console.error('배틀 적기 오류(무시):', e); }
   try { localStorage.setItem(saveKey(), JSON.stringify(state)); setLocalU(saveKey(), Date.now()); } catch {}
+  _seen = localU(saveKey());
 }
 
-export function save(state) {
+// 나가기 전에: 바로 저장하고(서버에도 곧바로), 정말 저장됐는지 다시 읽어 확인한다.
+export function saveNow(state) {
+  save(state, 0);
+  try { return localStorage.getItem(saveKey()) === JSON.stringify(state); } catch { return false; }
+}
+
+// 이 창이 읽은 뒤에 다른 창이나 복구 도구가 저장했으면 true. 이 창의 기록은 옛것이라, 이대로 저장하면 새 기록을 덮어쓴다.
+export function outdated() { const u = localU(saveKey()); return !!_id && u > 0 && u !== _seen; }
+
+export function save(state, wait = 1200) {
+  if (_shut) return;
   saveLocal(state);
   // ⚠️ 서버에서 한 번이라도 '성공적으로 받아온 뒤'에만 올린다.
   // (받아오기가 실패한 상태에서 올리면, 다른 기기의 최신 진도를 날릴 수 있다)
   if (syncOn() && _pullOk) {
     clearTimeout(_pushT);
     const id = activeProfileId();
-    _pushT = setTimeout(() => pushSaveId(id, state, localU(SAVE_PREFIX + id)), 1200);
+    _pushT = setTimeout(() => pushSaveId(id, state, localU(SAVE_PREFIX + id)), wait);
   }
 }
 
 // 학습 진도만 초기화. 보유 포켓몬·레벨·도감·가방은 그대로 유지한다.
 export function reset() {
-  const cur = load();
+  const cur = read(); _shut = true; clearTimeout(_pushT);
   const fresh = DEFAULT();
   fresh.owned = cur.owned || [];          // 잡은 포켓몬 + 레벨/경험치 유지
   fresh.activeUid = cur.leadUid || cur.activeUid || null;

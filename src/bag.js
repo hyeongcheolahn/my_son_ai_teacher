@@ -47,7 +47,7 @@ export class Bag {
   answered(correct) { this.combo = correct ? this.combo + 1 : 0; const f = this.g.enemy; if (f) f.used = (f.used || 0) + 1; }
   hit() { this.roll(correctChance(this.combo)); }
   won(foe) {
-    const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
+    foe.looted = true; const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
     if (foe.pinap) this.roll(100, { lucky });
   }
 
@@ -128,7 +128,7 @@ export class Bag {
   // 고른 볼을 하나 꺼낸다 → { id, name, chance, look }
   takeBall() {
     const id = this.has(this.ball) ? this.ball : defaultBall(this.state), f = this.g.enemy; if (!id) return null;
-    const out = { id, name: itemById(id).name, chance: this.chance(id), look: ballLook(id) }; takeItem(this.state, id); f.thrown = (f.thrown || 0) + 1; f.razz = false; storage.save(this.state); return out;
+    const out = { id, name: itemById(id).name, chance: this.chance(id), look: ballLook(id) }; takeItem(this.state, id); f.thrown = (f.thrown || 0) + 1; f.razz = false; return out;       // 저장은 결과까지 정한 뒤 throwBall에서
   }
 
   // ---- 문제 푸는 동안의 작은 도우미 ------------------------------------------------

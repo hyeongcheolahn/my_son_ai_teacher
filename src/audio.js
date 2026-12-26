@@ -161,6 +161,7 @@ const CUE = {
   },
   flee: (a, t) => { many(4, (i) => { air(a, t + 0.16 + i * 0.2, 0.07, { type: 'lowpass', f0: 900, f1: 240, vol: 0.34 - i * 0.06 }); note(a, t + 0.16 + i * 0.2, 0.07, { f0: 260, f1: 150, type: 'triangle', vol: 0.2 - i * 0.035 }); }); air(a, t + 0.5, 0.55, { f0: 500, f1: 2300, q: 1.1, vol: 0.2, rise: 0.25 }); },
   faint: (a, t) => { note(a, t, 0.7, { f0: 420, f1: 96, type: 'triangle', vol: 0.2, vib: 10, rate: 9 }); air(a, t + 0.4, 0.4, { type: 'lowpass', f0: 700, f1: 130, vol: 0.4 }); },
+  save: (a, t) => { [784, 988, 1319].forEach((f, i) => note(a, t + i * 0.12, 0.45 + i * 0.15, { f0: f, type: 'triangle', vol: 0.17, rise: 0.006 })); note(a, t + 0.3, 0.9, { f0: 2637, vol: 0.035, rise: 0.02 }); },     // 저장했다
   evolve: (a, t, v) => { const d = Math.max(0.6, Math.min(4, v || 2)); air(a, t, d, { f0: 260, f1: 3800, q: 1.2, vol: 0.2, rise: d * 0.8 }); many(Math.round(d * 6), (i, p) => note(a, t + p * d * 0.94, 0.3, { f0: 330 * Math.pow(2, p * 2 + (i % 3) * 0.25), type: 'triangle', vol: 0.05 + p * 0.04 })); },
   burst: (a, t) => { boom(a, t, 0.75); many(6, (i) => note(a, t + i * 0.03, 0.9, { f0: [784, 988, 1175, 1568, 1976, 2349][i], type: 'triangle', vol: 0.07 })); },
   ball: (a, t, v) => ({

@@ -35,7 +35,9 @@ body {
 }
 #topbar .label { font-size: 11px; opacity: .7; display: block; }
 #topbar .trainer, #topbar .caught { text-align: center; font-weight: 800; font-size: 18px; }
-.stage-info { flex: 1; text-align: center; }
+.stage-info { flex: 1; min-width: 0; text-align: center; display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(0, 1fr); align-items: center; }   /* 단추 | 가운데 | 빈칸(좁으면 빈칸부터 줄어든다) */
+.stage-mid { min-width: 0; padding: 0 6px; } .stage-bar { grid-column: 1 / -1; }
+.stage-mid { word-break: keep-all; } .stage-info.fit .stage-mid { white-space: nowrap; width: max-content; }   /* fit: 한 줄에 들어가는지 재는 동안(exit.js) */
 #stage-name { font-weight: 700; font-size: 15px; }
 .stage-bar { height: 8px; background: rgba(0,0,0,.45); border: 1px solid rgba(255,255,255,.3); border-radius: 5px; margin-top: 4px; overflow: hidden; }
 #stage-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #ffd23f, #ff6b35); transition: width .4s; }
@@ -450,6 +452,18 @@ body {
 .region-chip:active { transform: scale(.95); }
 .modal-sub { opacity: .75; font-size: 14px; margin-bottom: 16px; }
 
+/* 저장하고 나가기 */
+#exit-btn { justify-self: start; white-space: nowrap; background: linear-gradient(180deg, rgba(74,222,150,.5), rgba(28,150,96,.5)); box-shadow: inset 0 0 0 1px rgba(160,255,210,.45); }
+.stage-info.small #stage-name { font-size: 13px; } .stage-info.small .region-chip { padding-left: 9px; padding-right: 9px; } .stage-info.small .stage-mid { padding: 0 0 0 5px; }
+#exit-modal { z-index: 24; } #exit-modal .modal-box { max-width: 430px; padding: 22px 20px 18px; } #exit-modal p { word-break: keep-all; }
+#exit-title { margin-bottom: 4px; font-size: 28px; } #exit-msg { font-size: 19px; font-weight: 800; }
+#exit-mons { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px 0 10px; } #exit-mons div { width: 122px; } #exit-mons i { font-style: normal; font-size: 26px; }
+#exit-mons .flip { transform: scaleX(-1); } #exit-mons img { display: block; width: 100px; height: 100px; margin: 0 auto 2px; object-fit: contain; } #exit-mons b { display: block; font-size: 16px; } #exit-mons span { font-size: 13px; opacity: .75; }
+#exit-next { padding: 11px 12px; border: 1.5px solid rgba(255,210,63,.45); border-radius: 14px; background: rgba(255,210,63,.12); font-size: 16.5px; line-height: 1.45; } #exit-next:empty { display: none; } #exit-next b { color: #ffd23f; }
+#exit-stat { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; margin: 10px 0 14px; font-size: 14px; } #exit-stat span { padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.1); } #exit-stat b { color: #ffd23f; }
+.exit-acts .big-action { width: 100%; margin: 0; padding: 14px 8px 15px; font-size: 24px; white-space: nowrap; } .exit-acts .report-btn { width: 100%; margin-top: 12px; padding: 13px 10px; font-size: 16px; }
+#exit-tip { margin-top: 12px; font-size: 13px; line-height: 1.45; opacity: .7; } #exit-tip:empty { display: none; }
+
 /* 긴 문제/텍스트 선택지 */
 #question.small { font-size: 27px; line-height: 1.3; padding: 0 10px; }
 #question.tiny { font-size: 20px; line-height: 1.4; padding: 0 12px; max-width: 560px; margin-left: auto; margin-right: auto; }
@@ -471,8 +485,10 @@ body {
 .subject-cell:hover { border-color: rgba(255,210,63,.6); }
 .s-emoji { font-size: 38px; }
 .s-hanja { width: 45px; height: 45px; margin: 0 auto 5px; font-size: 31px; font-weight: 900; line-height: 45px; border-radius: 10px; background: linear-gradient(180deg, #ff7a5c, #d93a3a); box-shadow: inset 0 2px 0 rgba(255,255,255,.35); }
-.s-label { font-weight: 800; font-size: 19px; margin-top: 4px; }
+.s-label { font-weight: 800; font-size: 19px; margin-top: 4px; word-break: keep-all; }
 .s-region { font-size: 13px; opacity: .7; }
+.s-wait { margin-top: 5px; font-size: 13px; font-weight: 800; color: #9fe8ff; word-break: keep-all; } .subject-cell.last { position: relative; border-color: #ffd23f; background: rgba(255,210,63,.13); } .last .s-wait { color: #ffd23f; }
+.subject-cell.last::before { content: '▶ 이어서 하기'; position: absolute; left: 50%; top: -12px; transform: translateX(-50%); padding: 3px 12px 4px; border-radius: 999px; background: #ffd23f; color: #4a2c00; font-size: 13px; font-weight: 900; white-space: nowrap; }
 
 /* 파티 */
 #party-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -732,7 +748,8 @@ body {
   #topbar .caught { font-size: 15px; }
 }
 /* 키가 작은 폰: 시계와 문제 글을 줄여 포켓몬이 보이게 */
-@media (orientation: portrait) and (max-height: 620px) { #quiz .clock-canvas { width: 126px; height: 126px; } #question { font-size: 29px; } }
+@media (orientation: portrait) and (max-height: 620px) { #exit-modal { padding: 8px 14px; } #exit-modal .modal-box { max-height: 97vh; padding: 14px 16px 12px; } #exit-title { font-size: 25px; } #exit-mons { margin: 8px 0; } #exit-mons img { width: 80px; height: 80px; } #exit-stat { margin: 8px 0 10px; } .exit-acts .report-btn { margin-top: 11px; padding: 11px 10px; } #exit-tip { margin-top: 9px; }
+  #quiz .clock-canvas { width: 126px; height: 126px; } #question { font-size: 29px; } }
 /* 화면이 아주 좁아도 위쪽 단추 다섯 개가 한 줄에 들어가게 */
 @media (max-width: 374px) {
   #swap-tip { font-size: 13px; } #swap-go { padding: 9px 18px 10px; font-size: 23px; } #party-grid { gap: 8px; } .party-cell { padding: 10px 1px; } #quick-item { left: calc(var(--ally-w, 150px) + 15px); width: 52px; } #transform-btn { right: 6px; padding: 5px 9px 7px; }
@@ -762,6 +779,8 @@ body {
   #quiz { padding: 8px 14px calc(10px + env(safe-area-inset-bottom)); }
   #question { font-size: 24px; margin-bottom: 8px; }
   #choices { grid-template-columns: repeat(4, 1fr); max-width: 780px; }
+  #exit-modal .modal-box { display: grid; grid-template-columns: 1fr 1fr; gap: 0 22px; align-items: center; max-width: 720px; max-height: 94vh; padding: 14px 20px; } #exit-title, #exit-msg, #exit-mons, #exit-stat { grid-column: 1; } #exit-next, .exit-acts, #exit-tip { grid-column: 2; } #exit-next { grid-row: 1 / 3; }
+  #exit-title { font-size: 25px; } #exit-msg { font-size: 17px; } #exit-mons { margin: 6px 0; } #exit-mons img { width: 78px; height: 78px; } #exit-stat { margin: 4px 0 0; } .exit-acts { grid-row: 3; } #exit-tip { grid-row: 4; margin-top: 8px; font-size: 12px; }
   .choice { font-size: 21px; padding: 10px; }
   #choices.clock, .trace-wrap { flex-direction: row; justify-content: center; gap: 18px; }
   .clock-canvas { width: 150px; height: 150px; } .clock-opts { max-width: 340px; }
@@ -775,6 +794,9 @@ body {
   .slim #quick-item { left: 158px; } .slim #quick-item span { display: block; } .slim #transform-btn { right: 160px; }
   #swap-tip { flex: none; width: 118px; padding: 0 0 0 8px; font-size: 13px; } #swap-tip .lg-say { margin-left: 0; } #swap-row .lg-mini { width: 40px; height: 40px; } #swap-stay { padding-right: 10px; }
 }
+
+/* 가로로 눕힌 작은 폰: 위쪽 막대가 두 줄이 되지 않게 단추 사이를 좁힌다 */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 700px) { #topbar { gap: 6px; } .icon-btn { width: 35px; height: 35px; font-size: 18px; } }
 
 /* 화면 움직임을 줄이도록 설정한 기기: 흔들림·미끄러짐 없이 짧게 나타났다 사라지기만 한다 */
 @media (prefers-reduced-motion: reduce) {

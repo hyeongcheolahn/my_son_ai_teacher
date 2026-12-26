@@ -72,7 +72,7 @@ function openPick(g, subject, idx, label, row, name) {
       <div class="st-btns"><button class="st-go">이 단계부터 하기</button><button class="st-more">🔄 다른 문제 보기</button></div><small>맞힌 기록과 포켓몬, 가방은 그대로예요.</small>`;
     el.querySelector('.st-more').onclick = () => { sfx.tap(); draw(); };
     el.querySelector('.st-go').onclick = () => {
-      sfx.levelup(); setStage(g.state, subject, idx); storage.save(g.state);
+      sfx.levelup(); setStage(g.state, subject, idx); g.keep.drop(subject); storage.save(g.state);      // 예전 단계의 상대와 문제는 버린다
       if (subject === g.state.currentSubject) { g.enterSubject(subject); g.showMessage(`🎚️ ‘${label}’부터 시작!`, '#7fe3e0', 2000); }
       else { renderStages(g, subject, `✅ ${short(SUBJECTS.find((x) => x.key === subject))} 과목은 이제 <b>‘${esc(label)}’</b> 단계부터 시작해요.`); $('parent-modal').querySelector('.modal-box').scrollTop = 0; }
     };

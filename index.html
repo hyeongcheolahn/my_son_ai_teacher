@@ -37,9 +37,12 @@
         </span>
       </button>
       <div class="stage-info">
-        <button id="region-btn" class="region-chip">🗺️ 지방</button>
-        <button id="league-btn" class="region-chip league hidden">🏆 리그</button>
-        <span id="stage-name">시작 전</span>
+        <button id="exit-btn" class="region-chip" title="저장하고 나가기" aria-label="저장하고 나가기">🚪<span id="exit-label"> 저장·나가기</span></button>
+        <div class="stage-mid">
+          <button id="region-btn" class="region-chip">🗺️ 지방</button>
+          <button id="league-btn" class="region-chip league hidden">🏆 리그</button>
+          <span id="stage-name">시작 전</span>
+        </div>
         <div class="stage-bar"><div id="stage-fill"></div></div>
       </div>
       <div class="caught">
@@ -186,6 +189,22 @@
       </div>
     </div>
 
+    <!-- 저장하고 나가기 -->
+    <div id="exit-modal" class="modal hidden">
+      <div class="modal-box">
+        <h2 id="exit-title">✅ 저장했어요!</h2>
+        <p id="exit-msg"></p>
+        <div id="exit-mons"></div>
+        <p id="exit-next"></p>
+        <div id="exit-stat"></div>
+        <div class="exit-acts">
+          <button id="exit-stay" class="big-action">▶ 이어서 하기</button>
+          <button id="exit-home" class="report-btn">🏠 처음 화면으로</button>
+        </div>
+        <p id="exit-tip"></p>
+      </div>
+    </div>
+
     <!-- 부모 보기 모달 -->
     <div id="parent-modal" class="modal hidden">
       <button class="modal-x" data-close="parent-modal" aria-label="닫기">✕</button>
@@ -219,7 +238,7 @@
 
         <button id="reset-btn" class="reset-btn">진행도 초기화</button>
         <div class="recover-link"><a href="recover.html">🛟 백업·복구 도구 (백업 받기 / 사라진 진행도 찾기)</a></div>
-        <div class="app-ver">버전 2026-12-26 · v25 (배틀 중 포켓몬 교체)</div>
+        <div class="app-ver">버전 2026-12-26 · v26 (저장하고 나가기)</div>
         <button class="close-btn" data-close="parent-modal">닫기</button>
       </div>
     </div>

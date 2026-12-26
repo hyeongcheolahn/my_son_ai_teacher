@@ -117,15 +117,15 @@ export class League {
 
   // ---- 대결 -------------------------------------------------------------------
   start(o, uid) {
-    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); g.swap.home(); this.state.activeUid = uid; storage.save(this.state); if (uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
+    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); g.swap.home(); this.state.activeUid = uid; if (uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
     const m = this.match = { o, k: 0, right: 0, wrong: 0, mine: new Set([uid]), again: o.i < peek(this.state, this.subject).n };       // mine: 이 대결에서 싸운 내 포켓몬
-    g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); g.hud.show('battle'); g.refreshTop();
+    g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); storage.save(this.state); g.hud.show('battle'); g.refreshTop();
     const ms = this.versus(o); setTimeout(() => { if (this.match === m) this.sendOut(); }, ms);
   }
   // k번째 상대 포켓몬. 남은 기회와 플러스파워는 앞 포켓몬에서 이어진다.
   foe(k, prev) {
     const m = this.match, def = m.o.team[k], g = this.g, e = this.energy(g.activeOwned(), g.activeDef(), def);
-    return { def, energy: e, maxEnergy: e, isLegendary: false, lv: def.lv, trainer: true, turnsLeft: prev ? prev.turnsLeft : m.o.turns, maxTurns: m.o.turns, throwsLeft: 0, maxThrows: 0, ...(prev && prev.boost ? { boost: prev.boost } : {}) };
+    return { at: this.subject, def, energy: e, maxEnergy: e, isLegendary: false, lv: def.lv, trainer: true, turnsLeft: prev ? prev.turnsLeft : m.o.turns, maxTurns: m.o.turns, throwsLeft: 0, maxThrows: 0, ...(prev && prev.boost ? { boost: prev.boost } : {}) };
   }
   sendOut() {
     const g = this.g, m = this.match, foe = g.enemy; g.scene.spawnEnemy(foe.def, m.o.type || foe.def.type); g.hud.show('battle'); g.showEnemy(); g.refreshTop();
@@ -153,7 +153,7 @@ export class League {
     const items = []; if (first) for (let i = 0; i < (champ ? 3 : 1); i++) items.push(g.bag.roll(100, { lucky: true, quiet: true })); else { const x = g.bag.roll(50, { quiet: true }); if (x) items.push(x); }
     const xp = !first ? 5 : champ ? 25 : o.kind === 'elite' ? 15 : 10, sticker = first ? g._grantSticker(champ ? 3 : 2, true) : null;
     sfx.fanfare(); g.showMessage(`🎉 ${josa(o.name, '을', '를')} 이겼다!`, '#ffd23f', 1900); g.scene.screenShake(0.2, 0.4); g.gainXp(xp); g._award({}); g.refreshTop(); storage.save(st);
-    const end = this.ending = {}; setTimeout(() => { if (this.ending !== end) return; this.ending = null; this.resume = () => g.betweenBattle(); this.won(o, m, { items, xp, sticker }, first); }, 1700);
+    const end = this.ending = {}; setTimeout(() => { if (this.ending !== end) return; this.ending = null; this.resume = () => g.betweenBattle(); g.exit.later(() => this.won(o, m, { items, xp, sticker }, first)); }, 1700);
   }
   won(o, m, got, first) {
     const g = this.g, s = this.subject, r = record(this.state, s), champ = o.kind === 'champ', gym = o.kind === 'gym', nx = r.n < STEPS ? opponent(s, r.n, r.round) : null, hall = r.hall[r.hall.length - 1];
