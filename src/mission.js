@@ -98,7 +98,7 @@ export class Mission {
     if (x.ok) return '';
     if (x.k === 'type') { const sub = this.state.currentSubject, w = wildOf(sub).filter((e) => e.type === x.t).sort((a, b) => (a.stage || 1) - (b.stage || 1)); return w.length ? `<span class="ms-who">${w.slice(0, 4).map((e) => `<img src="${artUrl(artOf(C.getCreatureDef(e.subject, e.id)))}" alt="${e.name}" />`).join('')}</span>` : `<small>${homesOf(x.t).map((h) => `${h.region}(${h.label.split(' ')[0]})`).join(' · ')}에서 만나요</small>`; }
     if (x.k === 'subject') return `<small>🗺️ 단추로 ${C.SUBJECTS.find((s) => s.key === x.s).region}지방에 가요</small>`;
-    const t = { review: '위쪽 📝 단추를 눌러요', power: '💥 단추를 누르고 어려운 문제를 맞혀요', super: '상대가 약한 타입으로 공격해요. 🔄 교체도 좋아요', berry: '볼을 던지기 전에 🎒 가방에서 줘요' }[x.k]; return t ? `<small>${t}</small>` : '';
+    const t = { review: '위쪽 📝 단추를 눌러요', power: '💥 단추를 누르고 어려운 문제를 맞혀요', super: '상대가 약한 타입으로 공격해요. 🔄 교체도 좋아요', berry: '볼을 던지기 전에 🎒 가방에서 줘요', care: '🎒 가방의 포켓몬 → 💗 돌보기' }[x.k]; return t ? `<small>${t}</small>` : '';
   }
   up(box) { const m = $('mission-modal'), b = m.querySelector('.modal-box'); m.classList.toggle('box', !!box); m.classList.remove('hidden'); if (b) b.scrollTop = 0; }
   close() { const f = this.after; this.after = null; try { window.speechSynthesis.cancel(); } catch { /* 소리 없는 기기 */ } $('mission-modal').classList.add('hidden'); if (f) f(); }

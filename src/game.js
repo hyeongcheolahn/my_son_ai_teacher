@@ -13,6 +13,8 @@ import { Skill } from './skill.js';
 import { evoLevel } from './data/moves.js';
 import { Egg } from './egg.js';
 import { Mission } from './mission.js';
+import { Care } from './care.js';
+import { heartsOf } from './data/care.js';
 import { POWER, Power } from './power.js';
 import { artOf, artUrl } from './data/dex.js';
 import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
@@ -84,6 +86,7 @@ export class Game {
     this.egg = new Egg(this);         // 문제를 맞히면 깨어나는 포켓몬 알
     this.power = new Power(this);     // 센 기술 도전: 어려운 문제를 맞히면 힘이 두 배
     this.mission = new Mission(this); // 오늘의 미션 세 개와 선물 상자
+    this.care = new Care(this);       // 포켓몬 돌보기: 쓰다듬기·열매·하트
     this.bindUI();
     this.applyProfile();
     this.updateReviewBadge();
@@ -221,7 +224,7 @@ export class Game {
     const mine = this.state.owned.filter((o) => subject === 'random' || o.subject === cs || o.subject === 'egg');      // 알에서 태어난 포켓몬은 어느 지방에나 함께 간다
     if (mine.length && !mine.some((o) => o.uid === this.state.activeUid)) this.state.activeUid = (mine.find((o) => left && o.uid === left.lead) || mine.find((o) => o.subject === cs) || mine[0]).uid;
 
-    this.league.cancel(); this.egg.stop(); this.mission.stop();
+    this.league.cancel(); this.egg.stop(); this.mission.stop(); this.care.stop();
     this.hideAllModals();
     if (left) this.swap.put(left);
     this.setActiveAlly(left ? left.hp : 100);
@@ -360,7 +363,7 @@ export class Game {
     this.allyHP = hp;
     this.setAllyHP();
     this.setAllyXp();
-    this.refreshTransformBtn();
+    this.refreshTransformBtn(); this.care.chip();
   }
 
   // ---- 레벨 / 경험치 -----------------------------------------------------
@@ -1018,7 +1021,7 @@ export class Game {
         this.hud.damage('ally', dmg, eff);
         if (this.allyHP <= 0) {
           setTimeout(() => {
-            if (this.enemy !== foe || this.bag.revive()) return;           // 기력의조각이 있으면 버텨 낸다
+            if (this.enemy !== foe || this.care.endure(foe) || this.bag.revive()) return;           // 친해진 포켓몬은 가끔, 기력의조각이 있으면 언제나 버텨 낸다
             foe.fainted = true;
             this.scene.faint(this.scene.ally, () => {
               if (this.enemy !== foe) return;
@@ -1193,6 +1196,7 @@ export class Game {
     if (this.skill.hold(() => this.betweenBattle())) return;
     if (this.egg.hold(() => this.betweenBattle())) return;   // 깨어날 알이나 새로 찾은 알이 있으면 먼저
     if (this.mission.hold(() => this.betweenBattle())) return;   // 오늘의 미션: 선물 상자나 새 미션
+    if (this.care.hold(() => this.betweenBattle())) return;      // 하루에 한 번, 내 포켓몬이 놀고 싶어 한다
     this.maybeEvolveThen(() => this.maybeMiniGame(() => this.maybePokemonQuiz(() => this.spawnWild())));
   }
 
@@ -1295,7 +1299,7 @@ export class Game {
       cell.className = 'party-cell' + (first ? ' active' : '');
       cell.innerHTML = `<img class="party-img" src="${artUrl(artOf(def))}" alt="${def.name}" />
         <div class="pname">${tagOf(def, o.lv)}${first ? ' ⭐' : ''}</div>
-        <div class="ptype" style="color:${C.typeColor(def.type)}">${C.typeLabel(def.type)}</div>${this.swap.tag(o)}`;
+        <div class="ptype" style="color:${C.typeColor(def.type)}">${C.typeLabel(def.type)}${heartsOf(o) ? ` <i>💗${heartsOf(o)}</i>` : ''}</div>${this.swap.tag(o)}`;
       cell.onclick = () => { sfx.tap(); this.switchTo(o.uid); };
       grid.appendChild(cell);
     }

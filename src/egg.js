@@ -6,6 +6,7 @@ import { artOf, artUrl } from './data/dex.js';
 import { BABIES, EGG_DEFS, FEEL, FIRST, REST, crackOf, goodEgg, hatchedKinds, newEgg } from './data/eggs.js';
 import { eggUrl } from './data/eggart.js';
 import { evoLevel } from './data/moves.js';
+import { BORN } from './data/care.js';
 import { sfx } from './audio.js';
 import * as storage from './storage.js';
 
@@ -80,7 +81,7 @@ export class Egg {
   take(r) { const g = this.g; r.show.join(() => { if (this.run !== r) return; sfx.cue('loot', 1); this.news = 'warm'; this.chip(); g.showMessage(`🥚 포켓몬 알을 얻었다! ${this.left}문제를 맞히면 깨어나요`, '#ffe27a', 2300); this.later(r, 1700, () => this.finish(r)); }); }
   // 껍데기가 깨진다: 저장부터 하고 장면을 보여 준다
   born(r) {
-    const g = this.g, s = this.state, e = this.egg, d = r.def, lv = g.wildLevel(), uid = g.addOwned('egg', e.id, false, lv, !!e.shiny); s.owned.find((o) => o.uid === uid).born = lv; s.hatched[e.id] = (s.hatched[e.id] || 0) + 1; s.egg = null; s.eggRest = REST; storage.save(s); this.chip();
+    const g = this.g, s = this.state, e = this.egg, d = r.def, lv = g.wildLevel(), uid = g.addOwned('egg', e.id, false, lv, !!e.shiny); Object.assign(s.owned.find((o) => o.uid === uid), { born: lv, heart: BORN }); s.hatched[e.id] = (s.hatched[e.id] || 0) + 1; s.egg = null; s.eggRest = REST; storage.save(s); this.chip();
     r.show.hatch(d, () => { if (this.run === r) this.card(r, uid, lv); }); this.later(r, 1300, () => { sfx.fanfare(); g.showMessage(`🎉 ${d.shiny ? '색이 다른 ' : ''}${C.josa(d.name, '이', '가')} 태어났다!`, d.shiny ? '#fff29a' : '#ffe27a', 2000); });
   }
   card(r, uid, lv) {

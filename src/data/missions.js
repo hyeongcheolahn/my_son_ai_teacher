@@ -20,6 +20,7 @@ export const KINDS = {
   win: { icon: () => '🏆', text: (m) => `배틀에서 ${m.need}번 이기기`, say: (m) => `승리 ${m.n}/${m.need}` },
   power: { icon: () => '💥', text: (m) => `센 기술 도전 ${m.need}번 성공하기`, say: (m) => `도전 ${m.n}/${m.need}` },
   super: { icon: () => '🌟', text: (m) => `효과가 굉장한 공격 ${m.need}번 하기`, say: (m) => `굉장한 효과 ${m.n}/${m.need}` },
+  care: { icon: () => '💗', text: () => '내 포켓몬 쓰다듬어 주기', say: () => '' },
   berry: { icon: () => '🍓', text: () => '야생 포켓몬에게 열매 주기', say: () => '' },
 };
 export const textOf = (m) => KINDS[m.k].text(m);
@@ -52,7 +53,7 @@ export function newMissions(state, mine, rnd = Math.random) {
   const slots = [
     [[3, { k: 'right', need: any([10, 12, 15]) }], [2, { k: 'combo', need: acc >= 0.8 ? 5 : acc >= 0.65 ? 4 : 3 }], (state.review || []).length >= 3 && [2, { k: 'review', need: 3 }], others.length && [2, { k: 'subject', s: any(others), need: 5 }]],
     [[6, { k: 'type', t: any(kind.length ? kind : all), need: 2 }], [2, { k: 'catch', need: 3 }], unseen >= 0.5 && [2, { k: 'new', need: unseen >= 0.75 ? 2 : 1 }]],
-    [[3, { k: 'power', need: (state.powerWins || 0) >= 3 ? 2 : 1 }], [3, { k: 'super', need: 3 }], [2, { k: 'win', need: 4 }], berry && [2, { k: 'berry', need: 1 }]],
+    [[3, { k: 'power', need: (state.powerWins || 0) >= 3 ? 2 : 1 }], [3, { k: 'super', need: 3 }], [2, { k: 'win', need: 4 }], [2, { k: 'care', need: 1 }], berry && [2, { k: 'berry', need: 1 }]],
   ];
   return slots.map((slot, i) => {
     const ok = slot.filter((x) => x && (x[1].k !== 'type' || x[1].t)), other = ok.filter((x) => !past.includes(same(x[1]))), pool = other.length ? other : ok;      // 어제와 다른 것으로

@@ -2,6 +2,7 @@
 // 달성하면 state.achievements[id] = 달성시각(ms) 으로 기록한다.
 import { ITEMS, kindsFound } from './data/items.js';
 import { shinyKinds } from './data/shiny.js';
+import { heartsOf } from './data/care.js';
 import { BABIES, hatchedKinds } from './data/eggs.js';
 import { LEAGUE_COUNT, badgesTotal, bestBadges, championRegions } from './data/league.js';
 
@@ -34,6 +35,8 @@ export const ACHIEVEMENTS = [
   { id: 'mission_first', icon: '🎯', title: '첫 미션 성공!', desc: '오늘의 미션을 처음 이뤘어요', check: (s) => (s.missionWins || 0) >= 1 },
   { id: 'mission_all', icon: '🎁', title: '오늘은 완벽해!', desc: '하루에 미션 세 개를 모두 이뤘어요', check: (s) => (s.missionDays || 0) >= 1 },
   { id: 'mission_7', icon: '🗝️', title: '미션 마스터', desc: '미션을 모두 이룬 날 7일', check: (s) => (s.missionDays || 0) >= 7 },
+  { id: 'care_first', icon: '💗', title: '토닥토닥', desc: '포켓몬을 처음 쓰다듬어 줬어요', check: (s) => (s.pets || 0) >= 1 },
+  { id: 'care_best', icon: '💞', title: '최고의 단짝!', desc: '한 포켓몬의 하트 5개를 모두 채웠어요', check: (s) => (s.owned || []).some((o) => heartsOf(o) >= 5) },
   { id: 'exam_pass', icon: '📝', title: '시험 합격!', desc: '종합 시험을 통과했어요', check: (s, c) => !!c.examPassed },
   { id: 'perfect_exam', icon: '💯', title: '만점왕!', desc: '시험에서 모두 맞혔어요', check: (s, c) => !!c.perfectExam },
   { id: 'first_graduate', icon: '🏆', title: '첫 졸업!', desc: '전설을 잡고 졸업했어요', check: (s) => Object.keys(s.graduated || {}).length >= 1 },
