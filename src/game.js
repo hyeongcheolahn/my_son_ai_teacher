@@ -5,6 +5,7 @@ import * as C from './creatures.js';
 import * as storage from './storage.js';
 import { FIND } from './data/items.js';
 import { Bag } from './bag.js';
+import { Swap } from './swap.js';
 import { League, leagueText } from './league.js';
 import { pickMove, pickUltimate } from './data/moves.js';
 import { artUrl } from './data/dex.js';
@@ -63,6 +64,7 @@ export class Game {
     this._achQueue = [];
     this._updateStreak();
     this.bag = new Bag(this);   // 아이템(없던 저장이면 시작 선물을 넣어 만든다)
+    this.swap = new Swap(this);       // 배틀 중 포켓몬 교체
     this.league = new League(this);   // 졸업한 뒤의 도전(체육관·사천왕·챔피언)
     this.bindUI();
     this.applyProfile();
@@ -191,6 +193,7 @@ export class Game {
     this.engine = makeEngine(subject, this.state.subjects[subject], this.kidName());
     // 시험을 앞두고 앱을 닫았거나 과목을 바꿨어도, 그 과목의 시험을 그 과목에서 다시 연다.
     this.pendingExam = !!this.engine.examWaiting(); this.inExam = false;
+    this.swap.home();           // 교체해 둔 포켓몬이 있으면 원래 함께 다니던 포켓몬으로
 
     this.ensureStarter(subject);
     // 출전 포켓몬 지정 (랜덤/도형 모드는 다른 지방 포켓몬을 빌려 씀)
@@ -320,20 +323,20 @@ export class Game {
     }, 3000);
   }
 
-  setActiveAlly() {
+  // 출전 포켓몬을 무대에 세우고 정보창을 맞춘다
+  setActiveAlly(hp = 100) { const def = this.activeDef(); if (def) this.scene.spawnAlly(def); this.showAlly(hp); }
+  showAlly(hp) {
     const def = this.activeDef();
     const o = this.activeOwned();
     if (def) {
-      this.scene.spawnAlly(def); $('ally-name').textContent = `${def.name} Lv.${o ? o.lv : 1}`;
+      $('ally-name').textContent = `${def.name} Lv.${o ? o.lv : 1}`;
       this.hud.setAlly(def); this.hud.tint('ally-panel', def.type);
     }
-    this.allyHP = 100;
+    this.allyHP = hp;
     this.setAllyHP();
     this.setAllyXp();
     this.refreshTransformBtn();
   }
-
-  allyLv() { const o = this.activeOwned(); return o ? o.lv : 1; }
 
   // ---- 레벨 / 경험치 -----------------------------------------------------
   xpNeeded(lv) { return 3 + lv; } // lv1→2: 4문제, lv2→3: 5문제 …
@@ -389,8 +392,15 @@ export class Game {
     return Math.max(0.6, Math.min(1.7, 1 + ((o ? o.lv : 1) - lv) * 0.05)) * (o && o.form ? (o.form === 'gmax' ? 1.7 : 1.4) : 1) * (o && o.tera ? 1.4 : 1);
   }
 
+  // 상대 foe에게 한 번 맞을 때 내 포켓몬 o가 잃는 체력
+  hurtBy(o, foe) {
+    const d = this.displayDef(o), eff = d ? C.effectiveness(foe.def.type, d.type) : 1;
+    return 15 * eff * Math.max(0.6, Math.min(1.7, 1 + ((foe.lv || 1) - (o ? o.lv : 1)) * 0.05));
+  }
+
   // ---- 야생/보스 등장 ----------------------------------------------------
   spawnWild() {
+    const back = this.swap.home(); if (back != null) this.setActiveAlly(back);   // 지난 배틀에서 교체했으면 원래 포켓몬이 돌아온다
     const subject = this.state.currentSubject;
     const cs = C.creatureSubject(subject);
     // 졸업 시험: 마지막 단계까지 끝냈고, 아직 그 지방의 졸업 전설을 잡지 못했을 때
@@ -425,7 +435,7 @@ export class Game {
     const maxTurns = Math.round(targetHits * 1.5) + (graduation ? 4 : isLegendary ? 3 : 2);
     const maxThrows = isLegendary ? 2 : 3;                            // 포획 시도(공) 가능 횟수
 
-    this.enemy = { def, energy: maxEnergy, maxEnergy, isLegendary, lv, graduation, turnsLeft: maxTurns, maxTurns, throwsLeft: maxThrows, maxThrows };
+    this.enemy = { def, energy: maxEnergy, maxEnergy, hits: targetHits, isLegendary, lv, graduation, turnsLeft: maxTurns, maxTurns, throwsLeft: maxThrows, maxThrows };
     this.hud.show('battle'); // 등장 장면은 화면 가득
     this.scene.spawnEnemy(def);
     this.showEnemy();
@@ -477,6 +487,7 @@ export class Game {
   nextQuestion() {
     // 단계 정답을 다 모았으면 → 다음 일반 문제 대신 "종합 시험" 시작
     if (this.pendingExam && !this.inExam && !this.league.match) { this.pendingExam = false; this.startExam(); return; }   // 리그 대결 중이면 끝난 뒤에
+    if (this.swap.before()) return;   // 불리한 상대면 누구로 바꿀지 먼저 묻는다
     this.hud.show('quiz');
     bankOptions.listen = speakSupported() && !sfx.isMuted();   // 듣기 문제는 들을 수 있을 때만
     this.q = this.league.match ? this.league.question() : this.engine.nextQuestion();
@@ -484,6 +495,7 @@ export class Game {
     this.qStart = performance.now();
     this.locked = false;
     this.bag.refresh();        // 이번 문제의 아이템 확률, 지금 쓰면 좋은 아이템
+    this.swap.refresh();       // 유리한지 불리한지
     if (this.q.kind === 'trace') { this.renderTrace(this.q); this.refreshTransformBtn(); this._maybeLesson(); return; }
     if (this.q.kind === 'clock') { this.renderClock(this.q); this.refreshTransformBtn(); this._maybeLesson(); return; }
     const isText = typeof this.q.answer !== 'number';
@@ -934,8 +946,7 @@ export class Game {
       if (this.enemy !== foe) { done(false); return; }                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
       const allyDef = this.activeDef();
       const eff = allyDef ? C.effectiveness(foe.def.type, allyDef.type) : 1;
-      const lvFactor = Math.max(0.6, Math.min(1.7, 1 + ((foe.lv || 1) - this.allyLv()) * 0.05));
-      const dmg = 15 * eff * lvFactor;
+      const dmg = this.hurtBy(this.activeOwned(), foe);
       const willFaint = this.allyHP - dmg <= 0;
       const power = eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1;
       const move = pickMove(foe.def.type);
@@ -1201,35 +1212,26 @@ export class Game {
 
   // ---- 파티 교체 ---------------------------------------------------------
   openParty() { this.bag.open(); }
-  renderParty() {                          // 가방의 포켓몬 탭
-    const grid = $('party-grid');
+  renderParty() {                          // 가방의 포켓몬 탭(⭐ 늘 먼저 나가는 포켓몬, 배틀 중이면 지금 상대와의 상성도)
+    const grid = $('party-grid'), lead = this.swap.leadUid;
     grid.innerHTML = '';
     if (!this.state.owned.length) { grid.innerHTML = '<p style="opacity:.7">아직 포켓몬이 없어요.</p>'; }
     for (const o of this.state.owned) {
       const def = this.displayDef(o);
       if (!def) continue;
-      const active = o.uid === this.state.activeUid;
+      const first = o.uid === lead;
       const artId = def.formArt != null ? def.formArt : def.id;
       const cell = document.createElement('button');
-      cell.className = 'party-cell' + (active ? ' active' : '');
+      cell.className = 'party-cell' + (first ? ' active' : '');
       cell.innerHTML = `<img class="party-img" src="${artUrl(artId)}" alt="${def.name}" />
-        <div class="pname">${def.name} Lv.${o.lv}${active ? ' ⭐' : ''}</div>
-        <div class="ptype" style="color:${C.typeColor(def.type)}">${C.typeLabel(def.type)}</div>`;
+        <div class="pname">${def.name} Lv.${o.lv}${first ? ' ⭐' : ''}</div>
+        <div class="ptype" style="color:${C.typeColor(def.type)}">${C.typeLabel(def.type)}</div>${this.swap.tag(o)}`;
       cell.onclick = () => { sfx.tap(); this.switchTo(o.uid); };
       grid.appendChild(cell);
     }
   }
 
-  switchTo(uid) {
-    if (uid === this.state.activeUid) { $('party-modal').classList.add('hidden'); return; }
-    this.state.activeUid = uid;
-    this.setActiveAlly();
-    this.bag.refresh();
-    storage.save(this.state);
-    $('party-modal').classList.add('hidden');
-    const def = this.activeDef();
-    if (def) this.showMessage(`${def.name}, 가자!`, '#7fe3e0', 1000);
-  }
+  switchTo(uid) { $('party-modal').classList.add('hidden'); this.swap.lead(uid); }
 
   // ---- 도감 / 부모 보기 --------------------------------------------------
   openDex() {
