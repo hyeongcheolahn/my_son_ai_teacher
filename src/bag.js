@@ -44,7 +44,7 @@ export class Bag {
     return it;
   }
   // 문제에 답했다 / 맞혀서 공격까지 끝났다 / 야생을 기절시켰다
-  answered(correct) { this.combo = correct ? this.combo + 1 : 0; const f = this.g.enemy; if (f) f.used = (f.used || 0) + 1; }
+  answered(correct, hard) { this.combo = correct ? this.combo + 1 : hard ? this.combo : 0; const f = this.g.enemy; if (f) f.used = (f.used || 0) + 1; }
   hit() { this.roll(correctChance(this.combo)); }
   won(foe) {
     foe.looted = true; const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });

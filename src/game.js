@@ -12,6 +12,7 @@ import { Exit } from './exit.js';
 import { Skill } from './skill.js';
 import { evoLevel } from './data/moves.js';
 import { Egg } from './egg.js';
+import { POWER, Power } from './power.js';
 import { artOf, artUrl } from './data/dex.js';
 import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
@@ -80,6 +81,7 @@ export class Game {
     this.keep = new Keep(this);       // 싸우던 배틀을 저장해 두었다가 이어 하기
     this.exit = new Exit(this);       // 저장하고 나가기
     this.egg = new Egg(this);         // 문제를 맞히면 깨어나는 포켓몬 알
+    this.power = new Power(this);     // 센 기술 도전: 어려운 문제를 맞히면 힘이 두 배
     this.bindUI();
     this.applyProfile();
     this.updateReviewBadge();
@@ -303,6 +305,7 @@ export class Game {
     const t = this.transformFor(this.activeOwned());
     if (t && !this.locked) { btn.innerHTML = `<span class="tf-ic">${t.icon}</span><span>${escapeText(t.label)}!${this.skill.hint(this.activeOwned())}</span>`; btn.classList.remove('hidden'); }
     else btn.classList.add('hidden');
+    this.power.refresh();
   }
 
   doTransform() {
@@ -523,18 +526,25 @@ export class Game {
     // 단계 정답을 다 모았으면 → 다음 일반 문제 대신 "종합 시험" 시작
     if (this.pendingExam && !this.inExam && !this.league.match) { this.pendingExam = false; this.startExam(); return; }   // 리그 대결 중이면 끝난 뒤에
     if (this.swap.before()) return;   // 불리한 상대면 누구로 바꿀지 먼저 묻는다
-    this.hud.show('quiz');
     bankOptions.listen = speakSupported() && !sfx.isMuted();   // 듣기 문제는 들을 수 있을 때만
     this.q = this.league.match ? this.league.question() : this.engine.nextQuestion();
+    if (this.enemy) this.enemy.q = this.q;
+    this.ask();
+    storage.saveLocal(this.state);      // 여기까지 저장(keep.js) → 지금 닫아도 이 문제부터 이어진다
+    // 문제·선택지를 먼저 그린 뒤, 새 단계면 개념 미니레슨을 그 위에 띄운다(렌더를 막지 않음).
+    this._maybeLesson();
+  }
+  // this.q를 문제창에 낸다(보통 문제는 nextQuestion, 센 기술 도전 문제는 power.js에서)
+  ask() {
+    this.hud.show('quiz');
     this.applyQuestionText(this.q);
     this.qStart = performance.now();
     this.locked = false;
     this.bag.refresh();        // 이번 문제의 아이템 확률, 지금 쓰면 좋은 아이템
     this.swap.refresh();       // 유리한지 불리한지
     this.egg.show();
-    if (this.enemy) this.enemy.q = this.q; storage.saveLocal(this.state);      // 여기까지 저장(keep.js) → 지금 닫아도 이 문제부터 이어진다
-    if (this.q.kind === 'trace') { this.renderTrace(this.q); this.refreshTransformBtn(); this._maybeLesson(); return; }
-    if (this.q.kind === 'clock') { this.renderClock(this.q); this.refreshTransformBtn(); this._maybeLesson(); return; }
+    if (this.q.kind === 'trace') { this.renderTrace(this.q); this.refreshTransformBtn(); return; }
+    if (this.q.kind === 'clock') { this.renderClock(this.q); this.refreshTransformBtn(); return; }
     const isText = typeof this.q.answer !== 'number';
     const box = $('choices');
     box.className = 'choices' + longChoices(this.q.choices);
@@ -547,8 +557,6 @@ export class Game {
       box.appendChild(btn);
     }
     this.refreshTransformBtn(); // 변신 가능하면 버튼 표시
-    // 문제·선택지를 먼저 그린 뒤, 새 단계면 개념 미니레슨을 그 위에 띄운다(렌더를 막지 않음).
-    this._maybeLesson();
   }
 
   _maybeLesson() { try { this.maybeMiniLesson(); } catch (e) { console.error('mini-lesson 오류(무시):', e); } }
@@ -557,13 +565,14 @@ export class Game {
     if (this.locked) return;
     this.locked = true;
     sfx.tap();
-    const correct = String(value) === String(this.q.answer);
+    const correct = String(value) === String(this.q.answer), hard = this.power.on;
     this.lastWrong = correct ? null : value; // AI 선생님 설명에 쓸 '아이가 고른 답'
     // 같은 문제를 몇 번 틀렸는지 추적 → 3번 이상이면 그제서야 정답 공개
     const key = qKey(this.q);
-    if (correct) { this._wrongCount = 0; }
+    if (hard) { /* 센 기술 도전 문제는 한 번만 낸다. 풀던 보통 문제의 횟수는 그대로 둔다 */ }
+    else if (correct) { this._wrongCount = 0; }
     else { this._wrongCount = (this._wrongKey === key ? (this._wrongCount || 0) : 0) + 1; this._wrongKey = key; }
-    const reveal = !correct && this._wrongCount >= 3;
+    const reveal = !correct && (hard || this._wrongCount >= 3);
     const buttons = [...document.querySelectorAll('#choices .choice')];
     buttons.forEach((b) => (b.disabled = true));
     if (correct) {
@@ -578,21 +587,28 @@ export class Game {
 
   // 정답/오답 공통 처리. 오답이면 진도가 오르지 않고 같은 문제를 다시 낸다.
   resolveAnswer(correct, reveal) {
-    const time = performance.now() - this.qStart;
-    this.bag.answered(correct); this.league.answered(correct);
+    const time = performance.now() - this.qStart, hard = this.power.on;      // hard: 센 기술 도전 문제
+    if (hard) this.power.spend(correct);
+    this.bag.answered(correct, hard); this.league.answered(correct);
     // 분석용 로그 기록(최근 1000개 유지)
     if (!this.state.log) this.state.log = [];
-    this.state.log.push({ t: Date.now(), subject: this.q.subjectTag || this.state.currentSubject, skillId: this.q.skillId, correct, ms: Math.round(time), kind: this.q.kind || null });
+    this.state.log.push({ t: Date.now(), subject: this.q.subjectTag || this.state.currentSubject, skillId: this.q.skillId, correct, ms: Math.round(time), kind: this.q.kind || null, ...(hard ? { hard: 1 } : {}) });
     if (this.state.log.length > 1000) this.state.log.shift();
-    const res = this.engine.record(this.q.skillId, correct, time);
+    const res = correct || !hard ? this.engine.record(this.q.skillId, correct, time) : null;      // 도전하다 틀린 것은 단원 성적에 넣지 않는다
     const promoted = null;
     if (res && res.exam) { this.pendingExam = true; if (!this.league.match) this.showMessage('이번 단계 끝! 종합 시험 도전! 📝', '#ffd23f', 1500); }
     if (correct) {
       this.state.totalCorrect++;
-      if (this.enemy) this.enemy.q = null;   // 맞힌 문제는 이어 할 때 다시 내지 않는다
+      if (this.enemy && !hard) this.enemy.q = null;   // 맞힌 문제는 이어 할 때 다시 내지 않는다(도전 문제를 맞혔으면 풀던 문제가 남아 있다)
       this.egg.warm();
       sfx.correct(); this.flying = performance.now();        // 공격이 끝날 때까지는 나가기 창이 '저장하는 중'이라고 보여 준다
-      this.doAttack((same) => this.afterAnswer(promoted, true, same));
+      this.doAttack((same) => this.afterAnswer(promoted, true, same), hard);
+    } else if (hard) {
+      this.state.totalWrong++;
+      this.addReview(this.q);
+      sfx.wrong();
+      const cont = () => this.power.miss((same) => this.afterAnswer(promoted, false, same));
+      try { this.showTeach(this.q, cont, true, '알겠어! ▶'); } catch (e) { console.error('teach 오류(무시):', e); cont(); }
     } else {
       this.state.totalWrong++;
       this.addReview(this.q);
@@ -645,13 +661,13 @@ export class Game {
     this._openTeach(title, body, '좋아, 풀어볼게! ▶', null, sample, null, ex && ex.speak);
   }
 
-  showTeach(q, onDone, reveal) {
+  showTeach(q, onDone, reveal, btnText = '알겠어! 다시 풀기 ▶') {
     // 처음 틀리면 생각할 거리, 두 번째는 조금 더 자세한 힌트(정답 비공개). 3번 이상 틀리면(reveal) 정답+설명 공개.
     const again = this._wrongCount >= 2, ex = reveal ? explainQuestion(q) : hintQuestion(q, this._wrongCount, this.lastWrong);
     if (!ex) { if (onDone) onDone(); return; } // 설명 없는 유형(따라쓰기 등)은 그냥 진행
     const body = `<div class="teach-explain"><div class="teach-explain-title">${ex.title}</div>${ex.html}</div>`;
     const title = reveal ? '정답을 같이 볼까? 💡' : again ? '조금만 더 알려 줄게 🤗' : '앗! 힌트를 줄게 🤔';
-    const btn = reveal ? '알겠어! 다시 풀기 ▶' : '힌트 보고 다시! ▶';
+    const btn = reveal ? btnText : '힌트 보고 다시! ▶';
     this._openTeach(title, body, btn, onDone, q, this.lastWrong, ex.speak, !reveal);
   }
 
@@ -937,25 +953,26 @@ export class Game {
     ctx.fillStyle = '#1b2a4a'; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill();
   }
 
-  doAttack(done) {
+  // hard: 센 기술 도전에 성공했다 → 힘이 두 배인 필살기
+  doAttack(done, hard = false) {
     const foe = this.enemy;
     const allyDef = this.activeDef();
     const allyType = (allyDef && allyDef.type) || 'normal'; // 공격은 공격자(내 포켓몬) 특성으로
     const eff = C.effectiveness(allyType, foe.def.type);                  // 타입 상성
     const o = this.activeOwned();
-    const dmg = (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1);   // boost: 플러스파워
-    const willFaint = foe.energy - dmg <= 0;
+    const dmg = (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1) * (hard ? POWER : 1);   // boost: 플러스파워
+    const willFaint = foe.energy - dmg <= 0, fin = willFaint || hard;
     const power = (eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 타격음 크기
-    const move = this.skill.pick(o, willFaint), look = move.type || allyType; // 마지막 일격은 필살기. look: 다른 타입인 전설의 기술(에어로블라스트 등)은 그 타입의 빛깔로
+    const move = this.skill.pick(o, fin), look = move.type || allyType; // 마지막 일격은 필살기. look: 다른 타입인 전설의 기술(에어로블라스트 등)은 그 타입의 빛깔로
     const who = (allyDef && allyDef.name) || '내 포켓몬';
     const attack = () => {
       if (this.enemy !== foe) { done(false); return; }                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
       const r = this.scene.attack('ally', look, () => {
         if (this.enemy !== foe) return;
-        sfx.hit(look, power, willFaint);
+        sfx.hit(look, power, fin);
         foe.energy = Math.max(0, foe.energy - dmg);
         this.setEnemyEnergy(true);
-        this.hud.damage('enemy', dmg, willFaint ? 2 : eff);
+        this.hud.damage('enemy', dmg, fin ? 2 : eff);
         const lab = C.effectivenessLabel(eff);
         if (lab && foe.energy > 0 && look === allyType) this.showMessage(lab.text, lab.color, 1000);
         if (foe.energy <= 0 && foe.trainer) setTimeout(() => { if (this.enemy === foe) this.league.down(foe); }, Math.max(900, r.total - r.impact - 250));
@@ -963,13 +980,13 @@ export class Game {
           this.showMessage(foe.isLegendary ? '지금이야! 볼을 골라 던져!' : '기절 직전! 볼을 골라 던져!', '#36d36e', 2000);
           setTimeout(() => { if (this.enemy === foe) { this.scene.weaken(); this.bag.won(foe); this.showCatch(); } }, Math.max(900, r.total - r.impact - 250));
         }
-      }, { finisher: willFaint, power: power * this.skill.grand(o), move });
-      sfx.cast(look, r.impact / 1000, willFaint);
+      }, { finisher: fin, power: power * this.skill.grand(o) * (hard ? 1.2 : 1), move });
+      sfx.cast(look, r.impact / 1000, fin);
       setTimeout(() => done(this.enemy === foe), Math.max(r.impact + 450, r.total - 220)); // 연기가 걷히는 동안 다음 문제를 준비
     };
     // 정답 표시를 잠깐 보여 준 뒤 문제창을 내리고 공격한다. 필살기는 컷인이 먼저 나온다.
-    this.hud.show('battle', 170);
-    if (willFaint) {
+    this.hud.show('battle', 170); if (hard) this.scene.charged(false);
+    if (fin) {
       this.showMessage(this.skill.shout(move, who), '#ffd23f', 1500);
       setTimeout(() => { sfx.cutin(); setTimeout(attack, this.hud.cutIn(who, move.name, look)); }, 200);
     } else {

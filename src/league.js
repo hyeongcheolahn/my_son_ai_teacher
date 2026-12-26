@@ -140,6 +140,7 @@ export class League {
   // 상대의 남은 포켓몬 표시(볼 모양)
   balls() { const m = this.match; return m ? `<b>${esc(m.o.name)}</b>${m.o.team.map((_, j) => `<i${j < m.k ? ' class="out"' : ''}></i>`).join('')}` : ''; }
   question() { const m = this.match, [lo, hi] = stageRange(m.o.i, this.g.engine.skillsCount()); return this.g.engine.leagueQuestion(lo, hi); }
+  hard() { const g = this.g; return g.engine.hardQuestion(stageRange(this.match.o.i, g.engine.skillsCount())[1]); }                    // 센 기술 도전 문제
   answered(ok) { if (this.match) this.match[ok ? 'right' : 'wrong']++; }
 
   // 상대 포켓몬이 쓰러졌다 → 다음 포켓몬 또는 승리

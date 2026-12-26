@@ -54,12 +54,12 @@ export class Swap {
 
   // ---- 내 정보창의 교체 단추 -----------------------------------------------------
   refresh() {
-    const b = $('swap-btn'); if (!b) return; const can = this.live && this.list().length > 0; b.classList.toggle('hidden', !can); if (!can) return;
+    const b = $('swap-btn'); if (!b) return; const can = this.live && !this.g.power.on && this.list().length > 0; b.classList.toggle('hidden', !can); if (!can) return;
     const bad = this.bad(), good = this.eff(this.g.activeOwned()) > 1; b.classList.toggle('bad', bad); b.classList.toggle('good', good);
     b.innerHTML = `${bad ? '<em>불리해요!</em> ' : good ? '<em>유리해요!</em> ' : ''}<b>🔄 교체</b>`;
   }
   // 문제를 푸는 중에 눌렀다 → 고르고 나면 보던 문제로 돌아온다
-  tap() { const g = this.g; if (g.locked || g.hud.mode !== 'quiz' || !this.live || !this.list().length) return; sfx.tap(); this.open(this.sameQuestion()); }
+  tap() { const g = this.g; if (g.locked || g.power.on || g.hud.mode !== 'quiz' || !this.live || !this.list().length) return; sfx.tap(); this.open(this.sameQuestion()); }
   sameQuestion() {
     const g = this.g, t0 = performance.now();
     return () => { g.qStart += performance.now() - t0; g.locked = false; g.hud.show('quiz'); g.refreshTransformBtn(); g.bag.refresh(); this.refresh(); };   // 고르는 데 쓴 시간은 푼 시간에서 뺀다
@@ -112,7 +112,7 @@ export class Swap {
   lead(uid) {
     const g = this.g, s = this.state, then = this.then, was = this.leadUid; if (then) this.close();                                  // 고르는 창의 '모두 보기'로 왔을 수도 있다
     if (this.live && uid !== s.activeUid) {
-      if (then || !g.locked) this.play(uid, then || this.sameQuestion(), true);
+      if (then || (!g.locked && !g.power.on)) this.play(uid, then || this.sameQuestion(), true);
       else { this.next = uid; g.showMessage('공격이 끝나면 나갈게!', '#7fe3e0', 1300); }
       return;
     }

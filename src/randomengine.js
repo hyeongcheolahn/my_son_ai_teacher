@@ -40,17 +40,21 @@ export class RandomEngine {
 
   // 고른 단계(다섯에 한 번은 지나온 단계). 과목마다 단계 수가 달라 그 과목의 마지막 단계에서 멈춘다.
   _level(n) { const top = Math.min(this.state.current, n - 1); return top > 0 && this.rng() < 0.2 ? Math.floor(this.rng() * top) : top; }
-  _makeQ(trace = true) {
-    const sub = ALL_SUBJECTS[Math.floor(this.rng() * ALL_SUBJECTS.length)], n = this.state.levelCorrect, tier = n >= 10 ? 3 : n >= 4 ? 2 : 1;
+  _makeQ(trace = true, hard = false) {
+    const sub = ALL_SUBJECTS[Math.floor(this.rng() * ALL_SUBJECTS.length)], n = this.state.levelCorrect, tier = hard || n >= 10 ? 3 : n >= 4 ? 2 : 1;
+    if (sub === 'math' && hard) { const idx = Math.min(this.state.current, MATH_LEVELS - 1); return { ...(this.rng() < 0.75 ? storyQuestion(idx, this.rng, this.name, 3, 3) : mathQuestion(idx, this.rng, 3, null, this.name, 3)), skillId: 'rnd', subjectTag: 'math' }; }
     if (sub === 'math') {
       const idx = this._level(MATH_LEVELS), r = this.rng();
       const q = r < 0.2 ? shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), this.rng, tier, this.name)
         : r < 0.6 ? storyQuestion(idx, this.rng, this.name, tier) : mathQuestion(idx, this.rng, tier, null, this.name);
       return { ...q, skillId: 'rnd', subjectTag: 'math' };
     }
-    const bank = this.banks[sub], q = bankQuestion(bank.levels[this._level(bank.levels.length)], this.rng, tier, this.name, trace);
+    const bank = this.banks[sub], q = bankQuestion(bank.levels[hard ? Math.min(this.state.current, bank.levels.length - 1) : this._level(bank.levels.length)], this.rng, tier, this.name, trace, hard ? 2 : 1);
     return { ...q, choices: q.choices && shuffle([...q.choices], this.rng), skillId: 'rnd', subjectTag: sub };
   }
+
+  // 센 기술 도전: 고른 단계에서 어려운 쪽 문제만(따라쓰기 제외)
+  hardQuestion() { return freshQuestion(this, () => this._makeQ(false, true)); }
 
   markWrong(q) { if (q) this._repeat = q; }
 

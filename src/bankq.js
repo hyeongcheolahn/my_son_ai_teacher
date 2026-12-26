@@ -284,22 +284,23 @@ function traceQuestion(g, r) {
 }
 
 // 직접 쓴 문제 한 줄 → 문제. 앞쪽이 쉬운 문제라 숙련도가 낮으면 앞에서 고른다.
-function written(level, r, tier, name) {
-  const n = Math.ceil(level.items.length * [0, 0.5, 0.8, 1][tier]), [t, a, bad, h, x, say] = level.items[Math.floor(r() * n)], N = callName(name), f = (s) => fill(s, { N });
+function written(level, r, tier, name, low = 1) {
+  const n = Math.ceil(level.items.length * [0, 0.5, 0.8, 1][tier]), from = low > 1 ? Math.floor(n * 0.55) : 0, [t, a, bad, h, x, say] = level.items[from + Math.floor(r() * (n - from))], N = callName(name), f = (s) => fill(s, { N });
   return { form: null, key: t, shape: t, text: f(t), answer: f(a), choices: [f(a), ...bad.split('|').map(f)], h: f(h), x: f(x), ...(say ? { say: en(say) } : {}) };
 }
 
 // 한 단계에서 문제 하나를 만든다. trace: 따라쓰기도 낼지(시험에는 내지 않는다)
 // 보기는 여기서 섞는다. 문제를 만드는 함수들은 정답을 맨 앞에 놓아 두므로, 섞지 않으면 정답이 늘 첫 번째 칸에 나온다.
 export function bankQuestion(...a) { const q = make(...a); return q.choices ? { ...q, choices: shuffle(q.choices, a[1] || Math.random) } : q; }
-function make(level, rng = Math.random, tier = 3, name = '친구', trace = true) {
-  const p = level.plan;
+// low: 이보다 쉬운 방식은 빼고, 직접 쓴 문제도 뒤쪽(어려운 쪽)에서만 낸다(센 기술 도전)
+function make(level, rng = Math.random, tier = 3, name = '친구', trace = true, low = 1) {
+  const p = level.plan, use = p.use.filter((u) => u[1] <= tier && u[1] >= low);
   if (trace && level.trace.length && rng() < 0.1) return traceQuestion(pick(level.trace, rng), rng);
   for (let i = 0; i < 40; i++) {
-    if (rng() < p.mix || i > 30) return written(level, rng, tier, name);
-    const use = p.use.filter((u) => u[1] <= tier); let k = rng() * use.reduce((s, u) => s + u[2], 0);
+    if (!use.length || rng() < p.mix || i > 30) return written(level, rng, tier, name, low);
+    let k = rng() * use.reduce((s, u) => s + u[2], 0);
     const u = use.find((o) => (k -= o[2]) < 0) || use[0], lv = Number(String(level.id).slice(-1)), q = (FORMS[u[0]] || p.by[u[0]])(rng, lv, name);
     if (q) return q;
   }
-  return written(level, rng, tier, name);
+  return written(level, rng, tier, name, low);
 }

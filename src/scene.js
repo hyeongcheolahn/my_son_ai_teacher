@@ -12,6 +12,7 @@ import { playMove } from './gfx/moves.js';
 import './gfx/moves2.js';
 import { playItem } from './gfx/itemfx.js';
 import { EggShow } from './gfx/eggfx.js';
+import { playCharge, playFizzle, setCharged } from './gfx/powerfx.js';
 
 const ENEMY_POS = V(-1.5, PAD_Y, -2.9);    // 멀리 왼쪽 위
 const ALLY_POS = V(1.3, PAD_Y, 1.05);      // 가까이 오른쪽 아래
@@ -223,6 +224,10 @@ export class BattleScene {
 
   // 아이템을 쓰는 장면: heal power candy revive(내 포켓몬) / love calm lucky(야생). 게임은 기다리지 않는다.
   useItem(kind, big) { playItem(this, kind, big); }
+  // 센 기술 도전: 힘을 모은다 / 모은 기운을 두르고 있다(끄기) / 기운이 흩어진다
+  charge() { playCharge(this); }
+  charged(on) { setCharged(this, on); }
+  fizzle() { playFizzle(this); }
 
   // ---- 진화 ---------------------------------------------------------------
   // 하얀 실루엣이 새 모습과 번갈아 바뀌다가(1초에 3번 이하) 빛과 함께 드러난다.

@@ -161,10 +161,11 @@ const SPECIAL = {
   },
 };
 
-export function storyQuestion(idx, rng = Math.random, name = '친구', tier = 3) {
+// low: 이보다 쉬운 종류는 빼고 낸다(센 기술 도전)
+export function storyQuestion(idx, rng = Math.random, name = '친구', tier = 3, low = 1) {
   idx = Math.min(idx, SKILLS.length - 1);
   const skill = SKILLS[idx], plan = PLAN[idx], who = names(name, rng);
-  const kinds = Object.keys(plan.story).filter((k) => plan.story[k] <= tier);
+  const kinds = Object.keys(plan.story).filter((k) => plan.story[k] <= tier && plan.story[k] >= low);
   const rowsOf = (k) => ROWS[k].filter((x) => !plan.size || x[0].includes(plan.size));
   const weight = (k) => (ROWS[k] ? Math.min(8, rowsOf(k).length) : 4);
   for (;;) {
@@ -265,11 +266,11 @@ const CALC = {
 };
 
 // 계산 문제. form이 'plain'이면 가장 기본인 "3 + 2 = ?"만 낸다(새 단계의 첫 설명에 쓴다).
-export function mathQuestion(idx, rng = Math.random, tier = 3, form = null, name = '친구') {
+export function mathQuestion(idx, rng = Math.random, tier = 3, form = null, name = '친구', low = 1) {
   idx = Math.min(idx, SKILLS.length - 1);
-  const skill = SKILLS[idx], op = skill.op, kinds = Object.keys(PLAN[idx].calc).filter((k) => PLAN[idx].calc[k] <= tier);
-  if (form !== 'plain' && rng() < 0.55) {
-    for (let i = 0; i < 12; i++) {
+  const skill = SKILLS[idx], op = skill.op, kinds = Object.keys(PLAN[idx].calc).filter((k) => PLAN[idx].calc[k] <= tier && PLAN[idx].calc[k] >= low);
+  if (form !== 'plain' && (low > 1 || rng() < 0.55)) {
+    for (let i = 0; i < (low > 1 ? 40 : 12); i++) {
       const k = pickOf(rng, kinds), g = skill.gen(rng), who = names(name, rng), q = CALC[k](g, rng, op, idx, who);
       if (!q || (q.choices && new Set([q.ans, ...q.choices]).size !== 4)) continue;
       const text = fill(q.text, who);
@@ -280,6 +281,7 @@ export function mathQuestion(idx, rng = Math.random, tier = 3, form = null, name
       };
     }
   }
+  if (low > 1) return storyQuestion(idx, rng, name, tier, low);
   const { a, b } = skill.gen(rng), answer = compute(a, b, op);
   return { skillId: skill.id, skillIdx: idx, text: `${a} ${op} ${b} = ?`, answer, form: 'plain', choices: buildChoices(answer, rng, op === '-' ? [a + b] : op === '+' ? [Math.abs(a - b)] : op === '×' ? [a + b, a * (b - 1), a * (b + 1)] : [a - b]), meta: { kind: 'arith', op, a, b, answer } };
 }

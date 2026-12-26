@@ -29,6 +29,8 @@ export const ACHIEVEMENTS = [
   { id: 'egg_first', icon: '🐣', title: '반가워, 아기 포켓몬!', desc: '알에서 아기 포켓몬이 태어났어요', check: (s) => hatchedKinds(s) >= 1 },
   { id: 'egg_5', icon: '🥚', title: '알 돌보미', desc: '알에서 5종 만나기', check: (s) => hatchedKinds(s) >= 5 },
   { id: 'egg_all', icon: '🐥', title: '아기 포켓몬 박사', desc: `알에서 ${BABIES.length}종 모두 만나기`, check: (s) => hatchedKinds(s) >= BABIES.length },
+  { id: 'power_first', icon: '💥', title: '센 기술 성공!', desc: '센 기술 도전 문제를 처음 맞혔어요', check: (s) => (s.powerWins || 0) >= 1 },
+  { id: 'power_20', icon: '🥊', title: '도전왕!', desc: '센 기술 도전 문제 20개 맞히기', check: (s) => (s.powerWins || 0) >= 20 },
   { id: 'exam_pass', icon: '📝', title: '시험 합격!', desc: '종합 시험을 통과했어요', check: (s, c) => !!c.examPassed },
   { id: 'perfect_exam', icon: '💯', title: '만점왕!', desc: '시험에서 모두 맞혔어요', check: (s, c) => !!c.perfectExam },
   { id: 'first_graduate', icon: '🏆', title: '첫 졸업!', desc: '전설을 잡고 졸업했어요', check: (s) => Object.keys(s.graduated || {}).length >= 1 },

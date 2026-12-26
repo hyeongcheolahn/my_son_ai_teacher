@@ -46,6 +46,11 @@ export class BankEngine {
     return freshQuestion(this, () => { const idx = lo + Math.floor(this.rng() * (hi - lo + 1)), l = this.levels[idx]; return { ...bankQuestion(l, this.rng, 3, this.name, false), skillId: l.id, skillIdx: idx }; });
   }
 
+  // 센 기술 도전: 지금 단계(가끔 바로 앞 단계)에서 어려운 쪽 문제만(따라쓰기 제외)
+  hardQuestion(top = this.state.current) {
+    return freshQuestion(this, () => { const idx = Math.min(top > 0 && this.rng() < 0.3 ? top - 1 : top, this.levels.length - 1), l = this.levels[idx]; return { ...bankQuestion(l, this.rng, 3, this.name, false, 2), skillId: l.id, skillIdx: idx }; });
+  }
+
   markWrong(q) { if (q) this._repeat = q; }
 
   record(skillId, correct, timeMs) {

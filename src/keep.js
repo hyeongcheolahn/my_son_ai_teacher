@@ -32,7 +32,7 @@ export class Keep {
     this.all[f.at] = {
       ...foe, id: def.id, from: def.subject, asked: !!f.asked && !g.swap.isOpen,
       uid: g.state.activeUid, lead: g.swap.leadUid, hp: g.allyHP || 100, rest: [...g.swap.rest], combo: g.bag.combo,
-      ...(f.trainer ? { match: { i: m.o.i, round: peek(g.state, f.at).round, k: m.k, right: m.right, wrong: m.wrong, again: m.again, mine: [...m.mine] } } : {}),
+      ...(f.trainer ? { match: { i: m.o.i, round: peek(g.state, f.at).round, k: m.k, right: m.right, wrong: m.wrong, again: m.again, mine: [...m.mine], ...(m.power ? { power: true } : {}) } } : {}),
     };
   }
   // 다른 과목으로 떠난다: 적어 두고 자리를 비운다(늦게 끝나는 공격이 다음 배틀에 끼어들지 않는다)

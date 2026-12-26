@@ -83,6 +83,7 @@
         <button id="egg-chip" class="chip hidden" title="포켓몬 알"></button>
         <button id="find-chip" class="chip" title="맞히면 아이템을 찾을 확률">🎁 10%</button>
       </div>
+      <div id="hard-tag" class="hidden"></div>
       <div id="question">3 + 2 = ?</div>
       <div id="choices"></div>
     </div>
@@ -108,6 +109,9 @@
 
     <!-- 변신(진화/메가진화/거다이맥스) 버튼 — 레벨 도달 시 등장 -->
     <button id="transform-btn" class="big-action transform hidden">✨ 진화!</button>
+
+    <!-- 센 기술 도전: 어려운 문제를 맞히면 힘이 두 배인 필살기 -->
+    <button id="power-btn" class="big-action transform hidden"></button>
 
     <!-- 필살기 컷인 -->
     <div id="cutin" aria-hidden="true">
@@ -266,7 +270,7 @@
 
         <button id="reset-btn" class="reset-btn">진행도 초기화</button>
         <div class="recover-link"><a href="recover.html">🛟 백업·복구 도구 (백업 받기 / 사라진 진행도 찾기)</a></div>
-        <div class="app-ver">버전 2026-12-26 · v27 (새 기술·색이 다른 포켓몬·포켓몬 알)</div>
+        <div class="app-ver">버전 2026-12-26 · v27 (새 기술·색이 다른 포켓몬·포켓몬 알·센 기술 도전)</div>
         <button class="close-btn" data-close="parent-modal">닫기</button>
       </div>
     </div>

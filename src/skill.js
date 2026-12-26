@@ -25,6 +25,8 @@ export class Skill {
 
   // 이번에 쓸 기술. 새로 배운 것부터 차례로 돌아가며 쓴다. fin: 마지막 일격(필살기)
   pick(o, fin) { const k = this.kit(o), list = fin ? k.fin : k.atk, t = this.turn[o ? o.uid : 0] || (this.turn[o ? o.uid : 0] = { atk: 0, fin: 0 }); return list[t[fin ? 'fin' : 'atk']++ % list.length]; }
+  // 다음에 나갈 필살기(차례는 넘기지 않는다)
+  peek(o) { const f = this.kit(o).fin, t = this.turn[o ? o.uid : 0]; return f[(t ? t.fin : 0) % f.length]; }
   // 상대가 쓸 기술. 제 단계의 기술과 그 아래 기술을 섞어 쓴다. ko: 내 포켓몬을 쓰러뜨리는 공격
   foe(f, ko) {
     const d = C.findDefAnywhere(f.def.id) || f.def, lv = f.lv || 1, k = kit({ lv }, d, true); if (ko) return k.fin[0];

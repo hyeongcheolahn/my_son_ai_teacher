@@ -92,6 +92,14 @@ export class MathEngine {
     });
   }
 
+  // 센 기술 도전: 지금 단계(가끔 바로 앞 단계)에서 가장 많이 생각하는 문제만. 아직 배우지 않은 단계의 문제는 내지 않는다.
+  hardQuestion(top = this.state.current) {
+    return freshQuestion(this, () => {
+      const idx = top > 0 && this.rng() < 0.3 ? top - 1 : top;
+      return this.rng() < 0.75 ? storyQuestion(idx, this.rng, this.name, 3, 3) : mathQuestion(idx, this.rng, 3, null, this.name, 3);
+    });
+  }
+
   // 도형·시계 문제(현재 진도에 맞춰 난이도 선택). 진도는 현재 수학 단계로 기록된다.
   shapesQuestion() {
     const cur = this.state.current, top = Math.min(SHAPE_STAGES - 1, Math.floor(cur / 2)), back = top > 0 && this.rng() < 0.25;
