@@ -1,6 +1,7 @@
 // 업적(배지) 시스템. 게임 상태 + 그 순간의 이벤트(ctx)를 보고 달성 여부를 판정한다.
 // 달성하면 state.achievements[id] = 달성시각(ms) 으로 기록한다.
 import { ITEMS, kindsFound } from './data/items.js';
+import { shinyKinds } from './data/shiny.js';
 import { LEAGUE_COUNT, badgesTotal, bestBadges, championRegions } from './data/league.js';
 
 const REAL = ['math', 'english', 'hanja', 'science'];
@@ -23,6 +24,7 @@ export const ACHIEVEMENTS = [
   { id: 'first_evolve', icon: '✨', title: '첫 진화!', desc: '포켓몬을 진화시켰어요', check: (s, c) => !!c.evolved },
   { id: 'mega_first', icon: '🔥', title: '메가진화!', desc: '메가진화에 성공했어요', check: (s, c) => !!c.mega },
   { id: 'tera_first', icon: '💎', title: '테라스탈!', desc: '테라스탈에 성공했어요', check: (s, c) => !!c.tera },
+  { id: 'shiny_first', icon: '🌠', title: '색이 다른 친구!', desc: '색이 다른 포켓몬을 데려왔어요', check: (s) => shinyKinds(s) >= 1 },
   { id: 'exam_pass', icon: '📝', title: '시험 합격!', desc: '종합 시험을 통과했어요', check: (s, c) => !!c.examPassed },
   { id: 'perfect_exam', icon: '💯', title: '만점왕!', desc: '시험에서 모두 맞혔어요', check: (s, c) => !!c.perfectExam },
   { id: 'first_graduate', icon: '🏆', title: '첫 졸업!', desc: '전설을 잡고 졸업했어요', check: (s) => Object.keys(s.graduated || {}).length >= 1 },

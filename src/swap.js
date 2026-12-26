@@ -4,7 +4,7 @@
 //  - 배틀이 끝나면 원래 함께 다니던 포켓몬이 돌아온다. 돌아올 포켓몬은 state.leadUid에 적어 둔다(교체하지 않았으면 null).
 import { effectiveness, josa, typeColor, typeLabel } from './creatures.js';
 import { strongTypes } from './data/league.js';
-import { artUrl } from './data/dex.js';
+import { artOf, artUrl } from './data/dex.js';
 import { sfx } from './audio.js';
 import * as storage from './storage.js';
 
@@ -12,7 +12,7 @@ const $ = (id) => document.getElementById(id);
 const SHOWN = 12;                 // 고르는 줄에 보여 줄 수(나머지는 가방에서)
 const SEND = 680, CHANGE = 1900;  // 새 포켓몬을 내보내는 때 / 교체가 모두 끝나는 때(ms). 장면은 scene.swapAlly
 const TAG = (e) => (e > 1 ? '<em class="hi">효과 굉장!</em>' : e < 1 ? '<em class="low">불리해요</em>' : '<em>보통</em>');
-const pic = (d) => `<img class="lg-mini" src="${artUrl(d.formArt != null ? d.formArt : d.id)}" alt="" />`;
+const pic = (d) => `<img class="lg-mini" src="${artUrl(artOf(d))}" alt="" />`;
 const chip = (t) => `<i class="lg-type" style="background:${typeColor(t)}">${typeLabel(t)}</i>`;
 
 export class Swap {

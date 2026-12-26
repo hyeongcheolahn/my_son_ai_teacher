@@ -532,6 +532,7 @@ body {
 .dex-face { height: 84px; display: flex; align-items: center; justify-content: center; }
 .dex-face .dex-img { width: 80px; height: 80px; object-fit: contain; filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); }
 .party-img { width: 62px; height: 62px; object-fit: contain; display: block; margin: 0 auto; filter: drop-shadow(0 3px 5px rgba(0,0,0,.4)); }
+.dex-face:has(.dex-shiny) { position: relative; } .dex-face .dex-shiny { position: absolute; right: -4px; bottom: -4px; width: 44px; height: 44px; object-fit: contain; filter: drop-shadow(0 0 5px #fff6b0); } .dex-face i { position: absolute; right: 0; top: 0; font-size: 15px; font-style: normal; }
 .dex-face .disc { width: 60px; height: 60px; border-radius: 50%; position: relative; box-shadow: inset -6px -8px 0 rgba(0,0,0,.18); }
 .dex-face .eye { position: absolute; top: 33%; left: 24%; width: 14%; height: 19%; background: #16181f; border-radius: 50%; }
 .dex-face .eye.r { left: auto; right: 24%; }

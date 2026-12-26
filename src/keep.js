@@ -50,6 +50,7 @@ export class Keep {
       m = { ...match, o, mine: new Set(match.mine) };
     } else def = wildDef({ id, from });
     if (!def || def.id !== id || (foe.graduation && !g.graduating())) return null;
+    if (foe.shiny) def = { ...def, shiny: true };
     if (!isQ(foe.q)) foe.q = null;
     return { foe: { ...foe, at, def }, match: m, uid, lead, hp: num(hp) ? hp : 100, rest: Array.isArray(rest) ? rest.filter(Array.isArray) : [], combo: num(combo) ? combo : 0 };
   }

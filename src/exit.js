@@ -1,7 +1,7 @@
 // 저장하고 나가기(🚪): 바로 저장하고, 정말 저장됐는지 확인한 다음 '이제 닫아도 돼요'를 보여 준다.
 // 웹에서는 게임이 스스로 창을 닫을 수 없어 닫는 것은 사람이 한다. 게임은 창 뒤에서 기다리므로 잘못 눌렀으면 그대로 이어서 하면 된다.
 import { josa } from './creatures.js';
-import { FACES_RIGHT, artUrl } from './data/dex.js';
+import { artOf, artUrl, facesRight } from './data/dex.js';
 import { dayKey } from './analytics.js';
 import { sfx, stopUrl } from './audio.js';
 import * as storage from './storage.js';
@@ -57,7 +57,7 @@ export class Exit {
   draw() {
     const g = this.g, s = g.state, ok = storage.saveNow(s), me = g.activeDef(), o = g.activeOwned(), b = s.battle[s.currentSubject], f = b && g.enemy, who = b ? g.keep.who(s.currentSubject) : '';
     const today = dayKey(), n = (s.log || []).filter((x) => x.correct && dayKey(x.t) === today).length, got = Object.values(s.dexCaught).reduce((a, c) => a + c, 0), safari = isSafari();
-    const mon = (d, lv, right) => { const a = d.formArt != null ? d.formArt : d.id; return `<div><img src="${artUrl(a)}" alt=""${FACES_RIGHT.has(a) !== right ? ' class="flip"' : ''} /><b>${d.name}</b><span>Lv.${lv}</span></div>`; };   // 서로 마주 본다
+    const mon = (d, lv, right) => { const a = artOf(d); return `<div><img src="${artUrl(a)}" alt=""${facesRight(a) !== right ? ' class="flip"' : ''} /><b>${d.name}</b><span>Lv.${lv}</span></div>`; };   // 서로 마주 본다
     $('exit-title').textContent = ok ? '✅ 저장했어요!' : '⚠️ 저장하지 못했어요';
     $('exit-msg').textContent = ok ? `이제 ${safari ? '사파리를' : '게임을'} 닫아도 돼요.` : '아직 닫지 말고 어른에게 보여 주세요.';
     $('exit-mons').innerHTML = (me ? mon(me, o.lv, true) : '') + (f ? `<i>⚔️</i>${mon(f.def, f.lv, false)}` : '');

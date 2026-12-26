@@ -2,7 +2,7 @@
 //  - 진화하거나(메가진화·거다이맥스·테라스탈도) 어떤 레벨이 되면 새 기술을 배우고, 바로 다음 공격부터 그 기술을 쓴다.
 //  - 저장하는 것은 없다. 무엇을 쓸 수 있는지는 포켓몬의 종류·레벨·모습만으로 정해지므로, 전부터 키우던 포켓몬도 곧바로 제 기술을 쓴다.
 import * as C from './creatures.js';
-import { artUrl } from './data/dex.js';
+import { artOf, artUrl } from './data/dex.js';
 import { fresh, kit, nextMoves, rankOf } from './data/moves.js';
 import { speak, speakSupported } from './tts.js';
 import { sfx } from './audio.js';
@@ -46,7 +46,7 @@ export class Skill {
   }
   card(c) {
     const el = $('learn-card'); if (!el) return; const name = c.d.name.replace(' 💎', ''), top = c.atk || c.fin, row = (ic, t, a, b) => `<p>${ic} ${t} ${a && a.name !== b.name ? `<s>${a.name}</s> ➜ ` : ''}<b>${b.name}</b></p>`;
-    el.style.setProperty('--c', C.typeColor(c.d.type)); el.innerHTML = `<img src="${artUrl(c.d.formArt != null ? c.d.formArt : c.d.id)}" alt="" /><div><h3>${C.josa(name, '은', '는')} <b>${top.name}</b>${C.josa(top.name, '을', '를').slice(top.name.length)} 배웠다!</h3>${c.atk ? row('⚔️', '공격', c.more ? null : c.a0, c.atk) : ''}${c.fin ? row('🔥', '필살기', c.f0, c.fin) : ''}</div>`;
+    el.style.setProperty('--c', C.typeColor(c.d.type)); el.innerHTML = `<img src="${artUrl(artOf(c.d))}" alt="" /><div><h3>${C.josa(name, '은', '는')} <b>${top.name}</b>${C.josa(top.name, '을', '를').slice(top.name.length)} 배웠다!</h3>${c.atk ? row('⚔️', '공격', c.more ? null : c.a0, c.atk) : ''}${c.fin ? row('🔥', '필살기', c.f0, c.fin) : ''}</div>`;
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(this.stop); this.stop = setTimeout(() => el.classList.remove('on'), SHOW - 80);
     sfx.cue('learn'); if (speakSupported() && !sfx.isMuted()) setTimeout(() => speak(`${C.josa(name, '은', '는')} ${C.josa(top.name, '을', '를')} 배웠다!`, 'ko-KR'), 420);
   }
@@ -60,6 +60,6 @@ export class Skill {
   panel(o) {
     const g = this.g, d = g.displayDef(o), k = this.kit(o), n = this.next(o), m = (x) => `<b>${x.name}</b>`, one = (ic, x) => (x ? `<span>${ic} ${m(x)}</span> ` : ''); if (!d) return '';
     const lock = n ? `<p class="mon-lock">🔒 ${n.to ? (o.lv >= n.lv ? `<em>${C.josa(n.to.name, '으로', '로')} 진화하면</em>` : `Lv.${n.lv}에 ${C.josa(n.to.name, '으로', '로')} 진화하면`) : /^Lv/.test(n.when) ? n.when : o.lv >= n.lv ? `<em>${n.when}</em>` : `Lv.${n.lv}에 ${n.when}`} ${one('⚔️', n.atk)}${one('🔥', n.fin)}</p>` : '<p class="mon-lock">🌟 배울 수 있는 기술을 모두 배웠어요!</p>';
-    return `<img src="${artUrl(d.formArt != null ? d.formArt : d.id)}" alt="" /><div><h3>${d.name} <small>Lv.${o.lv}</small></h3><p>⚔️ 공격 ${k.atk.map(m).join(' · ')}</p><p>🔥 필살기 ${k.fin.map(m).join(' · ')}</p>${lock}</div>`;
+    return `<img src="${artUrl(artOf(d))}" alt="" /><div><h3>${d.name} <small>Lv.${o.lv}</small></h3><p>⚔️ 공격 ${k.atk.map(m).join(' · ')}</p><p>🔥 필살기 ${k.fin.map(m).join(' · ')}</p>${lock}</div>`;
   }
 }

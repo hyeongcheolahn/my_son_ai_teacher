@@ -2,6 +2,7 @@
 // 카메라·시간(히트스톱/슬로모션)·등장/공격/진화/포획 순서를 맡는다.
 import * as THREE from 'three';
 import { TYPE_COLORS } from './creatures.js';
+import { artOf } from './data/dex.js';
 import { U, makeNoiseTexture, rgb, mixRgb, clamp01, lerp, rand, ease, V, TAU, calmMotion } from './gfx/common.js';
 import { Stage, PAD_Y } from './gfx/stage.js';
 import { FX, T } from './gfx/fx.js';
@@ -136,12 +137,21 @@ export class BattleScene {
       fx.emit({ n: 12, tile: T.smokeA, add: 0, pos: foot, shape: 'ring', r: 0.8, out: [1.1, 1.9], life: [0.45, 0.75], size: [0.16, 0.42], alpha: 0.5, color: '#f4f2ee', drag: 3 });
       fx.light(c.center(), k, 1.5, 5, 0.7); this.stage.padPulse(side === 'ally' ? 1 : 0, 1); if (side === 'ally' || big) fx.after(0.05, () => this.shake(0.12));
       fx.emit({ n: 8, tile: T.star4, pos: c.center(), r: H * 0.45, life: [0.3, 0.55], size: [0.05, 0.22], color: '#ffffff', delay: [0.3, 0.55], spin: [1, 3] });
+      if (c.def.shiny) fx.after(0.62, () => this.twinkle(c));
     });
   }
+  // 색이 다른 포켓몬: 별빛이 몸을 한 바퀴 돌고 사방으로 반짝 흩어진다
+  twinkle(c) {
+    if (!c || c.dead) return; const fx = this.fx, at = c.center(), R = Math.max(0.8, c.W * 0.52); this.say('shiny'); this._busy(1.6); fx.light(at, '#fff3b0', 1.6, 5, 0.9);
+    for (let i = 0; i < 12; i++) { const a = (i / 12) * TAU - Math.PI / 2; fx.emit({ n: 1, exact: true, tile: T.star4, pos: V(at.x + Math.cos(a) * R, at.y + Math.sin(a) * c.H * 0.5, at.z + 0.35), life: 0.5, size: [0.1, 0.46], sizeVar: 0, color: i % 2 ? '#ffffff' : '#ffe14d', spin: [1, 2], delay: [i * 0.045, i * 0.045], fadeOut: 0.6 }); }
+    fx.emit({ n: 26, tile: [T.star4, T.star5], pos: at, out: [1.6, 3.8], drag: 2.4, grav: 1.2, life: [0.6, 1.1], size: [0.24, 0.03], colors: ['#ffffff', '#ffe14d', '#9fe8ff', '#ffb0e0'], spin: [1, 4], delay: [0.52, 0.6] }); fx.ring({ pos: at, color: '#fff0a0', size: 1.9, dur: 0.5, delay: 0.52 });
+  }
+  // 서 있는 동안에도 가끔 반짝인다
+  _shinyTick(dt) { for (const c of [this.enemy, this.ally]) if (c && c.def.shiny && c.loaded && !c.dead && c.m.alpha > 0.9 && (c.glint = (c.glint == null ? 1.6 : c.glint) - dt) < 0) { c.glint = this.calm ? 2.4 : 0.5 + Math.random() * 0.6; this.fx.emit({ n: 1, exact: true, tile: T.star4, pos: c.center(), r: Math.min(c.W, c.H) * 0.5, life: 0.62, size: [0.06, 0.34], color: Math.random() < 0.5 ? '#ffffff' : '#ffe98a', spin: [1, 2], fadeOut: 0.6 }); } }
 
   spawnAlly(def) { this._endEvolve(); if (this.ally) this.ally.dispose(); this.ally = this._place(def, 'ally'); this._whip(11, 0.34); return this.ally; }
   // 곧 나올지도 모르는 포켓몬의 그림을 미리 받아 둔다
-  preload(def) { loadArt(def.formArt != null ? def.formArt : def.id).catch(() => {}); }
+  preload(def) { loadArt(artOf(def)).catch(() => {}); }
   // 교체: 내 포켓몬이 붉은 빛이 되어 볼로 돌아가고(0.5초), 새로 던진 볼(0.68초)에서 다음 포켓몬이 나온다(1초). 때는 swap.js의 SEND·CHANGE와 맞춘다.
   swapAlly(def) {
     this._endEvolve(); const old = this.ally; if (!old || !old.loaded || old.dead || old.proc) { this.spawnAlly(def); return; }
@@ -290,7 +300,7 @@ export class BattleScene {
     let dt = real; if (this.stop > 0) { this.stop -= real; dt = 0; } else if (this.slowT > 0) { this.slowT -= real; dt = real * this.slow; }
     this.time += dt; U.uTime.value = this.time % 600; this.dim += (this.dimT - this.dim) * (1 - Math.exp(-real * (this.dimT > this.dim ? 3.6 : 9)));   // 어두워질 땐 빠르게, 밝아질 땐 천천히
     U.uDim.value = this.dim * this.env;
-    this.fx.update(dt, this.time); for (const c of [this.enemy, this.ally]) if (c) c.update(dt, this.camera, real); this._weakTick(dt); this.stage.update(dt, this.calm); this._camera(real);
+    this.fx.update(dt, this.time); for (const c of [this.enemy, this.ally]) if (c) c.update(dt, this.camera, real); this._weakTick(dt); this._shinyTick(dt); this.stage.update(dt, this.calm); this._camera(real);
   }
   render() { this.renderer.info.reset(); this.post.render(this.scene, this.camera); }
 

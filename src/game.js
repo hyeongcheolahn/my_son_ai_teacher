@@ -10,7 +10,8 @@ import { League, leagueText } from './league.js';
 import { Keep } from './keep.js';
 import { Exit } from './exit.js';
 import { Skill } from './skill.js';
-import { artUrl } from './data/dex.js';
+import { artOf, artUrl } from './data/dex.js';
+import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
 import { requestMotionPermission } from './motion.js';
 import { getStrokes } from './data/strokes.js';
@@ -40,6 +41,11 @@ const textSize = (t) => { const n = [...String(t)].length + 5 * (String(t).split
 const longChoices = (cs) => ((cs || []).some((c) => String(c).length > 13) ? ' long' : '');
 const escapeText = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// 정보창에 적는 이름(색이 다른 포켓몬은 ✨)
+const tagOf = (def, lv) => `${def.shiny ? '✨' : ''}${def.name} Lv.${lv}`;
+// 색이 다른 그림을 못 받으면 보통 그림으로 보여 준다
+document.addEventListener('error', (e) => { const i = e.target; if (i && i.tagName === 'IMG' && /\/shiny\//.test(i.src)) i.src = i.src.replace('/shiny/', '/'); }, true);
 
 // 그래픽 품질 설정은 학습 저장 데이터와 별개의 키에 둔다(진도에 영향 없음).
 const GFX = [['auto', '✨ 그래픽: 자동(추천)'], ['high', '🌟 그래픽: 최고'], ['low', '🍃 그래픽: 가볍게']];
@@ -231,15 +237,17 @@ export class Game {
   }
 
   // ---- 보유/파티 ---------------------------------------------------------
-  addOwned(subject, speciesId, makeActive, lv = 1) {
+  addOwned(subject, speciesId, makeActive, lv = 1, shiny = false) {
     const uid = this.state.uidSeq++;
-    this.state.owned.push({ uid, subject, speciesId, lv, xp: 0 });
+    this.state.owned.push({ uid, subject, speciesId, lv, xp: 0, ...(shiny ? { shiny: true } : {}) });
+    if (shiny) this.markShiny(speciesId);
     this.state.dexSeen[speciesId] = true;
     this.state.dexCaught[speciesId] = (this.state.dexCaught[speciesId] || 0) + 1;
     if (makeActive || !this.state.activeUid) this.state.activeUid = uid;
     return uid;
   }
 
+  markShiny(id) { if (!this.state.dexShiny) this.state.dexShiny = {}; this.state.dexShiny[id] = true; }      // 도감에 '색이 다른 모습'을 적는다
   activeOwned() { return this.state.owned.find((o) => o.uid === this.state.activeUid); }
 
   activeDef() {
@@ -258,7 +266,7 @@ export class Game {
       if (f) d = { ...base, name: f.name, formArt: f.art, scale: (base.scale || 1) * (o.form === 'gmax' ? 1.3 : 1.12) }; // 화면 밖 방지로 축소(높이 상한과 함께)
     }
     if (o.tera) d = { ...d, tera: true, teraType: base.type, name: `${d.name} 💎` }; // 테라스탈: 아트 유지 + 결정 효과
-    return d;
+    return o.shiny ? { ...d, shiny: true } : d;
   }
 
   // ---- 변신(진화 권한) ---------------------------------------------------
@@ -303,7 +311,7 @@ export class Game {
     $('transform-btn').classList.add('hidden');
     if (t.kind === 'evolve') {
       const next = C.evolveDef(o.subject, o.speciesId);
-      o.speciesId = next.id; this.state.dexSeen[next.id] = true;
+      o.speciesId = next.id; this.state.dexSeen[next.id] = true; if (o.shiny) this.markShiny(next.id);
       this.showMessage(`✨ ${C.josa(next.name, '으로', '로')} 진화!`, '#ffd23f', 1900);
       this._award({ evolved: true });
     } else if (t.kind === 'tera') {
@@ -318,7 +326,7 @@ export class Game {
       this._award(t.kind === 'mega' ? { mega: true } : {});
     }
     const disp = this.displayDef(o);
-    $('ally-name').textContent = `${disp.name} Lv.${o.lv}`;
+    $('ally-name').textContent = tagOf(disp, o.lv);
     storage.save(this.state);
     // 변신하는 동안은 문제창을 내리고, 끝나면 풀던 문제로 돌아온다(그 사이 새 배틀이 시작됐으면 그대로 둔다).
     const foe = this.enemy, wasOpen = !this.locked;
@@ -339,7 +347,7 @@ export class Game {
     const def = this.activeDef();
     const o = this.activeOwned();
     if (def) {
-      $('ally-name').textContent = `${def.name} Lv.${o ? o.lv : 1}`;
+      $('ally-name').textContent = tagOf(def, o ? o.lv : 1);
       this.hud.setAlly(def); this.hud.tint('ally-panel', def.type);
     }
     this.allyHP = hp;
@@ -366,7 +374,7 @@ export class Game {
 
   refreshAllyName(o) {
     const def = this.displayDef(o);
-    if (def) $('ally-name').textContent = `${def.name} Lv.${o.lv}`;
+    if (def) $('ally-name').textContent = tagOf(def, o.lv);
   }
 
   // was: 레벨이 오르기 전의 기술. at: 새로 배운 기술을 이만큼 뒤에 바로 알린다(없으면 다음 문제를 내기 직전에)
@@ -392,6 +400,7 @@ export class Game {
     let chance = 0.18 + weak * 0.42;                         // 기절 시 0.6 (이전 0.9 → 더 어렵게)
     chance *= Math.max(0.3, 1 - (enemy.lv || 1) * 0.025);    // 고레벨 페널티 강화
     if (enemy.isLegendary) chance *= 0.3;                    // 전설은 훨씬 낮음
+    if (enemy.shiny) chance *= SHINY_CATCH;                  // 색이 다른 포켓몬은 조금 더 잘 잡힌다
     return Math.max(0.04, Math.min(0.85, chance));
   }
 
@@ -436,6 +445,7 @@ export class Game {
     }
     // 야생으로 전설이 뽑히면 전설 대우(레벨↑·잡기 어려움·특별 메시지)
     if (def && def.isLegendary) isLegendary = true;
+    const shiny = !graduation && rollShiny(this.state, def); if (shiny) def = { ...def, shiny };      // 아주 가끔 색이 다른 포켓몬
     // 야생 레벨 = 현재 문제 난이도 단계에 비례 (전설은 훨씬 높음)
     const stage = this.engine.state.current || 0;
     const maxStage = Math.max(1, this.engine.skillsCount() - 1);
@@ -451,10 +461,10 @@ export class Game {
     const targetHits = baseHits + Math.min(4, Math.floor(gap / 4));   // 레벨 격차가 클수록 조금 더 단단
     const maxEnergy = Math.max(40, Math.round(avgDmg * targetHits));
     // 질문(퀴즈) 한도: 정답 목표 + 오답/상성 여유. 다 쓰면 야생이 도망간다.
-    const maxTurns = Math.round(targetHits * 1.5) + (graduation ? 4 : isLegendary ? 3 : 2);
+    const maxTurns = Math.round(targetHits * 1.5) + (graduation ? 4 : isLegendary ? 3 : 2) + (shiny ? SHINY_TURNS : 0);
     const maxThrows = isLegendary ? 2 : 3;                            // 포획 시도(공) 가능 횟수
 
-    this.enemy = { at: subject, def, energy: maxEnergy, maxEnergy, hits: targetHits, isLegendary, lv, graduation, turnsLeft: maxTurns, maxTurns, throwsLeft: maxThrows, maxThrows };
+    this.enemy = { at: subject, def, energy: maxEnergy, maxEnergy, hits: targetHits, isLegendary, lv, graduation, turnsLeft: maxTurns, maxTurns, throwsLeft: maxThrows, maxThrows, ...(shiny ? { shiny } : {}) };
     this.hud.show('battle'); // 등장 장면은 화면 가득
     this.scene.spawnEnemy(def);
     this.showEnemy();
@@ -462,19 +472,20 @@ export class Game {
     this.state.dexSeen[def.id] = true;
 
     if (graduation) this.showMessage(`👑 졸업 시험! 전설의 ${def.name}!`, '#ffd23f', 1800);
+    else if (shiny) this.showMessage(`✨ 우와! 색이 다른 ${C.josa(def.name, '이', '가')} 나타났다!`, '#fff29a', 2300);
     else if (isLegendary) this.showMessage(`✨ 전설의 ${def.name} 출현!! 잡아보자!`, '#ffd23f', 1800);
     else this.showMessage(`앗! 야생 ${def.name} 등장!`, '#ffd23f', 1100);
 
     storage.save(this.state);
     const foe = this.enemy;
-    setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, isLegendary ? 2300 : 1150);
+    setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, isLegendary || shiny ? 2500 : 1150);
   }
 
   // 상대 정보창(이름·타입·체력·남은 기회, 리그 대결이면 남은 포켓몬)을 지금 상대에 맞춘다
   showEnemy() {
     const { def, lv, trainer } = this.enemy, badge = $('enemy-type'), team = $('enemy-team');
     this.hud.tint('enemy-panel', def.type);
-    $('enemy-name').textContent = `${def.name} Lv.${lv}`;
+    $('enemy-name').textContent = tagOf(def, lv);
     badge.textContent = C.typeLabel(def.type);
     badge.style.background = C.typeColor(def.type);
     if (team) { team.classList.toggle('hidden', !trainer); team.innerHTML = trainer ? this.league.balls() : ''; }
@@ -1102,11 +1113,11 @@ export class Game {
     );
   }
 
-  // 포획 성공 → 데려갈지 경험치로 바꿀지 선택(전설은 항상 데려감=졸업)
+  // 포획 성공 → 데려갈지 경험치로 바꿀지 선택(전설과 색이 다른 포켓몬은 항상 데려감)
   onCaught() {
     sfx.catch();
     const enemy = this.enemy;
-    if (enemy.isLegendary) { this._keepCaught(enemy); return; }
+    if (enemy.isLegendary || enemy.shiny) { this._keepCaught(enemy); return; }
     $('catch-choice-title').textContent = `${enemy.def.name} Lv.${enemy.lv} 잡았다!`;
     $('choice-keep').onclick = () => { $('catch-choice-modal').classList.add('hidden'); this._keepCaught(enemy); };
     $('choice-xp').onclick = () => { $('catch-choice-modal').classList.add('hidden'); this._convertToXp(enemy); };
@@ -1117,11 +1128,13 @@ export class Game {
     enemy.over = true;                                                   // 끝난 배틀(다시 열어도 이어지지 않는다)
     // 잡은 포켓몬은 원래 지방 소속으로 저장(랜덤 모드에서도 도감/진화가 올바르게 동작)
     const subject = enemy.def.subject || this.state.currentSubject;
-    this.addOwned(subject, enemy.def.id, false, enemy.lv || 1);          // 잡을 때의 레벨 그대로
+    this.addOwned(subject, enemy.def.id, false, enemy.lv || 1, enemy.shiny);          // 잡을 때의 레벨 그대로
     this.gainXp(3); // 배틀 승리 보너스(출전 포켓몬)
     if (enemy.graduation) {                                             // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
       const done = this.state.currentSubject; this.state.graduated[done] = true;
       this.showMessage(`👑 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
+    } else if (enemy.shiny) {
+      sfx.fanfare(); this.showMessage(`✨ 색이 다른 ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#fff29a', 2400);
     } else if (enemy.isLegendary) {
       this.showMessage(`✨ 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획!`, '#ffd23f', 2400);
     } else {
@@ -1130,9 +1143,9 @@ export class Game {
     this.refreshTop();
     storage.save(this.state);
     this._award({}); // 포획/졸업 업적 점검
-    this._grantSticker(enemy.isLegendary ? 3 : 1); // 새 친구 기념 스티커(전설은 귀한 확률↑)
+    this._grantSticker(enemy.isLegendary || enemy.shiny ? 3 : 1); // 새 친구 기념 스티커(전설은 귀한 확률↑)
     this.scene.removeEnemy();
-    setTimeout(() => { if (this.enemy === enemy) this.exit.later(() => this.league.greet(() => this.betweenBattle())); }, enemy.isLegendary ? 2500 : 1900);   // 방금 졸업했으면 리그 초대장부터
+    setTimeout(() => { if (this.enemy === enemy) this.exit.later(() => this.league.greet(() => this.betweenBattle())); }, enemy.isLegendary || enemy.shiny ? 2500 : 1900);   // 방금 졸업했으면 리그 초대장부터
   }
 
   // 잡은 포켓몬을 경험치로 변환(출전 포켓몬에게). 레벨이 높을수록 경험치↑
@@ -1249,11 +1262,10 @@ export class Game {
       const def = this.displayDef(o);
       if (!def) continue;
       const first = o.uid === lead;
-      const artId = def.formArt != null ? def.formArt : def.id;
       const cell = document.createElement('button');
       cell.className = 'party-cell' + (first ? ' active' : '');
-      cell.innerHTML = `<img class="party-img" src="${artUrl(artId)}" alt="${def.name}" />
-        <div class="pname">${def.name} Lv.${o.lv}${first ? ' ⭐' : ''}</div>
+      cell.innerHTML = `<img class="party-img" src="${artUrl(artOf(def))}" alt="${def.name}" />
+        <div class="pname">${tagOf(def, o.lv)}${first ? ' ⭐' : ''}</div>
         <div class="ptype" style="color:${C.typeColor(def.type)}">${C.typeLabel(def.type)}</div>${this.swap.tag(o)}`;
       cell.onclick = () => { sfx.tap(); this.switchTo(o.uid); };
       grid.appendChild(cell);
@@ -1273,7 +1285,7 @@ export class Game {
       const cell = document.createElement('div');
       cell.className = 'dex-cell' + (seen ? '' : ' locked') + (def.isLegendary ? ' legend' : '');
       const face = seen
-        ? `<img class="dex-img" src="${artUrl(def.id)}" alt="${def.name}" />`
+        ? `<img class="dex-img" src="${artUrl(def.id)}" alt="${def.name}" />${(this.state.dexShiny || {})[def.id] ? `<img class="dex-shiny" src="${artUrl(def.id + '*')}" alt="색이 다른 ${def.name}" /><i>✨</i>` : ''}`
         : '<div class="disc" style="background:#444"><span class="qm">?</span></div>';
       cell.innerHTML = `
         <div class="dex-face">${face}</div>

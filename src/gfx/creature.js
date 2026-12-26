@@ -2,7 +2,7 @@
 // 위치/자세는 home(제자리) + m(움직임 값)으로 매 프레임 다시 계산하므로, 연출이 겹쳐도 자리가 어긋나지 않는다.
 import * as THREE from 'three';
 import { U, FX_BLEND, GLOW_LAYER, rgb, clamp01, ease, TAU, V } from './common.js';
-import { DEX, FACES_RIGHT, artUrl } from '../data/dex.js';
+import { DEX, artOf, artUrl, facesRight, plainArt } from '../data/dex.js';
 import { TYPE_COLORS } from '../creatures.js';
 import { buildFallback } from './fallback.js';
 
@@ -11,12 +11,12 @@ const cache = new Map(); const KEEP = 14;
 const loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
 export function loadArt(id) {
   if (cache.has(id)) { const v = cache.get(id); cache.delete(id); cache.set(id, v); return v.p; }
-  const url = artUrl(id), e = { users: 0, tex: null };
-  e.p = !url ? Promise.reject(new Error('도감 번호 없음')) : new Promise((res, rej) => loader.load(url, (t) => {
+  const url = artUrl(id), base = plainArt(id), e = { users: 0, tex: null }, get = (u) => new Promise((res, rej) => loader.load(u, (t) => {
     // 색을 원본 그대로 쓰고(색공간 변환 없음), 알파를 미리 곱해 가장자리에 흰 테가 안 생기게 한다
     t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = true; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
     t.userData = { box: contentBox(t.image) }; e.tex = t; res(t);
   }, undefined, rej));
+  e.p = !url ? Promise.reject(new Error('도감 번호 없음')) : base === id ? get(url) : get(url).catch(() => get(artUrl(base)));      // 색이 다른 그림을 못 받으면 보통 그림으로
   e.p.catch(() => cache.delete(id));
   cache.set(id, e);
   for (const [k, v] of cache) { if (cache.size <= KEEP) break; if (v.users <= 0 && v.tex && k !== id) { v.tex.dispose(); cache.delete(k); } }
@@ -80,7 +80,7 @@ const BODY_F = /* glsl */`
 const ghosts = [];
 export class Creature {
   constructor(root, def, home, side) {
-    this.def = def; this.home = home.clone(); this.side = side; this.loaded = false; this.dead = false; this.artId = def.formArt != null ? def.formArt : def.id;
+    this.def = def; this.home = home.clone(); this.side = side; this.loaded = false; this.dead = false; this.artId = artOf(def);
     this.H = 2; this.W = 2; this.phase = Math.random() * TAU; this.t = 0; this.hover = def.type === 'flying' || def.type === 'ghost' ? 0.22 : 0; this.big = !!(def.isLegendary || def.formArt != null || (def.scale || 1) > 1.4);
     this.b = { x: 0, y: 0, z: 0, sx: 1, sy: 1, lean: 0, rot: 0, alpha: 0, flash: 0, dissolve: 0, status: 0, tint: 0, scale: 1, shadow: 1, breath: 1 };
     this.m = { ...this.b }; this.poses = []; this.jit = 0; this.base = 0;
@@ -125,14 +125,14 @@ export class Creature {
   }
   _apply(t, def) {
     const b = t.userData.box, w = b.x1 - b.x0, h = b.y1 - b.y0; const far = this.side === 'enemy' ? 1.18 : 1; let k = 2.5 * (def.scale || 1) * far; const mw = (this.big ? 3.1 : 2.75) * far, mh = (this.big ? 3.55 : 3.1) * far; k *= Math.min(1, mw / (k * w), mh / (k * h));
-    this.W = k * w; this.H = k * h; this.su.map.value = t; this.su.uSize.value.set(this.W, this.H); this.su.uBox.value.set(b.x0, 1 - b.y0, b.x1, 1 - b.y1); this.u.uAspect.value = 1; this.su.uFlip.value = FACES_RIGHT.has(def.formArt != null ? def.formArt : def.id) === (this.side === 'enemy') ? 0 : 1;
+    this.W = k * w; this.H = k * h; this.su.map.value = t; this.su.uSize.value.set(this.W, this.H); this.su.uBox.value.set(b.x0, 1 - b.y0, b.x1, 1 - b.y1); this.u.uAspect.value = 1; this.su.uFlip.value = facesRight(artOf(def)) === (this.side === 'enemy') ? 0 : 1;
     if (def.tera) this._tera(def); else if (this.crown) { this.group.remove(this.crown); this.crown = null; this.u.uCrystal.value = 0; }
   }
   _fallback() { // 도형 모델(그림 실패 시)
     const g = buildFallback(this.def); this.proc = g; this.H = 2.1 * (this.def.scale || 1); this.W = 2 * (this.def.scale || 1); this.body.visible = this.shadow.visible = this.aura.visible = false; this.group.add(g); this.loaded = true; return true;
   }
   // 진화 연출 중 그림만 바꿔 끼우기
-  async prepare(def) { const id = def.formArt != null ? def.formArt : def.id; const t = await loadArt(id); return { t, def, id }; }
+  async prepare(def) { const id = artOf(def); const t = await loadArt(id); return { t, def, id }; }
   wear(p) { if (!this.proc) this._apply(p.t, p.def); }
 
   // 테라스탈 왕관(결정)

@@ -2,10 +2,9 @@
 //  - 화면 배치: 공격·등장·포획 동안에는 문제창을 내려 전투를 화면 가득 보여 준다
 //  - 체력바(뒤따라 줄어드는 흰 막대, 남은 양에 따른 색), 피해 숫자, 필살기 컷인
 import { TYPE_COLORS } from './creatures.js';
-import { FACES_RIGHT, artUrl } from './data/dex.js';
+import { artOf, artUrl, facesRight } from './data/dex.js';
 
 const $ = (id) => document.getElementById(id);
-const artOf = (def) => (def.formArt != null ? def.formArt : def.id);
 
 export class BattleHud {
   constructor(scene) {
@@ -77,7 +76,7 @@ export class BattleHud {
   // 출전 포켓몬이 바뀔 때 그림을 미리 받아 둔다(필살기 순간에 빈 띠가 나오지 않게).
   setAlly(def) {
     if (def) $('ally-panel').classList.toggle('long', def.name.length > 7);
-    const img = $('cut-art'); if (!img || !def) return; const a = artOf(def), url = artUrl(a); img.classList.toggle('flip', FACES_RIGHT.has(a));
+    const img = $('cut-art'); if (!img || !def) return; const a = artOf(def), url = artUrl(a); img.classList.toggle('flip', facesRight(a));
     if (url && img.getAttribute('src') !== url) { img.style.visibility = 'hidden'; img.onload = () => { img.style.visibility = ''; }; img.src = url; }
   }
   // 컷인을 재생하고, 공격을 시작하면 좋은 시점(ms)을 돌려준다.
