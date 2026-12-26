@@ -290,7 +290,9 @@ function written(level, r, tier, name) {
 }
 
 // 한 단계에서 문제 하나를 만든다. trace: 따라쓰기도 낼지(시험에는 내지 않는다)
-export function bankQuestion(level, rng = Math.random, tier = 3, name = '친구', trace = true) {
+// 보기는 여기서 섞는다. 문제를 만드는 함수들은 정답을 맨 앞에 놓아 두므로, 섞지 않으면 정답이 늘 첫 번째 칸에 나온다.
+export function bankQuestion(...a) { const q = make(...a); return q.choices ? { ...q, choices: shuffle(q.choices, a[1] || Math.random) } : q; }
+function make(level, rng = Math.random, tier = 3, name = '친구', trace = true) {
   const p = level.plan;
   if (trace && level.trace.length && rng() < 0.1) return traceQuestion(pick(level.trace, rng), rng);
   for (let i = 0; i < 40; i++) {
