@@ -181,7 +181,7 @@ const talking = () => {
   return v && Date.now() - talkAt < 60000;
 };
 let ambTimer = 0;
-const ambTick = () => { if (ctx && ctx.state === 'running' && !hidden()) amb.tick(ctx, !muted && !ambOff, talking()); };
+const ambTick = () => { if (!ctx || ctx.state !== 'running' || hidden()) return; try { amb.tick(ctx, !muted && !ambOff, talking()); } catch (e) { clearInterval(ambTimer); console.error('배경 소리를 끕니다:', e); } };
 
 export const sfx = {
   // 공격 시작: sec초 뒤에 맞는다. ult: 필살기
@@ -225,3 +225,5 @@ export const sfx = {
   escape() { tone(300, 0.3, 'sawtooth', 0.18, 120); },
   levelup() { [392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.2, 'triangle', 0.22, null, i * 0.09)); },
 };
+// 소리를 내다가 오류가 나도 전투가 멈추지 않게 감싼다
+for (const k of Object.keys(sfx)) { const f = sfx[k]; sfx[k] = (...a) => { try { return f.apply(sfx, a); } catch (e) { console.error('소리 오류(무시):', e); } }; }
