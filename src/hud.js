@@ -28,7 +28,7 @@ export class BattleHud {
   layout() {
     const H = this.app.clientHeight, top = Math.round(this.top.offsetHeight), q = Math.round(this.quiz.offsetHeight), d = this.dockH(); if (!H) return;
     this.app.style.setProperty('--top-h', top + 'px'); this.app.style.setProperty('--quiz-h', q + 'px'); this.app.style.setProperty('--dock-h', d + 'px'); this.app.style.setProperty('--ally-w', $('ally-panel').offsetWidth + 'px');
-    const room = this.mode === 'quiz' ? H - q - top : 999; for (const [k, h] of [['tight', 225], ['slim', 146], ['full', 62]]) this.app.classList.toggle(k, room < h);      // 시계·따라쓰기처럼 키 큰 문제: 체력바를 얇게 / 더 좁으면 단추들도 한 줄로 / 자리가 없으면 단추를 감춘다
+    const room = this.mode === 'quiz' ? H - q - top : 999; for (const [k, h] of [['tight', this.app.clientWidth < H ? 225 : 185], ['slim', 146], ['full', 62]]) this.app.classList.toggle(k, room < h);      // 시계·따라쓰기처럼 키 큰 문제: 체력바를 얇게 / 더 좁으면 단추들도 한 줄로 / 자리가 없으면 단추를 감춘다
     const bottom = this.mode === 'quiz' ? H - q : d ? H - d : H - 62;
     const foe = this.mode === 'quiz' || this.mode === 'swap' ? $('enemy-panel') : null;
     this.scene.setSafeArea(top, Math.max(top + 150, bottom), foe ? { x: foe.offsetLeft, y: foe.offsetTop + foe.offsetHeight } : null);
