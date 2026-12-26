@@ -92,7 +92,7 @@ body {
 .tight .xprow, .tight .type-badge { display: none; }
 .tight #ally-panel { bottom: auto; top: calc(var(--top-h, 74px) + 6px); }
 .tight .turns-badge { position: absolute; right: 7px; top: 4px; margin: 0; font-size: 11px; padding: 1px 6px; }
-.tight #transform-btn { flex-direction: row; gap: 4px; right: 6px; bottom: calc(var(--quiz-h, 230px) + 6px); font-size: 12px; padding: 2px 10px 3px; }
+.tight #transform-btn { flex-direction: row; gap: 4px; right: 122px; bottom: calc(var(--quiz-h, 230px) + 5px); font-size: 12px; padding: 2px 10px 3px; }
 .tight #transform-btn .tf-ic { font-size: 15px; }
 
 /* 메시지 상자: 전투 중엔 화면 맨 아래, 문제를 풀 땐 문제창 바로 위(전투 장면과 문제를 가리지 않게) */
@@ -369,6 +369,7 @@ body {
 #enemy-team b { margin-right: 3px; }
 #enemy-team i, .lg-foes .out::after { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #171a2b; background: linear-gradient(180deg, #ee3b3b 42%, #171a2b 42% 58%, #f6f7fc 58%); box-shadow: 0 0 0 1px rgba(255,255,255,.45); }
 #enemy-team i.out { filter: grayscale(1) brightness(.55); }
+.tight #enemy-team { right: auto; left: 2px; top: calc(100% + 3px); padding: 1px 7px 2px; } .tight #enemy-team b { display: none; }
 
 #league-modal .modal-box { --p: 20px; padding: var(--p); max-height: calc(100% - 8px); }
 #league-modal.must .modal-x { display: none; }
@@ -744,7 +745,7 @@ body {
   #question.long { font-size: 16px; line-height: 1.35; } #teach-title { font-size: 18px; margin-bottom: 6px; } .td-shape { font-size: 34px; margin: 0 0 4px; } .teach-explain-title { margin-bottom: 6px; }
   #teach-body.with-clock { display: flex; align-items: center; gap: 14px; } #teach-body.with-clock .teach-explain { flex: 1; } #teach-body .clock-canvas { width: 120px; height: 120px; margin: 0; }
   .cine #ally-panel { bottom: 12px; }
-  .lg-foot { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 5px 14px 9px; } #league-modal .lg-foot .big-action { margin: 0; padding: 8px 24px 10px; font-size: 19px; } .lg-prize { width: 120px; height: 120px; } .lg-prize .lg-badge { width: 92px; height: 92px; } .vs-side img { height: 74%; } .vs-side.foe b { top: 22%; } .vs-side.me b { bottom: 16%; }
+  #enemy-team, .tight #enemy-team { left: auto; right: calc(100% + 7px); top: 1px; } .tight #enemy-team b { display: inline; } .lg-foot { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 5px 14px 9px; } #league-modal .lg-foot .big-action { margin: 0; padding: 8px 24px 10px; font-size: 19px; } .lg-prize { width: 120px; height: 120px; } .lg-prize .lg-badge { width: 92px; height: 92px; } .vs-side img { height: 74%; } .vs-side.foe b { top: 22%; } .vs-side.me b { bottom: 16%; }
   #catch-dock:not(.hidden) { display: flex; align-items: center; padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); } #ball-row { flex: 1; min-width: 0; padding: 8px 10px 4px; } .ball .item-ic { width: 32px; height: 32px; }
 }
 

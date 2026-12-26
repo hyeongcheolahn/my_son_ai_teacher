@@ -100,8 +100,8 @@ export class League {
   }
   // 내 포켓몬이 상대 팀에게 평균 몇 배로 강한지
   match2(def, o) { return o.team.reduce((a, f) => a + effectiveness(def.type, f.type), 0) / o.team.length; }
-  // 상대 포켓몬의 체력: 정답 몇 번에 쓰러질지에 맞춘다(상성이 좋으면 더 빨리, 나쁘면 조금 더. 레벨이 많이 낮으면 한 번 더)
-  energy(own, def, foe) { const e = effectiveness(def.type, foe.type); return this.g.avgDmg(own, foe.lv) * (foe.hits + (foe.lv - own.lv >= 15 ? 1 : 0)) * (e > 1 ? 1.25 : e < 1 ? 0.65 : 1); }
+  // 상대 포켓몬의 체력: 정답 몇 번에 쓰러질지에 맞춘다(상성이 좋으면 더 빨리, 나쁘면 조금 더. 레벨이 훨씬 높으면 한 번 덜, 훨씬 낮으면 한 번 더)
+  energy(own, def, foe) { const e = effectiveness(def.type, foe.type), gap = own.lv - foe.lv, n = Math.max(2, foe.hits + (gap >= 10 ? -1 : gap <= -15 ? 1 : 0)); return this.g.avgDmg(own, foe.lv) * n * (e > 1 ? 1.25 : e < 1 ? 0.65 : 1); }
   hits(own, def, foe) { return Math.ceil(this.energy(own, def, foe) / (this.g.avgDmg(own, foe.lv) * (24 / 22) * effectiveness(def.type, foe.type))); }
 
   // 대결 도중에 🏆를 눌렀을 때

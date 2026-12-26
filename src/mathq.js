@@ -36,9 +36,10 @@ const PLAN = [
 
 // ── 이름·조사 ───────────────────────────────────────────────────────────
 export function hasJong(s) { const c = String(s || '').charCodeAt(String(s || '').length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 !== 0; }
-// 한국 이름은 성을 떼고 부른다: 안도겸 → 도겸(3글자 한글이면 성+이름으로 본다). 받침이 있으면 '이'를 붙인다: 도겸이, 지호
+// 한국 이름은 성을 떼고 부른다: 홍길동 → 길동(3글자이고 첫 글자가 성씨일 때). 받침이 있으면 '이'를 붙인다: 길동이, 지호
+const FAMILY = '김이박최정강조윤장임한오서신권황안송류유전홍고문양손배백허남심노하곽성차주우구민나진지엄채원천방공현함변염여추도소석선설마길연위표명기반라왕금옥육인맹제모탁국어은편용';
 export function callName(name) {
-  const n = String(name || '').trim(), s = /^[가-힣]{3}$/.test(n) ? n.slice(1) : n || '친구';
+  const n = String(name || '').trim(), s = /^[가-힣]{3}$/.test(n) && FAMILY.includes(n[0]) ? n.slice(1) : n || '친구';
   return s + (hasJong(s) ? '이' : '');
 }
 // 수를 읽었을 때 받침이 있는지: 1 일, 3 삼, 6 육, 7 칠, 8 팔, 10 십

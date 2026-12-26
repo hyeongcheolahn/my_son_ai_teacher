@@ -74,7 +74,7 @@ export function opponent(subject, i, round = 1) {
   const hits = team.reduce((a, d) => a + d.hits, 0);
   return { i, kind, name, type, badge, team, lv, color: type ? typeColor(type) : base.colors.accent, turns: turnsFor(hits, team.length, round) + (champ ? 3 : 0), title: champ ? '챔피언' : kind === 'elite' ? `사천왕 · ${typeLabel(type)}` : `${typeLabel(type)} 체육관 관장` };
 }
-const LEVEL0 = { math: 18, korean: 10, english: 9, hanja: 10, science: 12 };
+const LEVEL0 = { math: 18, korean: 13, english: 10, hanja: 14, science: 18 };     // 첫 관장의 레벨. 졸업할 때쯤이면 앞쪽 체육관은 수월하고, 사천왕부터 비슷해진다
 export const HITS = 3;              // 상대 한 마리를 쓰러뜨리는 정답 수(상성이 보통일 때)
 // 대결 전체에서 쓸 수 있는 기회. 한 마리를 쓰러뜨리는 마지막 공격은 기회를 쓰지 않는다.
 const turnsFor = (hits, foes, round) => Math.max(hits, Math.round((hits - foes) * 1.6) + 4 - Math.min(2, round - 1));
