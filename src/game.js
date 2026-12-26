@@ -11,7 +11,7 @@ import { artUrl } from './data/dex.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
 import { requestMotionPermission } from './motion.js';
 import { getStrokes } from './data/strokes.js';
-import { SHAPES_STAGES } from './data/extra4.js';
+import { buildBank, bankOptions } from './bankq.js';
 import { speak, speakSupported, speakFriendly } from './tts.js';
 import { buildAnalysis, buildReportText, dayKey } from './analytics.js';
 import { explainQuestion, hintQuestion, speakable } from './teach.js';
@@ -26,14 +26,14 @@ const EXAM_N = 5;     // 종합 시험 문항 수
 const EXAM_PASS = 4;  // 합격 기준(정답 개수)
 
 // 시계 그림이 없으면 풀 수 없는 문제들(예전에는 복습 목록에 그림 없이 저장됐다)
-const CLOCK_TEXTS = new Set(SHAPES_STAGES.flat().filter((q) => q.kind === 'clock').map((q) => String(q.text)));
+const CLOCK_TEXTS = new Set(['시계는 지금 몇 시일까요?', '시계는 지금 몇 시 몇 분일까요?', '빨간 초바늘은 몇 초를 가리킬까요?']);
 
 function shuffleArr(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
 // 문제 글의 길이에 맞는 글씨 크기, 보기가 길면 한 줄에 하나씩
-const textSize = (t) => { const n = [...String(t)].length + 5 * (String(t).split('\n').length - 1); return n > 62 ? 'tiny long' : n > 34 ? 'tiny' : n > 12 ? 'small' : ''; };
+const textSize = (t) => { const n = [...String(t)].length + 5 * (String(t).split('\n').length - 1); return n > 62 ? 'tiny long' : n > 34 ? 'tiny' : n > 12 || (n > 9 && /[가-힣]{3}/.test(t)) ? 'small' : ''; };
 const longChoices = (cs) => ((cs || []).some((c) => String(c).length > 13) ? ' long' : '');
 const escapeText = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -190,7 +190,7 @@ export class Game {
     const kidName = (storage.getActiveProfile() && storage.getActiveProfile().name) || '친구';
     if (subject === 'math') this.engine = new MathEngine(this.state.subjects[subject], Math.random, kidName);
     else if (subject === 'random') this.engine = new RandomEngine(this.state.subjects[subject], Math.random, kidName);
-    else this.engine = new BankEngine(C.buildBank(subject), this.state.subjects[subject]);
+    else this.engine = new BankEngine(buildBank(subject), this.state.subjects[subject], Math.random, kidName);
     // 시험을 앞두고 앱을 닫았거나 과목을 바꿨어도, 그 과목의 시험을 그 과목에서 다시 연다.
     this.pendingExam = !!this.engine.examWaiting(); this.inExam = false;
 
@@ -221,9 +221,9 @@ export class Game {
   }
 
   // ---- 보유/파티 ---------------------------------------------------------
-  addOwned(subject, speciesId, makeActive) {
+  addOwned(subject, speciesId, makeActive, lv = 1) {
     const uid = this.state.uidSeq++;
-    this.state.owned.push({ uid, subject, speciesId, lv: 1, xp: 0 });
+    this.state.owned.push({ uid, subject, speciesId, lv, xp: 0 });
     this.state.dexSeen[speciesId] = true;
     this.state.dexCaught[speciesId] = (this.state.dexCaught[speciesId] || 0) + 1;
     if (makeActive || !this.state.activeUid) this.state.activeUid = uid;
@@ -444,10 +444,9 @@ export class Game {
     setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, isLegendary ? 2300 : 1150);
   }
 
-  // 문제 글 + 읽어주기(🔊) 버튼 표시. 영어 단어/따라쓰기는 자동으로 읽어 준다.
-  applyQuestionText(q) {
-    const qEl = $('question');
-    qEl.className = textSize(q.text);
+  // 문제 글 + 읽어주기(🔊) 버튼 표시(배틀·시험·복습이 함께 쓴다). 영어 단어/따라쓰기는 자동으로 읽어 준다.
+  applyQuestionText(q, qEl = $('question'), base = '') {
+    qEl.className = `${base} ${textSize(q.text)}`.trim();
     const sp = this.questionSpeak(q);
     qEl.innerHTML = escapeText(q.text) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
     if (sp) {
@@ -470,6 +469,7 @@ export class Game {
     // 단계 정답을 다 모았으면 → 다음 일반 문제 대신 "종합 시험" 시작
     if (this.pendingExam && !this.inExam) { this.pendingExam = false; this.startExam(); return; }
     this.hud.show('quiz');
+    bankOptions.listen = speakSupported() && !sfx.isMuted();   // 듣기 문제는 들을 수 있을 때만
     this.q = this.engine.nextQuestion();
     this.applyQuestionText(this.q);
     this.qStart = performance.now();
@@ -502,7 +502,7 @@ export class Game {
     const correct = String(value) === String(this.q.answer);
     this.lastWrong = correct ? null : value; // AI 선생님 설명에 쓸 '아이가 고른 답'
     // 같은 문제를 몇 번 틀렸는지 추적 → 3번 이상이면 그제서야 정답 공개
-    const key = String(this.q.text);
+    const key = qKey(this.q);
     if (correct) { this._wrongCount = 0; }
     else { this._wrongCount = (this._wrongKey === key ? (this._wrongCount || 0) : 0) + 1; this._wrongKey = key; }
     const reveal = !correct && this._wrongCount >= 3;
@@ -642,6 +642,8 @@ export class Game {
     if (!modal || !btn || !bodyEl) { if (onDone) onDone(); return; }
     const t = $('teach-title'); if (t) t.innerHTML = title;
     bodyEl.innerHTML = bodyHtml;
+    bodyEl.classList.toggle('with-clock', !!(q && q.clock));
+    if (q && q.clock) { const c = document.createElement('canvas'); c.className = 'clock-canvas'; c.width = c.height = 220; bodyEl.prepend(c); this.drawClock(c, q.clock); }   // 시계를 보며 힌트를 읽게
     const ai = $('teach-ai'); if (ai) { ai.classList.add('hidden'); ai.textContent = ''; }
     // 🔊 다시 듣기 버튼 + 자동 읽어주기(친숙한 목소리)
     this._teachSpeak = speakText || '';
@@ -683,7 +685,7 @@ export class Game {
           <button class="trace-clear">↺ 지우기</button>
           <button class="trace-done">✏️ 다 썼어요!</button>
         </div>
-        <div class="trace-hint">${strokes ? '먼저 쓰는 순서를 보고, 손가락으로 따라 써 보자' : '글자를 손가락으로 따라 써 보자'}</div>
+        <div class="trace-hint">${q.x ? `${escapeText(q.x)}<br>` : ''}${strokes ? '쓰는 순서를 보고 따라 써 보자' : '글자를 손가락으로 따라 써 보자'}</div>
       </div>`;
     const guide = box.querySelector('.trace-guide');
     const demo = box.querySelector('.trace-demo');
@@ -869,8 +871,8 @@ export class Game {
     const hand2 = (a, len, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); ctx.stroke(); };
     const hourA = (((h % 12) + (m || 0) / 60) / 12) * Math.PI * 2 - Math.PI / 2;
     const minA = ((m || 0) / 60) * Math.PI * 2 - Math.PI / 2;
-    hand2(hourA, R * 0.48, 7, '#1b2a4a');   // 짧은바늘(시)
     hand2(minA, R * 0.72, 5, '#2e6bff');     // 긴바늘(분)
+    hand2(hourA, R * 0.48, 7, '#1b2a4a');   // 짧은바늘(시) — 겹쳐도 보이게 위에
     if (hand === 'hms' && s != null) hand2((s / 60) * Math.PI * 2 - Math.PI / 2, R * 0.8, 2, '#e53935'); // 초바늘
     ctx.fillStyle = '#1b2a4a'; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill();
   }
@@ -1069,15 +1071,15 @@ export class Game {
   _keepCaught(enemy) {
     // 잡은 포켓몬은 원래 지방 소속으로 저장(랜덤 모드에서도 도감/진화가 올바르게 동작)
     const subject = enemy.def.subject || this.state.currentSubject;
-    this.addOwned(subject, enemy.def.id);
+    this.addOwned(subject, enemy.def.id, false, enemy.lv || 1);          // 잡을 때의 레벨 그대로
     this.gainXp(3); // 배틀 승리 보너스(출전 포켓몬)
     if (enemy.graduation) {                                             // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
       const done = this.state.currentSubject; this.state.graduated[done] = true;
-      this.showMessage(`👑 전설의 ${enemy.def.name} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
+      this.showMessage(`👑 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
     } else if (enemy.isLegendary) {
-      this.showMessage(`✨ 전설의 ${enemy.def.name} 포획!`, '#ffd23f', 2400);
+      this.showMessage(`✨ 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획!`, '#ffd23f', 2400);
     } else {
-      this.showMessage(`🎒 ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#36d36e', 1800);
+      this.showMessage(`🎒 Lv.${enemy.lv} ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#36d36e', 1800);
     }
     this.refreshTop();
     storage.save(this.state);
@@ -1319,6 +1321,7 @@ export class Game {
       key, text: q.text, answer: q.answer,
       choices: [...q.choices], skillId: q.skillId, subject: q.subjectTag || this.state.currentSubject,
       ...(q.kind === 'clock' ? { kind: 'clock', clock: q.clock } : {}),    // 시계 그림도 함께 저장
+      ...Object.fromEntries(['say', 'form', 'meta', 'pic', 'x'].filter((k) => q[k]).map((k) => [k, q[k]])), // 읽어 줄 말, 틀렸을 때 보여 줄 까닭의 재료
     });
     if (this.state.review.length > 40) this.state.review.shift(); // 너무 쌓이지 않게
     this.updateReviewBadge();
@@ -1344,6 +1347,7 @@ export class Game {
   renderReviewCard() {
     const body = $('review-body');
     const session = this.reviewSession || [];
+    this._reviewFoot(null);
     if (!session.length) {
       body.innerHTML = '<p class="review-empty">아직 틀린 문제가 없어요!<br>잘하고 있어요 🎉</p>';
       return;
@@ -1358,7 +1362,7 @@ export class Game {
     const isText = typeof item.answer !== 'number';
     body.innerHTML = `
       <div class="review-progress">${this.reviewPos + 1} / ${session.length}</div>
-      <div class="review-q ${textSize(item.text)}">${escapeText(item.text)}</div>
+      <div class="review-q"></div>
       ${item.clock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
       <div class="review-choices${longChoices(choices)}">
         ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
@@ -1367,25 +1371,40 @@ export class Game {
       btn.onclick = () => this.answerReview(item, btn.dataset.c, btn, body);
     });
     if (item.clock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
+    this.applyQuestionText(item, body.querySelector('.review-q'), 'review-q');
   }
 
   answerReview(item, value, btn, body) {
-    const buttons = [...body.querySelectorAll('.choice')];
+    const buttons = [...body.querySelectorAll('.choice')], right = buttons.find((b) => String(b.dataset.c) === String(item.answer));
     buttons.forEach((b) => (b.disabled = true));
-    const correct = String(value) === String(item.answer);
-    if (correct) {
+    const next = () => { this.reviewPos++; this.renderReviewCard(); };
+    if (String(value) === String(item.answer)) {
       btn.classList.add('correct');
       sfx.correct();
       this.reviewRight++;
       // 맞히면 복습 목록에서 제거
       this.state.review = (this.state.review || []).filter((r) => r.key !== item.key);
       storage.save(this.state);
-    } else {
-      btn.classList.add('wrong');
-      buttons.find((b) => String(b.dataset.c) === String(item.answer))?.classList.add('correct');
-      sfx.wrong();
+      setTimeout(next, 700);
+      return;
     }
-    setTimeout(() => { this.reviewPos++; this.renderReviewCard(); }, correct ? 700 : 1300);
+    // 틀리면 고른 답과 정답만 남기고, 왜 그런지 읽은 뒤 스스로 넘어간다
+    btn.classList.add('wrong'); if (right) right.classList.add('correct');
+    sfx.wrong();
+    buttons.forEach((b) => { if (b !== btn && b !== right) b.remove(); });
+    const ex = explainQuestion(item);
+    body.insertAdjacentHTML('beforeend', `<div class="teach-explain review-why"><div class="teach-explain-title">${ex.title}</div>${ex.html}</div>`);
+    this._reviewFoot(() => { sfx.tap(); try { window.speechSynthesis.cancel(); } catch {} stopUrl(); next(); });
+    if (body.offsetHeight > innerHeight * 0.7) body.querySelector('.review-choices').scrollIntoView({ block: 'start' });   // 낮은 화면(가로)에서는 까닭이 보이게 올린다
+    if (ex.speak && !sfx.isMuted()) this.speakTeach(ex.speak);
+  }
+
+  // 복습 창 맨 아래 단추: 평소에는 '닫기', 까닭을 읽을 때는 '다음 ▶'
+  _reviewFoot(next) {
+    const b = document.querySelector('#review-modal .close-btn'); if (!b) return;
+    b.textContent = next ? '다음 ▶' : '닫기'; b.classList.toggle('next', !!next);
+    b.onclick = next || (() => $('review-modal').classList.add('hidden'));
+    b.disabled = !next; if (!next) setTimeout(() => { b.disabled = false; }, 450);   // '다음'을 두 번 눌러도 창이 닫히지 않게
   }
 
   // ---- 단계 종합 시험 ----------------------------------------------------
@@ -1419,12 +1438,13 @@ export class Game {
     const isClock = item.kind === 'clock';
     body.innerHTML = `
       <div class="exam-progress">시험 ${this.examPos + 1} / ${this.examQs.length} · 맞은 개수 ${this.examScore}</div>
-      <div class="review-q ${textSize(item.text)}">${escapeText(item.text)}</div>
+      <div class="review-q"></div>
       ${isClock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
       <div class="review-choices${longChoices(choices)}">
         ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
       </div>`;
     if (isClock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
+    this.applyQuestionText(item, body.querySelector('.review-q'), 'review-q');
     body.querySelectorAll('.choice').forEach((btn) => {
       btn.onclick = () => this.answerExam(item, btn.dataset.c, btn, body);
     });

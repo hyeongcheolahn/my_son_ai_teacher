@@ -1,12 +1,14 @@
-// 문제은행 기반 적응형 엔진(영어/한자/과학). MathEngine과 동일한 인터페이스.
+// 영어·한자·과학·한글 엔진. MathEngine과 같은 쓰임새이고, 문제는 bankq.js가 만든다.
 // 진급: 한 단계에서 "정답"을 NEED_PER_LEVEL 개 모으면 다음 단계. 틀리면 진도 정지 + 같은 문제 재출제.
-import { NEED_PER_LEVEL, freshQuestion, examPaper } from './mathengine.js';
+import { NEED_PER_LEVEL, freshQuestion, examPaper, tierOf } from './mathengine.js';
+import { bankQuestion } from './bankq.js';
 
 const WINDOW = 12;
 
 export class BankEngine {
-  constructor(bank, state, rng = Math.random) {
+  constructor(bank, state, rng = Math.random, name = '친구') {
     this.rng = rng;
+    this.name = name || '친구';
     this.levels = (bank && bank.levels) || [];
     this.state = state || { current: 0, skills: {} };
     for (const l of this.levels) {
@@ -35,12 +37,7 @@ export class BankEngine {
     let idx = this.state.current;
     if (this.state.current > 0 && this.rng() < 0.2) idx = Math.floor(this.rng() * this.state.current); // 복습
     const lvl = this.levels[idx];
-    const item = lvl.items[Math.floor(this.rng() * lvl.items.length)];
-    return {
-      skillId: lvl.id, skillIdx: idx, text: item.prompt, answer: item.answer,
-      choices: item.choices ? shuffle([...item.choices], this.rng) : undefined,
-      kind: item.kind || null, glyph: item.glyph || null, clock: item.clock || null,
-    };
+    return { ...bankQuestion(lvl, this.rng, tierOf(this.state, lvl.id, idx), this.name), skillId: lvl.id, skillIdx: idx };
   }
 
   markWrong(q) { if (q) this._repeat = q; }
@@ -67,10 +64,8 @@ export class BankEngine {
     const top = this.state.current;
     return examPaper(n, () => {
       const idx = top > 0 && this.rng() < 0.35 ? Math.floor(this.rng() * (top + 1)) : top;
-      const lvl = this.levels[idx];
-      const item = lvl.items[Math.floor(this.rng() * lvl.items.length)];
-      if (!item.choices || item.kind === 'trace') return null;
-      return { skillId: lvl.id, text: item.prompt, answer: item.answer, choices: shuffle([...item.choices], this.rng), kind: item.kind || null, clock: item.clock || null };
+      const lvl = this.levels[idx], q = bankQuestion(lvl, this.rng, 2, this.name, false);
+      return { ...q, choices: shuffle([...q.choices], this.rng), skillId: lvl.id };
     });
   }
   passExam() {

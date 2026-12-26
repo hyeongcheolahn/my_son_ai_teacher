@@ -3,7 +3,7 @@
 import { MathEngine } from './mathengine.js';
 import { BankEngine } from './bankengine.js';
 import { RandomEngine } from './randomengine.js';
-import * as C from './creatures.js';
+import { buildBank } from './bankq.js';
 
 // 이 기기의 날짜(YYYY-MM-DD). 세계 표준시로 세면 한국에서는 아침 9시에 날짜가 바뀐다.
 export function dayKey(t = Date.now()) { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
@@ -14,7 +14,7 @@ function engineFor(subject, st) {
   try {
     if (subject === 'math') return new MathEngine(st);
     if (subject === 'random') return new RandomEngine(st);
-    const bank = C.buildBank(subject);
+    const bank = buildBank(subject);
     return bank ? new BankEngine(bank, st) : null;
   } catch { return null; }
 }

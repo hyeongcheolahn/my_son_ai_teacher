@@ -46,6 +46,8 @@ export const numJong = (n) => '013678'.includes(String(n).slice(-1));
 // 말 뒤에 알맞은 조사 붙이기: jo(8,'을','를') → 8을, jo('3개','을','를') → 3개를
 export const jo = (x, w, wo) => { const s = String(x); return s + ((/\d$/.test(s) ? numJong(s) : hasJong(s)) ? w : wo); };
 export const fill = (t, v) => t.replace(/\{(\w)(?:\|([^|}]*)\|([^}]*))?\}/g, (_, k, w, wo) => v[k] + (w === undefined ? '' : (typeof v[k] === 'number' ? numJong(v[k]) : hasJong(v[k])) ? w : wo));
+// ☐를 ‘네모’라고 읽을 때 뒤따르는 조사도 맞춘다(☐이 → 네모가)
+export const boxed = (t) => t.replace(/[☐□](이|을|은|과|으로)(?=[\s.,?!]|$)/g, (_, j) => '네모' + { 이: '가', 을: '를', 은: '는', 과: '와', 으로: '로' }[j]).replace(/[☐□]/g, '네모');
 const pickOf = (r, arr) => arr[Math.floor(r() * arr.length)];
 function names(name, r) {
   const N = callName(name), f = shuffle(FRIENDS.filter((x) => x !== N), r);

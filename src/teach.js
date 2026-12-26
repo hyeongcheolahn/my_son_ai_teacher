@@ -5,7 +5,7 @@
 // 출력: { title, html, speak } 또는 null(따라쓰기처럼 설명이 없는 문제)
 //
 // 글 안에서 *굵게*, [[정답]] 표시를 쓴다. 읽어 주는 말(speak)은 같은 글에서 자동으로 만든다.
-import { jo } from './mathq.js';
+import { jo, boxed } from './mathq.js';
 
 const COLORS = ['#3b9eff', '#ff6b35'];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -16,7 +16,7 @@ export function speakable(text) {
   return String(text).replace(/\[\[|\]\]|\*/g, '').replace(/‘([-+×÷=])’/g, (_, c) => ({ '+': '더하기 표시', '-': '빼기 표시', '×': '곱하기 표시', '÷': '나누기 표시', '=': '등호' }[c])).replace(/[\p{Extended_Pictographic}\u200d\ufe0f‘’“”●○]/gu, '')
     .replace(/(\d+|[☐□])\s*=\s*\?/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} 얼마일까요?`)
     .replace(/(\d+|[☐□])\s*=\s*/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} `)
-    .replace(/[☐□]/g, '네모').replace(/×/g, ' 곱하기 ').replace(/÷/g, ' 나누기 ').replace(/ \+ /g, ' 더하기 ').replace(/ [-－] /g, ' 빼기 ')
+    .replace(/^[\s\S]*$/, boxed).replace(/×/g, ' 곱하기 ').replace(/÷/g, ' 나누기 ').replace(/ \+ /g, ' 더하기 ').replace(/ [-－] /g, ' 빼기 ')
     .replace(/(\d)\s*cm/g, '$1센티미터').replace(/(\d)\s*m(?![a-z])/g, '$1미터').replace(/\s*→\s*/g, ', ').replace(/\s*\n\s*/g, '. ').replace(/([.?!])\.\s/g, '$1 ').replace(/\s{2,}/g, ' ').trim();
 }
 const lo = (n) => n + (/[036]$/.test(String(n)) ? '으로' : '로');   // 0 영으로, 3 삼으로, 6 육으로 / 1 일로, 7 칠로, 8 팔로
@@ -211,14 +211,14 @@ function arithCard({ op: o, a, b, answer }, step2, reveal) {
 // ── 다른 과목: 문제마다 달린 힌트(h)와 이유(x) ─────────────────────────
 function bankCard(q, step2, reveal, pair) {
   if (reveal) return card('💡 정답을 같이 봐요', q.pic ? `<div class="td-shape">${esc(q.pic)}</div>` : '', [`정답은 [[${q.answer}]]!`, q.x || q.h]);
-  return card('💡 힌트', '', [q.h || '문제를 소리 내어 읽고, 보기를 하나씩 넣어서 다시 읽어 봐.', step2 && pair]);
+  return card('💡 힌트', '', [q.h || '문제를 소리 내어 읽고, 보기를 하나씩 넣어서 다시 읽어 봐.', step2 && (q.h2 || pair)]);   // h2: 그 문제만의 두 번째 힌트
 }
 
 // 보기를 둘로 줄여 준다(정답 + 방금 고르지 않은 틀린 보기 하나). 자리는 문제마다 달라진다.
 function halves(q, wrong) {
   const other = (q.choices || []).filter((c) => String(c) !== String(q.answer) && String(c) !== String(wrong)); if (!other.length) return '';
   const two = [q.answer, other[String(q.text).length % other.length]]; if (String(q.text).length % 2) two.reverse();
-  return two.join('').length > 14 ? `둘 중 하나야!\n*${two[0]}*\n*${two[1]}*` : `둘 중 하나야: *${two[0]}*  /  *${two[1]}*`;
+  return two.join('').length > 8 ? `둘 중 하나야!\n*${two[0]}*\n*${two[1]}*` : `둘 중 하나야: *${two[0]}*  /  *${two[1]}*`;
 }
 function make(q, step2, reveal, wrong) {
   if (!q || q.kind === 'trace') return null;

@@ -1,7 +1,7 @@
 // 적응형 난이도 엔진.
 // 미취학(한 자리 덧셈)부터 시작해, 한 단계에서 정답을 충분히 많이 맞히면 다음 단계로 진급한다.
 // (예전: 정답률 기반으로 너무 빨리 진급 → 지금: 정답 개수 기반으로 천천히, 틀리면 진도 정지)
-import { SHAPES_STAGES } from './data/extra4.js';
+import { SHAPE_STAGES, shapeQuestion } from './shapes.js';
 import { SKILLS, mathQuestion, storyQuestion, shuffle } from './mathq.js';
 
 export { SKILLS, mathQuestion, storyQuestion };
@@ -20,18 +20,26 @@ const formOf = (q) => q.form || String(q.text).replace(/[‘'"“「][^’'"”�
 const tagOf = (q) => { let h = 7; for (const c of q.shape || qKey(q)) h = (h * 31 + c.codePointAt(0)) >>> 0; return h.toString(36); };
 const REMEMBER = 60;
 // 한동안 안 나온 문제를 고른다: 후보를 여러 개 만들어 보고, 최근 60문제에 없던 것(없으면 가장 오래된 것)을,
-// 그중에서도 묻는 방식이 방금과 다른 것을 낸다. 최근 목록은 과목 기록에 함께 저장해 앱을 다시 켜도 이어진다.
+// 그중에서도 묻는 방식이 방금과 다르고 같은 글자·낱말(key)을 바로 또 묻지 않는 것을 낸다.
+// 최근 목록은 과목 기록에 함께 저장해 앱을 다시 켜도 이어진다.
 export function freshQuestion(engine, make) {
-  const seen = engine.state.seen || (engine.state.seen = []), forms = engine._forms || (engine._forms = []);
+  const seen = engine.state.seen || (engine.state.seen = []), forms = engine._forms || (engine._forms = []), keys = engine._keys || (engine._keys = []);
   let best = null, top = -Infinity;
   for (let i = 0; i < 24 && top < 1000; i++) {
     const q = make(), at = seen.lastIndexOf(tagOf(q)), f = forms.lastIndexOf(formOf(q));
-    const score = (at < 0 ? 1000 : (seen.length - at) * 8) - (f < 0 ? 0 : 400 - 100 * (forms.length - 1 - f));
+    const score = (at < 0 ? 1000 : (seen.length - at) * 8) - (f < 0 ? 0 : 400 - 100 * (forms.length - 1 - f)) - (q.key && keys.includes(q.key) ? 250 : 0);
     if (score > top) { best = q; top = score; }
   }
   seen.push(tagOf(best)); if (seen.length > REMEMBER) seen.splice(0, seen.length - REMEMBER);
   forms.push(formOf(best)); if (forms.length > 3) forms.shift();
+  keys.push(best.key || ''); if (keys.length > 2) keys.shift();
   return best;
+}
+// 숙련도 1~3: 새 단계에서는 쉬운 모양부터 내고, 맞힌 문제가 쌓이면 생각하는 문제를 섞는다. 요즘 많이 틀리면 한 칸 쉽게.
+export function tierOf(state, id, idx) {
+  if (idx < state.current) return idx < state.current - 1 ? 3 : 2;   // 지나온 단계(복습)
+  const st = state.skills[id], r = st.recent, n = st.levelCorrect || 0, t = st.mastered || n >= 10 ? 3 : n >= 4 ? 2 : 1;
+  return r.length >= 8 && r.reduce((a, c) => a + c, 0) < r.length * 0.6 ? Math.max(1, t - 1) : t;
 }
 // 시험지: 같은 문제·같은 상황이 두 번 들어가지 않게 n문제를 모은다(make가 null이면 다시 뽑는다).
 export function examPaper(n, make) {
@@ -73,25 +81,13 @@ export class MathEngine {
     if (r < 0.62) return storyQuestion(idx, this.rng, this.name, tier); // 이야기(서술형)
     return mathQuestion(idx, this.rng, tier, null, this.name);          // 계산
   }
-  // 새 단계에서는 쉬운 모양부터 내고, 맞힌 문제가 쌓이면 생각하는 문제를 섞는다. 요즘 많이 틀리면 한 칸 쉽게.
-  _tier(idx) {
-    const st = this.state.skills[SKILLS[idx].id], r = st.recent, n = st.levelCorrect || 0;
-    if (idx < this.state.current) return idx < this.state.current - 1 ? 3 : 2;
-    const t = st.mastered || n >= 10 ? 3 : n >= 4 ? 2 : 1;
-    return r.length >= 8 && r.reduce((a, c) => a + c, 0) < r.length * 0.6 ? Math.max(1, t - 1) : t;
-  }
+  _tier(idx) { return tierOf(this.state, SKILLS[idx].id, idx); }
 
   // 도형·시계 문제(현재 진도에 맞춰 난이도 선택). 진도는 현재 수학 단계로 기록된다.
   shapesQuestion() {
-    const stage = Math.min(SHAPES_STAGES.length - 1, Math.floor(this.state.current / 2));
-    const pool = SHAPES_STAGES[stage];
-    const item = pool[Math.floor(this.rng() * pool.length)];
-    return {
-      skillId: this.currentSkill().id, skillIdx: this.state.current,
-      text: item.prompt ?? item.text, answer: item.answer,        // 시계 문제는 지문이 text에 들어 있다
-      choices: shuffle([...item.choices], this.rng),
-      kind: item.kind || null, clock: item.clock || null,
-    };
+    const cur = this.state.current, top = Math.min(SHAPE_STAGES - 1, Math.floor(cur / 2)), back = top > 0 && this.rng() < 0.25;
+    const q = back ? shapeQuestion(Math.floor(this.rng() * top), this.rng, 3, this.name) : shapeQuestion(top, this.rng, Math.max(cur % 2 ? 2 : 1, this._tier(cur)), this.name);
+    return { ...q, skillId: this.currentSkill().id, skillIdx: cur };
   }
 
   // 틀린 문제를 기억 → 다음에 같은 문제를 다시 낸다.

@@ -431,6 +431,7 @@ body {
 .review-q.tiny { font-size: 18px; line-height: 1.4; }
 .review-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .review-empty { font-size: 18px; line-height: 1.6; padding: 24px 8px; }
+.review-why { margin-top: 12px; } #review-modal .close-btn.next { background: linear-gradient(180deg, #45c46a, #2c9a4e); font-size: 21px; }
 
 /* 부모 보기 바로가기 (과목 바꾸기 / 홈 / 소리) */
 .nav-row { display: flex; gap: 8px; margin-top: 14px; }
@@ -480,12 +481,15 @@ body {
 .td-dot.td-gone { opacity: .4; position: relative; }
 .td-dot.td-gone::after { content: "✕"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 900; color: #c0263e; }
 .td-shape { font-size: 72px; text-align: center; line-height: 1.1; margin: 4px 0 10px; }
-.teach-speak { width: 100%; margin-top: 10px; padding: 11px; border: none; border-radius: 12px; font-size: 15px; font-weight: 800; cursor: pointer; color: #1b2a4a; background: #ffd23f; }
+.teach-foot { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
+.teach-speak { flex: none; width: 54px; height: 54px; border: none; border-radius: 50%; font-size: 24px; line-height: 1; cursor: pointer; color: #1b2a4a; background: #ffd23f; box-shadow: 0 4px 0 #b8860b, 0 8px 20px rgba(0,0,0,.4); }
+.teach-speak.hidden { display: none; }
+#teach-body .clock-canvas { display: block; width: 132px; height: 132px; margin: 0 auto 12px; }   /* 시계를 보며 힌트 읽기 */
 .teach-speak:active { transform: translateY(2px); }
 #teach-ai-btn { width: 100%; margin-top: 12px; }
 .teach-ai { margin-top: 12px; text-align: left; white-space: pre-wrap; word-break: break-word; line-height: 1.7; font-size: 16px; background: linear-gradient(180deg, rgba(123,92,255,.16), rgba(90,58,224,.12)); border: 1px solid rgba(123,92,255,.45); border-radius: 14px; padding: 14px; }
 /* 설명이 길어도 '다시 풀기' 버튼은 늘 아래에 보인다 */
-#teach-modal .big-action { position: sticky; bottom: 0; margin-top: 16px; font-size: 22px; background: linear-gradient(180deg, #45c46a, #2c9a4e); box-shadow: 0 6px 0 #1f6e38, 0 8px 24px rgba(0,0,0,.4); }
+#teach-modal .big-action { margin: 0; white-space: nowrap; font-size: 22px; background: linear-gradient(180deg, #45c46a, #2c9a4e); box-shadow: 0 6px 0 #1f6e38, 0 8px 24px rgba(0,0,0,.4); }
 
 /* 학습 리포트 / 동기화 */
 .report-box { margin-top: 16px; border-top: 1px solid rgba(255,255,255,.15); padding-top: 14px; text-align: left; }
@@ -536,12 +540,14 @@ body {
 .trace-guide, .trace-demo { pointer-events: none; }
 .trace-ink { touch-action: none; }
 .trace-demo-btn { background: linear-gradient(180deg, #ffd24a, #ef9f27); color: #5a3a00; box-shadow: 0 4px 0 #b8740f; }
-.trace-btns { display: flex; gap: 12px; }
-.trace-btns button { font-size: 19px; font-weight: 800; padding: 12px 20px; border: none; border-radius: 14px; cursor: pointer; color: #fff; }
+.trace-btns { display: flex; gap: 10px; }
+.trace-btns button { white-space: nowrap; font-size: 17px; font-weight: 800; padding: 12px 14px; border: none; border-radius: 14px; cursor: pointer; color: #fff; }
 .trace-clear { background: linear-gradient(180deg, #6b7794, #4a5470); box-shadow: 0 4px 0 #333b52; }
 .trace-done { background: linear-gradient(180deg, #36d36e, #1f9f4e); box-shadow: 0 4px 0 #157a39; }
 .trace-btns button:active { transform: translateY(3px); }
-.trace-hint { font-size: 16px; color: #cdd6ee; font-weight: 700; min-height: 20px; }
+.trace-hint { font-size: 16px; line-height: 1.45; color: #cdd6ee; font-weight: 700; min-height: 20px; text-align: center; }
+@media (max-height: 700px) { .trace-pad { width: 230px; height: 230px; } #quiz .clock-canvas { width: 170px; height: 170px; } #choices.long { gap: 7px; } #choices.long .choice { padding: 8px 10px; } }
+@media (max-width: 374px) { .trace-btns { gap: 7px; } .trace-btns button { font-size: 15px; padding: 11px 9px; } }
 
 /* 컬렉션(업적 + 스티커) */
 #collection-btn { position: relative; }
@@ -609,7 +615,7 @@ body {
 
 @media (max-width: 374px), (max-height: 620px) {
   #teach-modal .modal-box { padding: 18px 16px 16px; } #teach-title { font-size: 20px; margin-bottom: 10px; } .teach-explain { padding: 12px 10px; } .td-text { font-size: 16px; line-height: 1.55; }
-  .td-chain { gap: 3px; font-size: 15px; } .td-chain b { min-width: 32px; padding: 4px 5px; } .teach-speak { padding: 9px; } #teach-modal .big-action { font-size: 18px; padding: 12px 22px; margin: 12px auto 4px; }
+  .td-chain { gap: 3px; font-size: 15px; } .td-chain b { min-width: 32px; padding: 4px 5px; } .teach-foot { margin-top: 12px; gap: 8px; } .teach-speak { width: 46px; height: 46px; font-size: 20px; } #teach-modal .big-action { font-size: 18px; padding: 12px 16px; } .td-shape { font-size: 46px; margin: 0 0 6px; } #teach-body .clock-canvas { width: 104px; height: 104px; margin-bottom: 8px; }
 }
 @media (max-width: 374px) {
   #bag-detail { flex-wrap: wrap; } .it-tx { flex-basis: 110px; } .use-btn { flex: 1 0 100%; padding: 10px; }
@@ -653,7 +659,10 @@ body {
   .choice { font-size: 21px; padding: 10px; }
   #choices.clock, .trace-wrap { flex-direction: row; justify-content: center; gap: 18px; }
   .clock-canvas { width: 150px; height: 150px; } .clock-opts { max-width: 340px; }
-  .trace-pad { width: 190px; height: 190px; } .trace-btns { flex-direction: column; } .trace-hint { max-width: 180px; }
+  #quiz .clock-canvas { width: 150px; height: 150px; } #choices.long { grid-template-columns: 1fr 1fr; } #choices.long .choice { padding: 9px 10px; }
+  .trace-pad { width: 190px; height: 190px; } .trace-btns { flex-direction: column; } .trace-hint { max-width: 210px; }
+  #question.long { font-size: 16px; line-height: 1.35; } #teach-title { font-size: 18px; margin-bottom: 6px; } .td-shape { font-size: 34px; margin: 0 0 4px; } .teach-explain-title { margin-bottom: 6px; }
+  #teach-body.with-clock { display: flex; align-items: center; gap: 14px; } #teach-body.with-clock .teach-explain { flex: 1; } #teach-body .clock-canvas { width: 120px; height: 120px; margin: 0; }
   .cine #ally-panel { bottom: 12px; }
   #catch-dock:not(.hidden) { display: flex; align-items: center; padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); } #ball-row { flex: 1; min-width: 0; padding: 8px 10px 4px; } .ball .item-ic { width: 32px; height: 32px; }
 }
