@@ -8,7 +8,7 @@ const team = (S) => [S.ally, ...(S.mates || [])].filter((c) => c && !c.dead && c
 
 // 합동 공격(약 2.6초): 셋이 함께 힘을 모으고 → 저마다의 타입 빛을 쏘아 올려 → 하나로 뭉친 커다란 빛이 보스에게 떨어진다
 const GATHER = 0.62, SHOOT = 0.5, DROP = 0.3, HIT = GATHER + SHOOT + 0.3 + DROP;
-export function playJoint(S) {
+export function playJoint(S, onBeat) {
   const fx = S.fx, B = S.enemy, all = team(S), at = B.center(), foot = B.foot(), sky = V(at.x + 0.55, at.y + B.H * 0.62 + 0.9, at.z + 0.7), ks = all.map(kOf), R = Math.max(1, (B.W + B.H) * 0.3), main = ks[0]; S.say('joint');
   S.setDim(0.4); S.cam({ at: V(1.2, 1.2, 0.3), k: 0.42, zoom: 1.16, rate: 6 }); S.turn({ yaw: 15, low: 0.48, push: 0.12, w: 5 });
   all.forEach((c, i) => {                                                                       // 웅크리며 저마다의 빛을 두른다
@@ -28,7 +28,7 @@ export function playJoint(S) {
   ks.forEach((k, i) => fx.ring({ pos: sky, color: k, size: 1.5 + i * 0.35, dur: 0.42, delay: join - 0.1 + i * 0.09, inward: true })); fx.light(sky, main, 1.4, 8, 0.7, { delay: GATHER + SHOOT });
   // 쾅!
   fx.after(HIT, () => {
-    S.hitStop(0.11); S.shake(0.75); S.flash(mixRgb(main, '#ffffff', 0.4), 0.26, 0.5); S.speedLines(0.4, 0.45); S.cam({ at, k: 0.5, zoom: 1.2, rate: 16 }); S.turn({ yaw: 8, low: 0.4, push: 0.1, w: 7 }); S.stage.padPulse(0, 1); S.stage.impact(foot, 1.35, true, S.calm); fx.light(at, main, 2, 9, 0.8); B.jit = 0.14; B.u.uFlashCol.value.copy(rgb(main)).lerp(rgb('#ffffff'), 0.6);
+    S.hitStop(0.12); S.ink(at, mixRgb(main, '#ffffff', 0.35)); S.shake(0.75); S.flash(mixRgb(main, '#ffffff', 0.4), 0.26, 0.5); S.speedLines(0.4, 0.45); S.cam({ at, k: 0.5, zoom: 1.2, rate: 16 }); S.turn({ yaw: 8, low: 0.4, push: 0.1, w: 7 }); S.stage.padPulse(0, 1); S.stage.impact(foot, 1.35, true, S.calm); fx.light(at, main, 2, 9, 0.8); B.jit = 0.14; B.u.uFlashCol.value.copy(rgb(main)).lerp(rgb('#ffffff'), 0.6);
     B.pose(0.95, (m, p) => { const e = p < 0.14 ? ease.outCubic(p / 0.14) : 1 - ease.inOut((p - 0.14) / 0.86), w = hump(p * 4); m.x -= 0.5 * e; m.z -= 0.35 * e; m.lean -= 0.15 * e; m.sy *= 1 - 0.09 * w; m.sx *= 1 + 0.09 * w; m.flash = Math.max(m.flash, 0.7 * Math.max(0, 1 - p * 8)); });
     fx.flare({ pos: V(at.x, at.y, at.z + 0.4), color: mixRgb(main, '#ffffff', 0.5), size: 3.6, dur: 0.34, alpha: 0.85 }); fx.ring({ pos: V(foot.x, foot.y + 0.05, foot.z), color: '#ffffff', size: 4.4, dur: 0.7, ground: true, width: 0.22 });
     ks.forEach((k, i) => {                                                                      // 세 타입의 빛이 차례로 터져 퍼진다
@@ -37,7 +37,9 @@ export function playJoint(S) {
     });
     fx.emit({ n: 18, tile: [T.smokeA, T.smokeB], add: 0, pos: V(foot.x, foot.y + 0.1, foot.z), shape: 'ring', r: B.W * 0.4, out: [1.4, 3], up: 0.6, drag: 3, life: [0.5, 0.95], size: [0.3, 0.8], alpha: 0.5, color: '#efe8dc' });
   });
-  fx.after(HIT + 0.62, () => { S.camReset(3); S.setDim(1); }); return { impact: HIT, total: HIT + 1.15 };
+  // 뒤이어 셋의 빛이 한 번씩 더 터진다(숫자도 셋)
+  ks.forEach((k, i) => { const d = HIT + 0.24 + i * 0.13, a = i * 2.1 + 0.4, pos = () => { const c = B.center(); return V(c.x + Math.cos(a) * R * 0.55, c.y + Math.sin(a) * R * 0.5, c.z + 0.4); }; fx.burst({ pos, color: k, light: mixRgb(k, '#ffffff', 0.7), dark: mixRgb(k, '#0a1030', 0.4), size: 1.1, dur: 0.5, delay: d, rise: 0.2 }); fx.flare({ kind: 'pow', pos, color: k, size: 1, dur: 0.22, delay: d, n: 10 }); fx.after(d, () => { if (B.dead) return; S.shake(0.24); B.jit = 0.07; S.say('rap', i * 2 + 2); if (onBeat) onBeat('pops'); }); });
+  fx.after(HIT + 0.72, () => { S.camReset(3); S.setDim(1); }); return { impact: HIT, total: HIT + 1.15, taps: 0, pops: ks.length };
 }
 
 // 보스의 포효: 몸을 부풀리고 울음의 물결이 퍼져 땅이 흔들린다

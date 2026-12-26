@@ -10,6 +10,7 @@ import { Creature, loadArt, makeBall, warmCreature } from './gfx/creature.js';
 import { Post, AutoQuality, LEVELS } from './gfx/post.js';
 import { playMove } from './gfx/moves.js';
 import './gfx/moves2.js';
+import './gfx/impact.js';
 import { playItem } from './gfx/itemfx.js';
 import { EggShow } from './gfx/eggfx.js';
 import { playCharge, playFizzle, setCharged } from './gfx/powerfx.js';
@@ -20,6 +21,7 @@ const ALLY_POS = V(1.3, PAD_Y, 1.05);      // 가까이 오른쪽 아래
 // 보스 배틀: 내 포켓몬 셋이 서는 자리(앞·오른쪽 뒤·왼쪽 뒤)와 크기, 보스의 크기
 const SPOTS = [ALLY_POS, V(2.6, 0.02, -0.35), V(-0.35, 0.02, 0.75)], SMALL = [0.8, 0.7, 0.7], BIG = 1.42, BOSS_POS = V(-1.05, PAD_Y, -2.9);
 const col = (type) => TYPE_COLORS[type] || '#ffffff';
+const quiet = (fn) => fn && ((k) => { try { fn(k); } catch (e) { console.error('잔매 처리 오류(무시):', e); } });      // 숫자를 띄우다 오류가 나도 장면은 계속
 
 export class BattleScene {
   constructor(canvas) {
@@ -102,6 +104,11 @@ export class BattleScene {
   }
   speedLines(amt, dur, delay = 0) { if (!this.calm) this.fx.tween(dur, (p) => { this.post.speed = amt * Math.min(1, p * 6) * Math.min(1, (1 - p) * 4); }, () => { this.post.speed = 0; }, { delay }); }
   vignette(amt, dur, delay = 0) { this.fx.tween(dur, (p) => { this.post.vig = amt * Math.min(1, p * 5) * Math.min(1, (1 - p) * 3); }, () => { this.post.vig = 0; }, { delay }); }
+  // 결정타가 꽂힌 순간: 멈칫하는 동안 화면이 별 모양으로 찢어진 만화 컷이 된다
+  ink(at, color, dur = 0.13) {
+    if (this.calm) return; const P = this.post, q = V(0, 0, 0), aim = () => { q.copy(at).project(this.camera); P.inkAt.set(q.x * 0.5 + 0.5, q.y * 0.5 + 0.5); }; P.inkCol.copy(rgb(color)); P.inkSeed = Math.random(); P.ink = 1; aim();
+    this.fx.tween(dur, (p) => { P.ink = 1 - p; aim(); }, () => { P.ink = 0; }).cleanup = () => { P.ink = 0; };
+  }
   shake(m) { this.trauma = Math.min(1, this.trauma + m * (this.calm ? 0.35 : 1)); }
   screenShake(mag, dur) { this.shake(Math.min(0.85, mag * 1.3)); this._busy(dur + 0.3); }
   cam(o) { const s = this.shotT, k = this.calm ? 0.35 : 1; if (o.at) { s.x = o.at.x; s.y = o.at.y; s.z = o.at.z; } s.k = (o.k == null ? 0 : o.k) * k; s.zoom = 1 + ((o.zoom || 1) - 1) * k; s.roll = (o.roll || 0) * k; s.rate = o.rate || 6; }
@@ -164,6 +171,8 @@ export class BattleScene {
   _ally(def) { const old = this.ally; if (old) old.dispose(); return (this.ally = Object.assign(this._place(def, 'ally'), { key: old && old.key })); }      // key: 보스 배틀에서 누구인지
   // 곧 나올지도 모르는 포켓몬의 그림을 미리 받아 둔다
   preload(def) { loadArt(artOf(def)).catch(() => {}); }
+  // 설정에서 그림 종류를 바꿨다 → 무대의 포켓몬이 모두 갈아입는다
+  restyle() { for (const c of this.cast) c.restyle(); }
   // 교체: 내 포켓몬이 붉은 빛이 되어 볼로 돌아가고(0.5초), 새로 던진 볼(0.68초)에서 다음 포켓몬이 나온다(1초). 때는 swap.js의 SEND·CHANGE와 맞춘다.
   swapAlly(def) {
     this._endEvolve(); const old = this.ally; if (!old || !old.loaded || old.dead || old.proc) { this.spawnAlly(def); return; }
@@ -213,11 +222,11 @@ export class BattleScene {
   // 새 자리로 깡충 뛴다. 뛰는 도중에 공격이 시작되면 _settle이 바로 제자리에 세운다
   _move(c, spot) { const p = c.home.clone(), q = SPOTS[spot]; c.spot = spot; if (c.going) c.going.dead = true; this._busy(0.8); c.going = this.fx.tween(0.42, (k) => { c.home.lerpVectors(p, q, ease.inOut(k)); }, () => { c.going = null; }); c.pose(0.42, (m, k) => { const h = Math.sin(k * Math.PI); m.y += h * 0.5; m.sy *= 1 + 0.07 * h; m.sx *= 1 - 0.05 * h; }); }
   _settle() { for (const c of this.cast) if (c.going) { c.going.dead = true; c.going = null; c.home.copy(SPOTS[c.spot]); } }
-  // 셋이 한꺼번에 공격한다. attack처럼 { impact, total } (ms)을 돌려준다
-  joint(onImpact) {
+  // 셋이 한꺼번에 공격한다. attack처럼 { impact, total, taps, pops }를 돌려준다
+  joint(onImpact, onBeat) {
     this._endEvolve(); this._settle(); let fired = false; const fire = () => { if (fired) return; fired = true; try { onImpact && onImpact(); } catch (e) { console.error('타격 처리 오류:', e); } }; if (!this.enemy || !this.enemy.loaded || !this.ally || !this.ally.loaded) { setTimeout(fire, 250); return { impact: 250, total: 700 }; }
-    let r; try { r = playJoint(this); } catch (e) { console.error('합동 공격 연출 오류(무시):', e); this.setDim(1); this.camReset(); setTimeout(fire, 200); return { impact: 200, total: 700 }; }
-    this.fx.after(r.impact, fire); setTimeout(fire, r.impact * 1000 + 500); this._busy(r.total + 1.2); return { impact: r.impact * 1000, total: r.total * 1000 };
+    let r; try { r = playJoint(this, quiet(onBeat)); } catch (e) { console.error('합동 공격 연출 오류(무시):', e); this.setDim(1); this.camReset(); setTimeout(fire, 200); return { impact: 200, total: 700 }; }
+    this.fx.after(r.impact, fire); setTimeout(fire, r.impact * 1000 + 500); this._busy(r.total + 1.2); return { impact: r.impact * 1000, total: r.total * 1000, taps: r.taps, pops: r.pops };
   }
   // 보스가 포효한다 / 체력 한 칸을 잃고 휘청거린다 / 이겨서 셋이 함께 기뻐한다
   roar() { playRoar(this); }
@@ -250,13 +259,13 @@ export class BattleScene {
   hitFlash(c) { if (c) c.pose(0.28, (m, p) => { m.flash = Math.max(m.flash, 0.8 * (1 - p)); m.x += Math.sin(p * 30) * 0.07 * (1 - p); }); }
 
   // ---- 공격 ---------------------------------------------------------------
-  // 반환: { impact, total } (ms). 맞는 순간 onImpact를 정확히 한 번 부른다.
+  // 반환: { impact, total } (ms), taps·pops 맞기 전·뒤의 잔매 수. 맞는 순간 onImpact를 정확히 한 번, 잔매마다 onBeat('taps'|'pops')를 부른다.
   attack(fromSide, type, onImpact, opts = {}) {
     this._endEvolve(); this._settle(); const A = fromSide === 'ally' ? this.ally : this.enemy, B = fromSide === 'ally' ? this.enemy : this.ally; let fired = false; const fire = () => { if (fired) return; fired = true; try { onImpact && onImpact(); } catch (e) { console.error('타격 처리 오류:', e); } };
     if (!A || !B || !A.loaded || !B.loaded) { setTimeout(fire, 250); return { impact: 250, total: 700 }; }      // 그림이 아직 안 뜬 경우에도 게임은 계속
-    let r; try { r = playMove(this, A, B, { type, move: opts.move, fin: !!opts.finisher, power: opts.power || 1 }); } catch (e) { console.error('공격 연출 오류(무시):', e); this.setDim(1); this.camReset(); setTimeout(fire, 200); return { impact: 200, total: 700 }; }
+    let r; try { r = playMove(this, A, B, { type, move: opts.move, fin: !!opts.finisher, power: opts.power || 1, onBeat: quiet(opts.onBeat) }); } catch (e) { console.error('공격 연출 오류(무시):', e); this.setDim(1); this.camReset(); setTimeout(fire, 200); return { impact: 200, total: 700 }; }
     this.fx.after(r.impact, fire); setTimeout(fire, r.impact * 1000 + 500);                                       // 화면이 멈춰 있어도(앱 전환 등) 판정은 보장
-    this._busy(r.total + 1.2); return { impact: r.impact * 1000, total: Math.max(r.total * 1000, r.impact * 1000 + 520) };
+    this._busy(r.total + 1.2); return { impact: r.impact * 1000, total: Math.max(r.total * 1000, r.impact * 1000 + 520), taps: r.taps, pops: r.pops };
   }
 
   // 아이템을 쓰는 장면: heal power candy revive(내 포켓몬) / love calm lucky(야생). 게임은 기다리지 않는다.

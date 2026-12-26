@@ -6,7 +6,7 @@ import { T } from './particles.js';
 import { MOVES_FX as MV, ULTIMATES as UL, PAL, PRE, hump, times, charge, finale } from './moves.js';
 
 // 타입별 재료(몸을 감싸거나 터질 때 튀는 알갱이)
-const STUFF = {
+export const STUFF = {
   fire: { tile: [T.flameA, T.flameB], add: 0.22, size: [0.52, 0.08], color: '#ffcf5a', color2: '#ff2a00', rot: 0, hot: 0.25 },
   water: { tile: [T.drop, T.glow], add: 0.4, size: [0.17, 0.06], color: '#eafcff', color2: '#3f9dff' },
   grass: { tile: [T.leaf, T.petal], add: 0, size: [0.24, 0.14], colors: ['#8ff05a', '#c4ff7a', '#4fb83a'], spin: [3, 9] },

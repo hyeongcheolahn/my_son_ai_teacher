@@ -150,6 +150,10 @@ function colorHit(a, t, type) { const k = HIT[type] ? type : 'normal', g = a.cre
 
 // ---- 장면 신호에 맞춘 소리(scene.onCue) --------------------------------------
 const CUE = {
+  rap: (a, t, n) => {                                                                                                   // 연타 한 대: 맞을수록 조금씩 높아지는 '탁!'
+    const k = Math.pow(1.09, Math.min(10, n || 0)); air(a, t, 0.07, { type: 'highpass', f0: 2300 * k, f1: 1000, vol: 0.42, rise: 0.001 }); note(a, t, 0.1, { f0: 560 * k, f1: 200 * k, type: 'triangle', vol: 0.42, rise: 0.001 }); Y.note(a, punch, t, 0.13, { f0: 250 * k, f1: 88, fall: 0.06, vol: 0.36, rise: 0.001 });
+  },
+  slam: (a, t) => { boom(a, t, 1.05); air(a, t + 0.02, 0.6, { type: 'lowpass', f0: 620, f1: 80, vol: 0.55, rise: 0.02 }); many(5, () => air(a, t + rnd(0.08, 0.4), rnd(0.02, 0.05), { f0: rnd(600, 1900), q: 2, vol: rnd(0.05, 0.14), rise: 0.002 })); },     // 튕겨 올랐다가 땅에 쿵!
   whip: (a, t) => air(a, t, 0.42, { f0: 300, mid: 1500, f1: 520, q: 0.9, vol: 0.32, rise: 0.2 }),                         // 카메라가 휙 돈다
   land: (a, t, v) => {                                                                                                  // 발판에 쿵 내려선다
     if (v && v.big) { boom(a, t, 0.8); many(4, (i) => note(a, t, 2.2 - i * 0.3, { f0: [294, 440, 587, 880][i], type: 'triangle', vol: 0.09, rise: 0.004 })); return; }

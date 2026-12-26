@@ -121,9 +121,9 @@ export class Boss {
     const g = this.g, b = f.boss, up = b.team.filter((t) => (t === this.front ? g.allyHP : t.hp) > 0), defs = up.map((t) => g.displayDef(this.mon(t.uid))), dmg = UNIT * JOINT * (0.95 + Math.random() * 0.1), type = g.activeDef().type; g.hud.show('battle'); g.showMessage('⭐⭐⭐ 합동 공격!', '#ffd23f', 1900); sfx.cutin();
     setTimeout(() => {
       if (g.enemy !== f) { done(false); return; } b.stars = 0; this.draw();
-      const r = g.scene.joint(() => {
-        if (g.enemy !== f) return; const was = f.energy; sfx.hit(type, 1.6, true); f.energy = Math.max(0, was - dmg); g.setEnemyEnergy(true); g.hud.damage('enemy', dmg, 2); if (f.energy <= 0) g.downed(f, Math.max(900, r.total - r.impact - 250)); else this.cracked(was);
-      });
+      let run = null; const r = g.scene.joint(() => {
+        if (g.enemy !== f) return; const was = f.energy; sfx.hit(type, 1.6, true); f.energy = Math.max(0, was - dmg); if (run) run.hit(); else g.setEnemyEnergy(true); if (f.energy <= 0) g.downed(f, Math.max(900, r.total - r.impact - 250)); else this.cracked(was);
+      }, (k) => { if (run) run.beat(k); }); run = g.hits(f, dmg, { ...r, type, big: true });
       setTimeout(() => done(g.enemy === f), Math.max(r.impact + 700, r.total - 250));
     }, g.hud.cutTeam(defs, '합동 공격'));
   }
@@ -137,7 +137,8 @@ export class Boss {
   // 이겼다(bag.won에서 딱 한 번). 볼을 던지는 것은 그다음이다
   won(f) {
     const g = this.g, s = this.state, r = this.rec, id = f.def.id; r.wins = r.wins || {}; r.wins[id] = (r.wins[id] || 0) + 1; r.n = (r.n || 0) + 1; r.wait = EVERY; r.id = null; r.tries = 0; g.bag.roll(100, { lucky: true }); g.scene.cheer(); sfx.fanfare();
-    for (const t of f.boss.team) { const o = this.mon(t.uid); if (!o) continue; this.grow(o); if (o.uid !== s.activeUid) g.care.add(o, WON); } g._grantSticker(2);      // 앞에 선 포켓몬의 하트는 care.won이 이미 올렸다 g._award({}); storage.save(s);
+    for (const t of f.boss.team) { const o = this.mon(t.uid); if (!o) continue; this.grow(o); if (o.uid !== s.activeUid) g.care.add(o, WON); }      // 앞에 선 포켓몬의 하트는 care.won이 이미 올렸다
+    g._grantSticker(2); g._award({}); storage.save(s);
   }
   // 앞에 선 포켓몬은 늘 하던 대로, 곁의 포켓몬은 레벨이 오르면 알림 카드로
   grow(o) {

@@ -18,7 +18,7 @@ import { heartsOf } from './data/care.js';
 import { Boss } from './boss.js';
 import { TIRED } from './data/boss.js';
 import { POWER, Power } from './power.js';
-import { artOf, artUrl } from './data/dex.js';
+import { artOf, artStyle, artUrl, restyleImages, setArtStyle, spareUrl } from './data/dex.js';
 import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
 import { requestMotionPermission } from './motion.js';
@@ -54,8 +54,8 @@ const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '
 
 // 정보창에 적는 이름(색이 다른 포켓몬은 ✨)
 const tagOf = (def, lv) => `${def.shiny ? '✨' : ''}${def.name} Lv.${lv}`;
-// 색이 다른 그림을 못 받으면 보통 그림으로 보여 준다
-document.addEventListener('error', (e) => { const i = e.target; if (i && i.tagName === 'IMG' && /\/shiny\//.test(i.src)) i.src = i.src.replace('/shiny/', '/'); }, true);
+// 그림을 못 받으면 대신할 그림으로 보여 준다(입체 → 일러스트, 색이 다른 → 보통)
+document.addEventListener('error', (e) => { const i = e.target, u = i && i.tagName === 'IMG' && spareUrl(i.src); if (u) i.src = u; }, true);
 
 // 그래픽 품질 설정은 학습 저장 데이터와 별개의 키에 둔다(진도에 영향 없음).
 const GFX = [['auto', '✨ 그래픽: 자동(추천)'], ['high', '🌟 그래픽: 최고'], ['low', '🍃 그래픽: 가볍게']];
@@ -169,6 +169,12 @@ export class Game {
         try { localStorage.setItem('gfx_quality', next); } catch {}
         this.scene.setQuality(next); render(); sfx.tap();
       };
+    }
+    const artBtn = $('art-toggle');
+    if (artBtn) {
+      const render = () => { artBtn.textContent = artStyle() === 'home' ? '🧸 포켓몬 그림: 입체' : '🎨 포켓몬 그림: 일러스트'; };
+      render();
+      artBtn.onclick = () => { setArtStyle(artStyle() === 'home' ? 'art' : 'home'); this.scene.restyle(); restyleImages(); render(); sfx.tap(); };
     }
     on('review-btn', () => this.openReview());
     on('profile-chip', () => { sfx.tap(); location.reload(); }); // 친구 바꾸기(프로필 선택 화면으로)
@@ -976,22 +982,24 @@ export class Game {
     const o = this.activeOwned();
     const dmg = foe.boss ? this.boss.damage(eff, hard ? POWER : 1) : (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1) * (hard ? POWER : 1);   // boost: 플러스파워
     const willFaint = foe.energy - dmg <= 0, fin = willFaint || hard;
-    const power = (eff >= 2 ? 1.5 : eff <= 0.5 ? 0.7 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 타격음 크기
+    const power = eff <= 0.5 ? 0.7 : (eff >= 2 ? 1.5 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 타격의 세기(효과가 별로면 언제나 가볍게, 연타 없이)
     const move = this.skill.pick(o, fin), look = move.type || allyType; // 마지막 일격은 필살기. look: 다른 타입인 전설의 기술(에어로블라스트 등)은 그 타입의 빛깔로
     const who = (allyDef && allyDef.name) || '내 포켓몬';
     const attack = () => {
       if (this.enemy !== foe) { done(false); return; }                    // 그 사이 지방을 바꿔 새 배틀이 시작됨
+      let run = null;                                                       // 연타 숫자와 총 대미지 띠(효과가 별로인 공격은 숫자 하나만)
       const r = this.scene.attack('ally', look, () => {
         if (this.enemy !== foe) return;
         const was = foe.energy; sfx.hit(look, power, fin);
         foe.energy = Math.max(0, was - dmg);
-        this.setEnemyEnergy(true); if (foe.boss) this.boss.cracked(was);
-        this.hud.damage('enemy', dmg, fin ? 2 : eff); if (eff >= 2) this.mission.hit('super');
+        if (run) run.hit(); else { this.setEnemyEnergy(true); this.hud.damage('enemy', dmg, eff); }
+        if (foe.boss) this.boss.cracked(was); if (eff >= 2) this.mission.hit('super');
         const lab = C.effectivenessLabel(eff);
         if (lab && foe.energy > 0 && look === allyType) this.showMessage(lab.text, lab.color, 1000);
         if (foe.energy <= 0 && foe.trainer) setTimeout(() => { if (this.enemy === foe) this.league.down(foe); }, Math.max(900, r.total - r.impact - 250));
         else if (foe.energy <= 0) this.downed(foe, Math.max(900, r.total - r.impact - 250));
-      }, { finisher: fin, power: power * this.skill.grand(o) * (hard ? 1.2 : 1), move });
+      }, { finisher: fin, power: power * this.skill.grand(o) * (hard ? 1.2 : 1), move, onBeat: (k) => { if (run) run.beat(k); } });
+      if (fin || eff > 0.5) run = this.hits(foe, dmg, { ...r, type: look, fin, big: fin || eff >= 2 });
       sfx.cast(look, r.impact / 1000, fin);
       setTimeout(() => { if (foe.boss && this.enemy === foe) this.boss.after(hard, done); else done(this.enemy === foe); }, Math.max(r.impact + 450, r.total - 220)); // 연기가 걷히는 동안 다음 문제를 준비
     };
@@ -1563,6 +1571,8 @@ export class Game {
   }
 
   // ---- UI 갱신 -----------------------------------------------------------
+  // 내 공격의 연타 숫자. o: 공격 연출(scene.attack·joint)이 돌려준 것 + { type, fin, big }
+  hits(foe, dmg, o) { return this.hud.combo(dmg, { ...o, rest: o.total - o.impact, was: foe.energy / foe.maxEnergy, now: Math.max(0, foe.energy - dmg) / foe.maxEnergy, live: () => this.enemy === foe }); }
   setEnemyEnergy(hurt) { this.hud.hp('enemy-energy', this.enemy ? this.enemy.energy / this.enemy.maxEnergy : 0, hurt); }
 
   // 남은 퀴즈 기회 표시(0에 가까우면 빨갛게 깜빡).

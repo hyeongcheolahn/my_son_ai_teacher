@@ -2,7 +2,7 @@
 // 위치/자세는 home(제자리) + m(움직임 값)으로 매 프레임 다시 계산하므로, 연출이 겹쳐도 자리가 어긋나지 않는다.
 import * as THREE from 'three';
 import { U, FX_BLEND, GLOW_LAYER, rgb, clamp01, ease, TAU, V } from './common.js';
-import { artOf, artUrl, facesRight, plainArt } from '../data/dex.js';
+import { artOf, artUrl, facesRight, spareUrl } from '../data/dex.js';
 import { TYPE_COLORS } from '../creatures.js';
 import { buildFallback } from './fallback.js';
 
@@ -10,19 +10,20 @@ import { buildFallback } from './fallback.js';
 const cache = new Map(); const KEEP = 14;
 const loader = new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
 export function loadArt(id) {
-  if (cache.has(id)) { const v = cache.get(id); cache.delete(id); cache.set(id, v); return v.p; }
-  const url = artUrl(id), base = plainArt(id), e = { users: 0, tex: null }, get = (u) => new Promise((res, rej) => loader.load(u, (t) => {
+  const url = artUrl(id), key = url || id; if (cache.has(key)) { const v = cache.get(key); cache.delete(key); cache.set(key, v); return v.p; }      // 열쇠는 주소(그림 종류가 바뀌면 따로 담는다)
+  const e = { users: 0, tex: null }, get = (u) => new Promise((res, rej) => loader.load(u, (t) => {
     // 색을 원본 그대로 쓰고(색공간 변환 없음), 알파를 미리 곱해 가장자리에 흰 테가 안 생기게 한다
     t.colorSpace = THREE.NoColorSpace; t.premultiplyAlpha = true; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
-    t.userData = { box: contentBox(t.image) }; e.tex = t; res(t);
+    t.userData = { box: contentBox(t.image), relief: relief(t.image), vol: u.includes('/other/home/') ? 0.5 : 1 }; e.tex = t; res(t);      // vol: 입체 빛의 세기(입체 그림은 이미 명암이 있다)
   }, undefined, rej));
-  e.p = !url ? Promise.reject(new Error('도감 번호 없음')) : base === id ? get(url) : get(url).catch(() => get(artUrl(base)));      // 색이 다른 그림을 못 받으면 보통 그림으로
-  e.p.catch(() => cache.delete(id));
-  cache.set(id, e);
-  for (const [k, v] of cache) { if (cache.size <= KEEP) break; if (v.users <= 0 && v.tex && k !== id) { v.tex.dispose(); cache.delete(k); } }
+  const pull = (u) => get(u).catch((err) => { const spare = spareUrl(u); if (!spare) throw err; return pull(spare); });      // 못 받으면 대신할 그림으로(입체 → 일러스트, 색이 다른 → 보통)
+  e.p = url ? pull(url) : Promise.reject(new Error('도감 번호 없음'));
+  e.p.catch(() => cache.delete(key));
+  cache.set(key, e);
+  for (const [k, v] of cache) { if (cache.size <= KEEP) break; if (v.users <= 0 && v.tex && k !== key) { v.tex.dispose(); if (v.tex.userData.relief !== FLAT) v.tex.userData.relief.dispose(); cache.delete(k); } }
   return e.p;
 }
-const hold = (id, d) => { const e = cache.get(id); if (e) e.users += d; };
+const hold = (key, d) => { const e = cache.get(key); if (e) e.users += d; };
 
 // 그림에서 실제로 그려진 영역(투명 여백 제외) → 발을 바닥에 딱 붙이고 화면 밖으로 안 잘리게 한다
 function contentBox(img) {
@@ -34,6 +35,30 @@ function contentBox(img) {
     if (x1 < 0) return full; const p = 0.012;
     return { x0: Math.max(0, x0 / n - p), y0: Math.max(0, y0 / n - p), x1: Math.min(1, (x1 + 1) / n + p), y1: Math.min(1, (y1 + 1) / n + p) };
   } catch { return full; }
+}
+
+// 납작한 그림에 빛이 입체로 지게 한다. 윤곽선과 안쪽의 가는 선을 '골'로 보고 그 사이(팔·다리·배)를 볼록하게 부풀린 것으로 어림해,
+// 점마다 면이 바라보는 방향(xy)과 골짜기의 어두움(z)을 작은 그림 한 장에 적어 둔다.
+const RN = 144, FLAT = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1); FLAT.needsUpdate = true;
+function blur(src, r) {                                 // 가로세로로 두 번씩 뭉갠다(둥글게 번진다)
+  const n = RN; let a = src, b = new Float32Array(n * n); const w = 1 / (2 * r + 1);
+  for (let k = 0; k < 4; k++) { const sx = k % 2 ? n : 1, sy = k % 2 ? 1 : n, o = new Float32Array(n * n); for (let y = 0; y < n; y++) { const base = y * sy; let sum = 0; for (let x = 0; x < r; x++) sum += a[base + x * sx]; for (let x = 0; x < n; x++) { if (x + r < n) sum += a[base + (x + r) * sx]; if (x - r - 1 >= 0) sum -= a[base + (x - r - 1) * sx]; o[base + x * sx] = sum * w; } } a = b = o; }
+  return b;
+}
+function relief(img) {
+  try {
+    const n = RN, N = n * n, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, n, n);
+    const d = g.getImageData(0, 0, n, n).data, al = new Float32Array(N), lum = new Float32Array(N), m = new Float32Array(N), H = new Float32Array(N);
+    for (let i = 0; i < N; i++) { al[i] = d[i * 4 + 3] / 255; lum[i] = ((d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255) * al[i]; }
+    const near = blur(lum, 3), na = blur(al, 3); for (let i = 0; i < N; i++) { const dark = near[i] / Math.max(na[i], 0.05) - lum[i] / Math.max(al[i], 0.05); m[i] = al[i] * (1 - 0.85 * clamp01((dark - 0.07) * 4.5)); }      // 둘레보다 어두운 가는 선 = 골
+    for (const [r, w] of [[1, 0.7], [3, 1.9], [7, 3.6], [13, 4.6]]) { const b = blur(m, r); for (let i = 0; i < N; i++) H[i] += b[i] * w; }
+    const o = new Uint8Array(N * 4), crease = blur(m, 1);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const i = y * n + x, k = ((n - 1 - y) * n + x) * 4, gx = H[y * n + Math.min(n - 1, x + 1)] - H[y * n + Math.max(0, x - 1)], gy = H[Math.min(n - 1, y + 1) * n + x] - H[Math.max(0, y - 1) * n + x], L = Math.hypot(gx, gy, 0.62);
+      o[k] = 128 - (gx / L) * 127; o[k + 1] = 128 + (gy / L) * 127; o[k + 2] = clamp01(0.35 + crease[i] * 0.8) * 255; o[k + 3] = 255;
+    }
+    const t = new THREE.DataTexture(o, n, n); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t;
+  } catch { return FLAT; }
 }
 
 // ---- 셰이더 ----------------------------------------------------------------
@@ -50,7 +75,7 @@ const BODY_V = /* glsl */`
   vec2 artUv(vec3 p) { float x = mix(p.x + 0.5, 0.5 - p.x, uFlip); return vec2(mix(uBox.x, uBox.z, x), mix(uBox.w, uBox.y, p.y)); }
 `;
 const BODY_F = /* glsl */`
-  uniform sampler2D map, uNoise; uniform float uTime, uAlpha, uFlash, uDissolve, uCrystal, uRimK, uStatus, uTint, uFlip, uGlowPass, uAspect; uniform vec2 uRimDir;
+  uniform sampler2D map, uNoise, uRelief; uniform float uTime, uAlpha, uFlash, uDissolve, uCrystal, uRimK, uStatus, uTint, uFlip, uGlowPass, uAspect, uVol; uniform vec2 uRimDir;
   uniform vec3 uFlashCol, uRim, uDisCol, uCrysCol, uStatusCol, uTintCol; uniform vec4 uFxPos[3]; uniform vec3 uFxCol[3];
   varying vec2 vUv; varying float vH; varying vec3 vW;
   float A(vec2 uv) { vec2 k = step(vec2(0.0), uv) * step(uv, vec2(1.0)); return texture2D(map, uv).a * k.x * k.y; }
@@ -58,12 +83,16 @@ const BODY_F = /* glsl */`
     vec4 t = texture2D(map, vUv); vec4 nz = texture2D(uNoise, vUv * vec2(0.8, 0.8) + 0.07);
     float cut = uDissolve * 1.35 - 0.15 + (vH - 0.5) * 0.35 * step(0.001, uDissolve), keep = uDissolve <= 0.0 ? 1.0 : smoothstep(cut, cut + 0.03, nz.g);
     float a = t.a * keep; if (a < 0.02) discard;
-    vec3 c = t.rgb / max(t.a, 0.004);
+    vec3 c = t.rgb / max(t.a, 0.004); vec4 tb = texture2D(map, vUv, 1.6); c = clamp(c + (c - tb.rgb / max(tb.a, 0.05)) * 0.5 * smoothstep(0.7, 1.0, tb.a), 0.0, 1.0);     // 크게 보여도 선이 또렷하게
+    c = mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 0.9 + 0.22 * uVol); c = mix(c, c * c * (3.0 - 2.0 * c), 0.22 * uVol);                                             // 색과 명암을 조금 진하게
+    vec3 re = texture2D(uRelief, vUv).xyz; float fl = mix(1.0, -1.0, uFlip); vec3 N = vec3((re.xy * 2.0 - 1.004) * vec2(fl, 1.0), 0.0); N.z = sqrt(max(0.04, 1.0 - dot(N.xy, N.xy)));
+    float kd = dot(N, normalize(vec3(uRimDir * vec2(1.0, 0.9), 0.62)));
+    c *= mix(1.0, mix(0.6, 1.16, smoothstep(-0.25, 0.95, kd)) * mix(0.84, 1.0, re.z), uVol); c += uRim * pow(max(kd, 0.0), 6.0) * 0.1 * uVol;                             // 햇빛 쪽은 밝고 반대쪽은 그늘
     c *= mix(0.78, 1.03, smoothstep(0.0, 0.42, vH));                                   // 발밑 그늘
     vec2 rd = vec2(uRimDir.x * mix(1.0, -1.0, uFlip), uRimDir.y);
     float rim = (1.0 - A(vUv + rd * 0.014)) * 0.6 + (1.0 - A(vUv + rd * 0.030)) * 0.4; c += uRim * rim * uRimK;  // 햇빛 쪽 테두리
     vec3 fx = vec3(0.0);
-    for (int i = 0; i < 3; i++) { vec3 d = uFxPos[i].xyz - vW; float r = uFxPos[i].w, at = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0); at *= at; vec2 q = normalize((viewMatrix * vec4(d, 0.0)).xy + 1e-4); q.x *= mix(1.0, -1.0, uFlip); fx += uFxCol[i] * at * (0.24 + 1.05 * (1.0 - A(vUv + q * 0.024))); }
+    for (int i = 0; i < 3; i++) { vec3 d = uFxPos[i].xyz - vW; float r = uFxPos[i].w, at = clamp(1.0 - dot(d, d) / (r * r), 0.0, 1.0); at *= at; vec3 l = normalize((viewMatrix * vec4(d, 0.0)).xyz + vec3(0.0, 0.0, 0.25)); vec2 q = normalize(l.xy + 1e-4); q.x *= fl; float f = max(dot(N, l), 0.0); fx += uFxCol[i] * at * mix(0.24, 0.08 + 0.62 * f * f, uVol) + uFxCol[i] * at * 1.05 * (1.0 - A(vUv + q * 0.024)); }
     c = c * (1.0 + fx * 0.55) + fx * 0.26;                                             // 이펙트 빛을 받음
     c = mix(c, uTintCol * dot(c, vec3(0.35, 0.5, 0.15)), uTint);
     float sn = texture2D(uNoise, vec2(vUv.x * 1.1, vUv.y * 0.8 - uTime * 0.35)).g; c = mix(c, c * 0.5 + uStatusCol * (0.25 + 0.95 * sn), uStatus);
@@ -94,7 +123,7 @@ export class Creature {
     const f = (v) => ({ value: v }), c = (x) => ({ value: rgb(x) }), flip = 0;
     const shared = this.su = { map: f(null), uSize: f(new THREE.Vector2(2, 2)), uSquash: f(new THREE.Vector2(1, 1)), uBox: f(new THREE.Vector4(0, 0, 1, 1)), uTime: U.uTime, uPhase: f(this.phase), uBreath: f(1), uLean: f(0), uFlip: f(flip), uNoise: U.uNoise };
     const type = TYPE_COLORS[this.def.type] || '#ffffff';
-    this.u = { ...shared, uAlpha: f(1), uFlash: f(0), uDissolve: f(0), uCrystal: f(0), uRimK: f(0.42), uStatus: f(0), uTint: f(0), uGlowPass: U.uGlowPass, uAspect: f(1), uRimDir: f(new THREE.Vector2(0.6, 0.8)), uFlashCol: c('#ffffff'), uRim: c('#ffffff'), uDisCol: c(type), uCrysCol: c(type), uStatusCol: c(type), uTintCol: c('#8a90b8'), uFxPos: U.uFxPos, uFxCol: U.uFxCol };
+    this.u = { ...shared, uRelief: f(FLAT), uVol: f(1), uAlpha: f(1), uFlash: f(0), uDissolve: f(0), uCrystal: f(0), uRimK: f(0.42), uStatus: f(0), uTint: f(0), uGlowPass: U.uGlowPass, uAspect: f(1), uRimDir: f(new THREE.Vector2(0.6, 0.8)), uFlashCol: c('#ffffff'), uRim: c('#ffffff'), uDisCol: c(type), uCrysCol: c(type), uStatusCol: c(type), uTintCol: c('#8a90b8'), uFxPos: U.uFxPos, uFxCol: U.uFxCol };
     const over = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide };
     this.body = new THREE.Mesh(PLANE, new THREE.ShaderMaterial({ ...over, depthWrite: true, uniforms: this.u, vertexShader: BODY_V + 'void main(){ vUv = artUv(position); vH = position.y; vec4 w = modelMatrix * vec4(bodyPos(position), 0.0, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }', fragmentShader: BODY_F }));
     this.body.renderOrder = 6; this.body.layers.enable(GLOW_LAYER); this.body.frustumCulled = false;   // 크기는 셰이더에서 정하므로 화면 밖 판정이 틀린다(카메라가 위를 보면 몸이 사라진다)
@@ -122,11 +151,15 @@ export class Creature {
 
   async _load() {
     if (!artUrl(this.artId)) return this._fallback();
-    try { const t = await loadArt(this.artId); if (this.dead) return false; hold(this.artId, 1); this.held = this.artId; this._apply(t, this.def); this.loaded = true; return true; } catch { return this.dead ? false : this._fallback(); }
+    const key = artUrl(this.artId); try { const t = await loadArt(this.artId); if (this.dead) return false; hold(key, 1); this.held = key; this._apply(t, this.def); this.loaded = true; if (key !== artUrl(this.artId)) this.restyle(); return true; } catch { return this.dead ? false : this._fallback(); }
+  }
+  // 그림 종류를 바꿨다: 새 그림을 받아 갈아입는다(못 받으면 입던 그대로)
+  async restyle() {
+    const key = artUrl(this.artId); if (this.proc || !this.held || this.held === key) return; try { const t = await loadArt(this.artId); if (this.dead || key !== artUrl(this.artId) || key === this.held) return; hold(key, 1); hold(this.held, -1); this.held = key; this._apply(t, this.def); } catch { /* 그대로 둔다 */ }
   }
   _apply(t, def) {
     const b = t.userData.box, w = b.x1 - b.x0, h = b.y1 - b.y0; const far = this.side === 'enemy' ? 1.18 : 1; let k = 2.5 * (def.scale || 1) * far; const mw = (this.big ? 3.1 : 2.75) * far, mh = (this.big ? 3.55 : 3.1) * far; k *= Math.min(1, mw / (k * w), mh / (k * h)) * this.size;
-    this.W = k * w; this.H = k * h; this.su.map.value = t; this.su.uSize.value.set(this.W, this.H); this.su.uBox.value.set(b.x0, 1 - b.y0, b.x1, 1 - b.y1); this.u.uAspect.value = 1; this.su.uFlip.value = facesRight(artOf(def)) === (this.side === 'enemy') ? 0 : 1;
+    this.W = k * w; this.H = k * h; this.su.map.value = t; this.u.uRelief.value = t.userData.relief || FLAT; this.u.uVol.value = t.userData.vol || 1; this.su.uSize.value.set(this.W, this.H); this.su.uBox.value.set(b.x0, 1 - b.y0, b.x1, 1 - b.y1); this.u.uAspect.value = 1; this.su.uFlip.value = facesRight(artOf(def)) === (this.side === 'enemy') ? 0 : 1;
     if (def.tera) this._tera(def); else if (this.crown) { this.group.remove(this.crown); this.crown = null; this.u.uCrystal.value = 0; }
   }
   _fallback() { // 도형 모델(그림 실패 시)

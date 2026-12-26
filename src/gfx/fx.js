@@ -243,21 +243,21 @@ export class FX {
     return this._use('ring', o.dur || 0.45, (m, u) => { u.uCol.value.copy(c); u.uSeed.value = Math.random(); u.uNz.value = o.noise == null ? 0.1 : o.noise; u.uHot.value = o.hot == null ? 0.6 : o.hot; u.uFill.value = o.fill || 0; },
       (m, u, p) => { m.position.copy(this._at(o)); if (o.ground) m.rotation.set(-Math.PI / 2, 0, 0); else { this._face(m, o.roll || 0); if (o.tilt) m.rotateX(o.tilt); }
         const e = o.inward ? 1 - p : ease.outCubic(p); m.scale.set(s1, s1 * (o.squash || 1), 1); u.uR.value = lerp(o.r0 || 0.08, 0.97, e); u.uW.value = Math.max(0.03, (o.width || 0.3) * (o.inward ? 1 : 1 - p * 0.75)); u.uA.value = (o.alpha == null ? 1 : o.alpha) * (o.inward ? smoothIn(p) : Math.pow(1 - p, 1.9)); },
-      { delay: o.delay, order: o.ground ? 4 : null });
+      { delay: o.delay, order: o.order || (o.ground ? 4 : null) });
   }
   // 섬광. kind: 'flare'(렌즈) | 'pow'(만화 별)
   flare(o) {
     const c = rgb(o.color), pow = o.kind === 'pow', roll = o.roll == null ? rand(0, TAU) * (pow ? 1 : 0) : o.roll;
     return this._use('flare', o.dur || 0.3, (m, u) => { u.uCol.value.copy(c); u.uKind.value = pow ? 1 : 0; u.uN.value = o.n || 11; u.uSeed.value = Math.random(); },
       (m, u, p) => { m.position.copy(this._at(o)); this._face(m, roll); const s = o.size || 2; if (pow) { const e = p < 0.35 ? ease.outBack(p / 0.35) : 1 - ease.inCubic((p - 0.35) / 0.65) * 0.55; m.scale.setScalar(s); u.uS.value = Math.max(0.01, e); u.uA.value = p < 0.6 ? 1 : 1 - (p - 0.6) / 0.4; } else { m.scale.setScalar(s * (0.6 + 0.4 * ease.outQuad(p))); u.uA.value = (o.alpha == null ? 1 : o.alpha) * (p < 0.15 ? p / 0.15 : Math.pow(1 - (p - 0.15) / 0.85, 1.5)); } },
-      { delay: o.delay, order: pow ? 23 : 21 });
+      { delay: o.delay, order: o.order || (pow ? 23 : 21) });
   }
   // 폭발 덩어리. dark/light = 식은 색/달궈진 색
   burst(o) {
     const c = rgb(o.color), l = rgb(o.light == null ? 0xffffff : o.light), d = rgb(o.dark == null ? 0x222222 : o.dark), roll = rand(0, TAU);
     return this._use('burst', o.dur || 0.6, (m, u) => { u.uCol.value.copy(c); u.uLight.value.copy(l); u.uDark.value.copy(d); u.uSeed.value = Math.random(); },
       (m, u, p) => { const a = this._at(o); m.position.set(a.x, a.y + (o.rise || 0) * p, a.z); this._face(m, roll); m.scale.setScalar(o.size || 1.6); u.uP.value = p; u.uA.value = o.alpha == null ? 1 : o.alpha; },
-      { delay: o.delay, order: 18 });
+      { delay: o.delay, order: o.order || 18 });
   }
   // 초승달 참격. angle(라디안)=기울기, flip=반대 방향
   slash(o) {
