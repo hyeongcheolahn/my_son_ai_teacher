@@ -179,7 +179,7 @@ export function storyQuestion(idx, rng = Math.random, name = '친구', tier = 3)
       q = { k, shape: k + ROWS[k].indexOf(row), text: row[2], u: row[1], ans, lures, lab: row[3] };
     } else q = SPECIAL[k](v, rng, plan, skill.op, skill);
     if (!q) continue;
-    const say = (s) => (typeof s === 'string' ? fill(s, v) : s), ans = say(q.ans);
+    const say = (s) => (typeof s === 'string' ? fill(s, v).replace(/(^|\D)1번째/g, '$1첫 번째') : s), ans = say(q.ans);
     return {
       skillId: skill.id, skillIdx: idx, text: say(q.text), answer: ans, form: k, shape: q.shape,
       choices: q.choices ? shuffle([ans, ...q.choices.map(say)], rng) : buildChoices(ans, rng, q.lures),
