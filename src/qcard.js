@@ -1,5 +1,5 @@
 // 문제 한 장: 글·그림·보기를 그리고 답을 받는다. 공부방의 연습·되짚기·시험(study.js)이 쓰고, 글 꾸미기와 시계 그림은 배틀 문제창(game.js)도 함께 쓴다.
-import { bare, bold, pics, rich } from './viz.js';
+import { bare, bold, pics, rich, wordW } from './viz.js';
 import { hand } from './hands.js';
 import { tracePad } from './trace.js';
 import { cols, talk } from './lesson.js';
@@ -37,7 +37,7 @@ export function askCard(host, q, o = {}) {
   else if (o.pad && canPad(q)) {
     box.classList.add('qc-pad'); const mount = () => { const w = mk('div'); box.replaceChildren(w); tool = hand(w, ['type', q.num != null ? q.num : q.answer, ...(q.u ? [{ u: q.u }] : [])], { sfx: { ...o.sfx, wrong() {}, correct() {} }, rng: o.rng, fast: o.fast, ok: () => pick(true, q.answer), bad: () => pick(false, null) }); }; mount(); root._again = mount;
   } else {
-    const k = q.choices.length === 2 ? 2 : cols(q.choices), g = mk('div', 'qc-opts'); g.style.setProperty('--k', k); if (k === 1) g.classList.add('rows'); box.append(g);
+    const k = q.choices.length === 2 ? 2 : cols(q.choices), g = mk('div', 'qc-opts'); g.style.setProperty('--k', k); g.style.setProperty('--w', wordW(q.choices)); if (k === 1) g.classList.add('rows'); box.append(g);
     for (const c of q.choices) { const b = mk('button', 'qc-opt', rich(String(c))); b.type = 'button'; b.dataset.c = c; btns.push(b); g.append(b); b.onclick = () => { if (busy || b.disabled) return; const ok = String(c) === String(q.answer); if (!o.test) b.classList.add(ok ? 'yes' : 'no'); else b.classList.add('on'); pick(ok, c); }; }
   }
   if (o.say && o.say.auto && o.speak) setTimeout(() => { if (root.isConnected && !busy) o.speak(o.say.text, o.say.lang); }, 300);

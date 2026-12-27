@@ -9,10 +9,12 @@ const hue = (c) => HUES[(c || 0) % HUES.length], pale = (c) => PALE[(c || 0) % P
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // 글자 속의 {3/4}, {1 3/4} → 위아래로 쌓은 분수
 export const stack = (html) => html.replace(/\{(?:(-?\d+) )?([^{}/\s]+)\/([^{}/\s]+)\}/g, (_, w, n, d) => `<f-r>${w ? `<f-w>${w}</f-w>` : ''}<f-s><f-n>${n}</f-n><f-d>${d}</f-d></f-s></f-r>`);
-export const rich = (s) => stack(esc(s));
+// 문장 부호·단위·분수 뒤의 조사가 혼자 다음 줄로 떨어지지 않게 보이지 않는 글자(U+FEFF)로 묶는다: ‘얼음’이라고, 3/4을
+export const glue = (html) => html.replace(/((?:<\/f-r>|[)\]’”'%°☐]|&quot;)(?:<\/(?:em|b)>)?)(?=[가-힣])/g, '$1\uFEFF').replace(/▶ (?=[가-힣])/g, '▶\u00A0');
+export const rich = (s) => glue(stack(esc(s)));
 // 문제 글 속의 *강조* → 도드라지게 / 별표만 떼기. 파이썬의 곱하기(9 * 3)처럼 띄어 쓴 별표는 그대로 둔다
 const STAR = /\*([^*\s](?:[^*\n]*[^*\s])?)\*/g;
-export const bold = (html) => html.replace(STAR, '<em class="q-em">$1</em>'), bare = (t) => String(t).replace(STAR, '$1');
+export const bold = (html) => glue(html.replace(STAR, '<em class="q-em">$1</em>')), bare = (t) => String(t).replace(STAR, '$1');
 const R = (n) => Math.round(n * 100) / 100;
 const opt = (a) => { const o = a[a.length - 1]; return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; };
 const svg = (w, h, body, cls = '') => `<svg class="vz ${cls}" viewBox="0 0 ${R(w)} ${R(h)}" style="--w:${Math.round(w)}px">${body}</svg>`;
@@ -22,6 +24,9 @@ const ln = (x1, y1, x2, y2, c = INK, w = 2, more = '') => `<line x1="${R(x1)}" y
 const dot = (x, y, r, fill, more = '') => `<circle cx="${R(x)}" cy="${R(y)}" r="${R(r)}" fill="${fill}" ${more}/>`;
 const pop = (i, body) => `<g class="p" style="--i:${i}">${body}</g>`;      // 수업에서 하나씩 톡톡 나타난다
 const wide = (s, k = 0.62) => [...String(s)].reduce((a, c) => a + (/[ㄱ-힣一-鿿]/.test(c) ? 1 : k), 0);      // 글자 폭(글씨 크기 1일 때)
+// 보기 가운데 가장 긴 낱말의 폭. 화면이 이 값으로 글씨 크기를 맞춰 낱말이나 수가 중간에서 끊기지 않게 한다
+export const textW = (s, k = 0.68) => [...String(s).replace(/\{[^}]*\}/g, '00')].reduce((a, c) => a + (/[\uFE0F\u200D]/.test(c) ? 0 : /\p{Extended_Pictographic}/u.test(c) ? 1.45 : /[ㄱ-힣一-鿿]/.test(c) ? 1 : k), 0);
+export const wordW = (list) => Math.max(1, ...(list || []).flatMap((c) => String(c).replace(/\{[^}]*\}/g, '00').split(/[\s→]+/).map((t) => textW(t)))).toFixed(1);
 // 글자 속 분수를 SVG 안에 그린다('3/4' → 위아래)
 const F = (x, y, s, size = 14, fill = INK) => { const m = /^(?:(-?\d+) )?(\S+)\/(\S+)$/.exec(String(s)); if (!m) return T(x, y, s, size, fill); const w = Math.max(wide(m[2]), wide(m[3])) * size * 0.95, dx = m[1] ? size * 0.36 : 0; return `${m[1] ? T(x - w / 2 - 1, y, m[1], size * 1.15, fill) : ''}${T(x + dx, y - size * 0.62, m[2], size * 0.9, fill)}${ln(x + dx - w / 2, y - size * 0.36, x + dx + w / 2, y - size * 0.36, fill, 1.6)}${T(x + dx, y + size * 0.52, m[3], size * 0.9, fill)}`; };
 const pie = (cx, cy, r, a0, a1) => { const p = (a) => [cx + r * Math.sin(a * 2 * Math.PI), cy - r * Math.cos(a * 2 * Math.PI)], [x0, y0] = p(a0), [x1, y1] = p(a1); return a1 - a0 >= 0.9999 ? `M${R(cx)} ${R(cy - r)}A${r} ${r} 0 1 1 ${R(cx - 0.01)} ${R(cy - r)}Z` : `M${R(cx)} ${R(cy)}L${R(x0)} ${R(y0)}A${r} ${r} 0 ${a1 - a0 > 0.5 ? 1 : 0} 1 ${R(x1)} ${R(y1)}Z`; };
@@ -167,7 +172,7 @@ const V = {
   // ['big', '가', {sub:'기역 + ㅏ', c:0}]  큰 글자·낱말·식 하나
   big(t, o) { return `<div class="vz-big p" style="--c:${hue(o.c)};--n:${Math.max(3, wide(t, 0.6)) }"><b>${rich(t)}</b>${o.sub ? `<span>${rich(o.sub)}</span>` : ''}</div>`; },
   // ['cards', [['🍎','사과'],['🍌','바나나']], {hl:0, cols:3}]  그림 낱말 카드. 첫 칸은 그림 글자나 짧은 글, 둘째 칸은 이름
-  cards(list, o) { return `<div class="vz-cards" style="--k:${o.cols || Math.min(list.length, list.length === 4 ? 2 : 3)}">${list.map(([a, b], i) => `<div class="p${o.hl === i ? ' on' : ''}" style="--i:${i * 2}"><b${wide(a, 0.6) > 3 ? ' class="s"' : ''}>${rich(a)}</b>${b ? `<span>${rich(b)}</span>` : ''}</div>`).join('')}</div>`; },
+  cards(list, o) { const k = o.cols || Math.min(list.length, list.length === 4 ? 2 : 3), long = (f) => Math.max(1.6, ...list.map(f)).toFixed(1); return `<div class="vz-cards${k > 4 ? ' many' : ''}" style="--k:${k};--n:${long(([a]) => (wide(a, 0.6) > 3 ? 0 : wide(a, 0.68)))};--m:${long(([, b]) => Math.max(0, ...String(b || '').split(' ').map((t) => wide(t, 0.6))))}">${list.map(([a, b], i) => `<div class="p${o.hl === i ? ' on' : ''}" style="--i:${i * 2}"><b${wide(a, 0.6) > 3 ? ' class="s"' : ''}>${rich(a)}</b>${b ? `<span>${rich(b)}</span>` : ''}</div>`).join('')}</div>`; },
   // ['flow', [['🥚','알'],['🐛','애벌레'],['🦋','나비']], {loop:true}]  차례대로 이어지는 일. loop: 다시 처음으로
   flow(list, o) { return `<div class="vz-flow">${list.map(([a, b], i) => `${i ? '<i>➜</i>' : ''}<div class="p" style="--i:${i * 3}"><b${wide(a, 0.6) > 3 ? ' class="s"' : ''}>${rich(a)}</b>${b ? `<span>${rich(b)}</span>` : ''}</div>`).join('')}${o.loop ? '<i>↩</i>' : ''}</div>`; },
   // ['row', ['🔴','🔵','🔴','?'], {}]  무늬·규칙 한 줄

@@ -22,7 +22,7 @@ import { Alpha } from './alpha.js';
 import { Study } from './study.js';
 import * as AI from './ai.js';
 import { drawClock, longChoices, qText, textSize } from './qcard.js';
-import { pics, rich } from './viz.js';
+import { pics, rich, wordW } from './viz.js';
 import { tracePad } from './trace.js';
 import { TIRED } from './data/boss.js';
 import { POWER, Power } from './power.js';
@@ -573,7 +573,7 @@ export class Game {
     if (this.q.kind === 'clock') { this.renderClock(this.q); this.refreshTransformBtn(); return; }
     const isText = typeof this.q.answer !== 'number';
     const box = $('choices');
-    box.className = 'choices' + longChoices(this.q.choices);
+    box.className = 'choices' + longChoices(this.q.choices); box.style.setProperty('--w', wordW(this.q.choices));
     box.innerHTML = '';
     for (const c of (this.q.choices || [])) {
       const btn = document.createElement('button');

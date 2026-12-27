@@ -9,7 +9,7 @@ import { look, tipText } from './advice.js';
 import { COURSE, COURSE_SUBJECTS, lessonOf, levelOf, newGrade } from './course.js';
 import { makeEngine } from './engine.js';
 import { playLesson, noteHtml, talk } from './lesson.js';
-import { actCard, askCard, canPad } from './qcard.js';
+import { actCard, askCard, canPad, qText } from './qcard.js';
 import { explainQuestion, hintQuestion, speakable } from './teach.js';
 import { kit } from './unitkit.js';
 import { artOf, artUrl, facesRight } from './data/dex.js';
@@ -21,7 +21,7 @@ import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id), esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const SUB = Object.fromEntries(C.SUBJECTS.map((s) => [s.key, s])), short = (s) => (SUB[s] ? SUB[s].short : s), hue = (s) => (SUB[s] && SUB[s].hue) || '#257de0', WEEK = ['월', '화', '수', '목', '금', '토', '일'];
-const PRAISE = ['맞았어! 멋지다!', '정답! 최고야!', '좋아, 바로 그거야!', '와, 대단한데?', '딱 맞혔어!'], EARLY = new Set(['예비초', '1학년', '첫걸음', '8급']);      // 읽기가 서툰 때의 단원은 문제도 읽어 준다
+const PRAISE = ['맞았어! 멋지다!', '정답! 최고야!', '좋아, 바로 그거야!', '와, 대단한데?', '딱 맞혔어!'], EARLY = new Set(['예비초', '1학년', '첫걸음', '8급']), ALOUD = new Set(['math', 'science', 'coding']);      // 읽기가 서툰 때의 단원은 문제도 읽어 준다. 글 읽기가 공부가 아닌 과목은 보기까지
 const TASK = { review: ['🔁', '되짚기'], learn: ['📖', '새로 배우기'], practice: ['✏️', '익히기'], gate: ['🔥', '우두머리 도전'] };
 const LEARN_XP = 8, SKIP = { n: 8, need: 7, ahead: 3 }, AUTO = 1150, READ = 2600;      // 맞힌 뒤 저절로 넘어가는 시간: 칭찬만 / 까닭도 읽을 때(단추를 누르면 바로)
 const bulb = (t) => (/^\p{Extended_Pictographic}/u.test(t) ? t : `💡 ${t}`);
@@ -228,7 +228,7 @@ export class Study {
         const l = o.e.levels[it.i]; let a = null; for (let k = 0; k < 20 && !a; k++) a = l.acts[it.act](kit(Math.random, g.kidName())); q = { skillId: l.id, skillIdx: l.i, lv: 2, kl: a.kl || '손으로 해 보기', form: 'act', text: a.say }; if (tip) tip.classList.add('hidden');
         card = actCard(box, a, { sfx, art: this.mon, fast: this.fast, speak: (t) => (/[가-힣]/.test(t) ? g.speakTeach(speakable(t)) : speak(t, 'en-US')), tell: (t, cls) => put(cls || 'tip', talk(t)), done: (first) => { this.mark(o, q, first, performance.now() - t0, { act: 1 }); list.push({ q, ok: first, first: true }); hop(); put('good', PRAISE[n % PRAISE.length], a.ok ? `<p>${talk(a.ok)}</p>` : '', a.ok && speakable(a.ok)); go('다음 ▶', a.ok ? READ * 2 : AUTO); } }); if (this.voice()) setTimeout(() => { if (live() && it.act != null) g.speakTeach(speakable(a.say)); }, 350); return;
       }
-      q = it.q; const l = o.e && q.skillIdx != null ? o.e.levels[q.skillIdx] : null, sp = g.questionSpeak(q), st = l && o.e.st(l.i), early = !!l && EARLY.has(l.grade); card = askCard(box, q, { pad: !o.test && !q.twin && !!st && st.m >= 40 && n % 2 === 0 && canPad(q), test: o.test, sfx, art: this.mon, fast: this.fast, tag: q.twin ? '👯 쌍둥이 문제 · 이번엔 맞혀 보자!' : q.ai ? '🤖 AI 선생님이 만든 문제 <button class="se-odd">🚩 이상해요</button>' : '', say: sp && { ...sp, auto: this.voice() && (sp.auto || early) }, speak: (t, lang) => (lang && lang !== 'ko-KR' ? speak(t, lang) : g.speakTeach(t)), pick: answer });
+      q = it.q; const l = o.e && q.skillIdx != null ? o.e.levels[q.skillIdx] : null, sp = g.questionSpeak(q), st = l && o.e.st(l.i), early = !!l && EARLY.has(l.grade), pad = !o.test && !q.twin && !!st && st.m >= 40 && n % 2 === 0 && canPad(q), words = early && !pad && ALOUD.has(o.s) && (q.choices || []).some((c) => /[가-힣]{2}/.test(c) && !/\d/.test(c)) ? ` 보기는 ${q.choices.map((c) => speakable(c)).join(', ')}.` : ''; card = askCard(box, q, { pad, test: o.test, sfx, art: this.mon, fast: this.fast, tag: q.twin ? '👯 쌍둥이 문제 · 이번엔 맞혀 보자!' : q.ai ? '🤖 AI 선생님이 만든 문제 <button class="se-odd">🚩 이상해요</button>' : '', say: sp && { ...sp, text: sp.text + words, auto: this.voice() && (sp.auto || early) }, speak: (t, lang) => (lang && lang !== 'ko-KR' ? speak(t, lang) : g.speakTeach(t)), pick: answer });
       if (q.ai) { const was = JSON.stringify(o.e.own(l.i)), odd = q; this.tap('.se-odd', () => { o.e.state.skills[l.id] = JSON.parse(was); const k = list.findIndex((x) => x.q === odd); if (k >= 0) list.splice(k, 1); this.state.review = (this.state.review || []).filter((x) => x.text !== odd.text); this.save(); step(); }); }      // AI가 만든 문제가 이상하면 없던 일로 하고 넘어간다
     };
     const answer = (ok, value) => {
@@ -281,7 +281,7 @@ export class Study {
     const e = this.keep(s), l = e.levels[i], nm = l.label; this.play({ s, e, items: e.test(i, SKIP.n).map((q) => ({ q })), title: nm, test: true, idk: true, quit: () => this.unit(s, i), end: (x) => {
       const ok = x.right >= SKIP.need, bad = x.list.filter((y) => !y.ok), at = e.state.current; if (ok) { if (i === e.state.current) e.passExam(i); else M.pass(e.own(i)); this.save(); sfx.fanfare(); this.g._award({ examPassed: true, perfectExam: x.right === x.total }); } else sfx.levelup();
       const up = ok && e.state.current !== at ? this.risen(e) : ['', ''], text = ok ? `우와! *${nm}*${C.josa(nm, '은', '는').slice(nm.length)} 벌써 다 알고 있었구나!${up[1] || ' 다음 단원으로 가자!'}` : `${x.right}개를 맞혔어! 틀린 것만 다시 배우면 금방 통과할 거야.`;
-      this.page('end', `<div class="sr-in sr-end" style="--hue:${hue(s)}"><h1>${ok ? '⏩ 통과!' : '조금만 더!'}</h1><p class="sr-score">${x.total}문제 중 <b>${x.right}개</b>를 맞혔어요</p>${up[0]}${this.bubble(text)}<button class="big sr-main">${ok ? '다음 단원으로 ▶' : '📖 배우러 가기 ▶'}</button><div class="sr-two"><button class="sr-home">🏠 공부방으로</button></div>${bad.length ? `<h2 class="sr-h">다시 볼 문제</h2>${bad.map((y) => { const h = explainQuestion(y.q); return `<details class="sr-card sr-bad"><summary>${talk(esc(y.q.text)).slice(0, 220)}</summary><div class="se-why tell"><b>${h ? h.title : '정답'}</b>${h ? h.html : `<p>${esc(y.q.answer)}</p>`}</div></details>`; }).join('')}` : ''}</div>`);
+      this.page('end', `<div class="sr-in sr-end" style="--hue:${hue(s)}"><h1>${ok ? '⏩ 통과!' : '조금만 더!'}</h1><p class="sr-score">${x.total}문제 중 <b>${x.right}개</b>를 맞혔어요</p>${up[0]}${this.bubble(text)}<button class="big sr-main">${ok ? '다음 단원으로 ▶' : '📖 배우러 가기 ▶'}</button><div class="sr-two"><button class="sr-home">🏠 공부방으로</button></div>${bad.length ? `<h2 class="sr-h">다시 볼 문제</h2>${bad.map((y) => { const h = explainQuestion(y.q); return `<details class="sr-card sr-bad"><summary>${qText(y.q).replace(/\n+/g, '<br>')}</summary><div class="se-why tell"><b>${h ? h.title : '정답'}</b>${h ? h.html : `<p>${esc(y.q.answer)}</p>`}</div></details>`; }).join('')}` : ''}</div>`);
       this.tell(text); this.tap('.sr-main', () => (ok ? this.unit(s, e.state.current) : l.lessons.length ? this.learn(s, l.lessons[0]) : this.practice(s, i))); this.tap('.sr-home', () => this.home());
     } });
   }

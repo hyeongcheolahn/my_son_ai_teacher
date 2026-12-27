@@ -101,7 +101,7 @@ function openPick(g, subject, idx, r, row, name) {
   const old = $('parent-stats').querySelector('.st-panel'), same = old && old.parentNode === row; if (old) old.remove(); if (same) return;   // 다시 누르면 닫힌다
   const el = document.createElement('div'), L = subject === 'random' ? null : lessonOf(COURSE[subject][idx].lessons[0]); el.className = 'st-panel'; row.appendChild(el);
   const draw = () => {
-    el.innerHTML = `${L ? `<b>이런 것을 배워요</b><ul class="pv-note">${L.note.map((n) => `<li>${talk(n)}</li>`).join('')}</ul>` : ''}<b>이런 문제가 나와요</b><ol>${stageSamples(subject, idx, name).map((q) => `<li>${qText(q).replace(/\n+/g, '<br>')}${q.v ? `<div class="vz-one">${pics(q.v)}</div>` : ''} <i>답 ${rich(String(q.answer))}</i></li>`).join('')}</ol>
+    el.innerHTML = `${L ? `<b>이런 것을 배워요</b><ul class="pv-note">${L.note.map((n) => `<li>${talk(n)}</li>`).join('')}</ul>` : ''}<b>이런 문제가 나와요</b><ol>${stageSamples(subject, idx, name).map((q) => `<li>${qText(q).replace(/\n+/g, '<br>')}${q.v ? `<div class="td-visual">${pics(q.v)}</div>` : ''} <i>답 ${rich(String(q.answer))}</i></li>`).join('')}</ol>
       <div class="st-btns"><button class="st-go">이 단원부터 하기</button><button class="st-more">🔄 다른 문제 보기</button></div><small>맞힌 기록과 포켓몬, 가방은 그대로예요.</small>`;
     el.querySelector('.st-more').onclick = () => { sfx.tap(); draw(); };
     el.querySelector('.st-go').onclick = () => {

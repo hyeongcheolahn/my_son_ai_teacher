@@ -1,15 +1,15 @@
 // 개념 배우기: 이야기 → 그림으로 보기 → 손으로 해 보기 → 바로 확인 → 내 공책에 정리. 화면만 맡고, 기록과 보상은 study.js가 한다.
 //   수업 = { title, goal, steps: [{ say, v } | { say, do: 도구, ok, h } | { ask, a, bad, h, x, v }], note: ['한 줄', …] }
-import { pics, rich } from './viz.js';
+import { glue, pics, rich, textW, wordW } from './viz.js';
 import { hand } from './hands.js';
 import { speakable } from './teach.js';
 import { shuffle } from './mathq.js';
 
 // 글 → 화면: *굵게*, {3/4}, 줄 바꿈
-export const talk = (s) => rich(s).replace(/\*([^*]+)\*/g, '<em>$1</em>').replace(/\n/g, '<br>');
+export const talk = (s) => glue(rich(s).replace(/\*([^*]+)\*/g, '<em>$1</em>')).replace(/\n/g, '<br>');
 const PRAISE = ['맞아! 잘했어!', '바로 그거야!', '와, 정말 잘하는데?', '딱 맞혔어!', '좋아, 완벽해!'], RETRY = ['괜찮아, 다시 해 보자!', '아깝다! 한 번 더!', '천천히 다시 볼까?'];
 const mk = (tag, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; };
-export const cols = (list) => { const w = Math.max(...list.map((c) => [...String(c).replace(/\{[^}]*\}/g, '00')].reduce((n, x) => n + (/[ㄱ-힣一-鿿]/.test(x) ? 1 : 0.55), 0))); return w > 9 ? 1 : 2; };
+export const cols = (list) => (Math.max(...list.map((c) => textW(c, 0.55))) > 9 ? 1 : 2);
 
 // opt: { art 함께하는 포켓몬 그림, sfx, speak(글, 말), hush(), voice() 자동으로 읽을지, from 이어서 할 곳, step(번호), fast 시험용, rng }
 //   → Promise<{ done, at, right: 바로 맞힌 확인 문제 수, total: 확인 문제 수 }>
@@ -38,7 +38,7 @@ export function playLesson(host, L, opt = {}) {
       }; run(); if (old) open(i === steps.length - 1 ? '정리하기 ▶' : undefined);
     }
     function askIt(s, old) {
-      let miss = 0; const all = s.keep ? s.keep : shuffle([s.a, ...s.bad], rng), g = mk('div', 'ls-opts'), made = []; g.style.setProperty('--k', all.length === 2 && cols(all) === 2 ? 2 : cols(all)); act.append(g);
+      let miss = 0; const all = s.keep ? s.keep : shuffle([s.a, ...s.bad], rng), g = mk('div', 'ls-opts'), made = []; g.style.setProperty('--k', all.length === 2 && cols(all) === 2 ? 2 : cols(all)); g.style.setProperty('--w', wordW(all)); act.append(g);
       for (const c of all) { const b = mk('button', 'ls-opt', rich(c)); b.type = 'button'; made.push([b, c]); g.append(b); b.onclick = () => {
         if (b.disabled) return; const ok = c === s.a; if (!ok) { miss++; b.disabled = true; b.classList.add('no'); sfx('wrong'); if (miss >= Math.min(2, all.length - 1)) return over(false); const t = s.h || RETRY[miss % RETRY.length]; tell(`💡 ${t}`); say(t); return; } over(true);
       }; }
