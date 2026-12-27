@@ -21,7 +21,7 @@ function entry(dex, ko, en, type) {
   return { id, ko, en, type, colors: { body, belly: adjust(body, 0.5), accent: adjust(body, -0.35) }, features: [] };
 }
 // 가족 묶음 → 진화 연결(stage/evolvesToId). 1마리면 단독.
-function fams(...families) {
+export function fams(...families) {
   return families.flatMap((f) => {
     const b = f.map((m) => entry(...m));
     b.forEach((e, i) => { e.stage = i + 1; e.evolvesToId = b[i + 1] ? b[i + 1].id : null; });

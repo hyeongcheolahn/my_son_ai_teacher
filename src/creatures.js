@@ -2,6 +2,7 @@
 // 외형은 절차적 스타일라이즈드 3D로 근사(공식 모델 미포함).
 import { REGIONS } from './data/regions.js';
 import { EXTRA_WILD, RIVALS } from './data/wild_extra.js';
+import { EGG_DEFS } from './data/eggs.js';
 
 export const SUBJECTS = [
   { key: 'math', label: '수학 (+도형·시계)', region: '관동', emoji: '➕' },
@@ -35,9 +36,10 @@ const CREATURE_ALIAS = { korean: 'hanja' };
 export function creatureSubject(subject) { return CREATURE_ALIAS[subject] || subject; }
 
 // 랜덤 모드 야생: 아무 지방의 야생 포켓몬을 뽑는다.
-export function pickAnyWildDef(rng = Math.random) {
-  const s = REAL_SUBJECTS[Math.floor(rng() * REAL_SUBJECTS.length)];
-  return pickWildDef(s, rng);
+// type: 오늘의 미션에서 찾는 타입(그 타입이 사는 지방에서만 고른다)
+export function pickAnyWildDef(rng = Math.random, type = null) {
+  const has = type ? REAL_SUBJECTS.filter((k) => REGIONS[k].wild.some((w) => !w.legendary && w.type === type)) : [], subs = has.length ? has : REAL_SUBJECTS, s = subs[Math.floor(rng() * subs.length)];
+  return pickWildDef(s, rng, type);
 }
 
 function _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
@@ -161,6 +163,7 @@ export const SUPERFORMS = {
   gardevoir: { mega: { art: 10051, name: '메가 가디안' } },
   swampert:  { mega: { art: 10064, name: '메가 대짱이' } },
   sceptile:  { mega: { art: 10065, name: '메가 나무킹' } },
+  lucario:   { mega: { art: 10059, name: '메가 루카리오' } },
 };
 export function superForm(speciesId, kind) {
   const s = SUPERFORMS[speciesId];
@@ -185,7 +188,7 @@ function toDef(item, subject, opts = {}) {
     evolvesToId: item.evolvesToId || null,
     subject,
     isLegendary: leg,
-    scale: leg ? 1.5 : (STAGE_SCALE[stage] || 1),
+    scale: leg ? 1.5 : item.baby ? 0.78 : (STAGE_SCALE[stage] || 1),
     catchEnergy: leg ? 280 : (STAGE_ENERGY[stage] || 100),
   };
 }
@@ -193,6 +196,7 @@ function toDef(item, subject, opts = {}) {
 export function getRegion(subject) { return REGIONS[subject]; }
 
 export function getCreatureDef(subject, id) {
+  if (subject === 'egg') { const e = EGG_DEFS.get(id); return e ? toDef(e, 'egg') : null; }      // 알에서 태어난 포켓몬
   const r = REGIONS[subject];
   if (!r) return null;
   if (r.legendary.id === id) return toDef(r.legendary, subject, { legendary: true });
@@ -205,7 +209,7 @@ export function findDefAnywhere(id) {
     const d = getCreatureDef(sub, id);
     if (d) return d;
   }
-  return null;
+  return getCreatureDef('egg', id);
 }
 
 // 포켓몬 리그에서만 나오는 포켓몬
@@ -220,11 +224,11 @@ export function legendaryDef(subject) {
 }
 
 // 야생 등장: 기본형(1단계) 위주로(잡아서 진화시키는 재미). 전설은 드물게(4%).
-export function pickWildDef(subject, rng = Math.random) {
+export function pickWildDef(subject, rng = Math.random, type = null) {
   const wild = REGIONS[subject].wild;
   const legends = wild.filter((w) => w.legendary);
   if (legends.length && rng() < 0.04) return toDef(legends[Math.floor(rng() * legends.length)], subject);
-  const normal = wild.filter((w) => !w.legendary);
+  const every = wild.filter((w) => !w.legendary), want = type ? every.filter((w) => w.type === type) : [], normal = want.length ? want : every;
   const base = normal.filter((w) => (w.stage || 1) === 1);
   const pool = rng() < 0.75 && base.length ? base : normal;
   return toDef(pool[Math.floor(rng() * pool.length)], subject);

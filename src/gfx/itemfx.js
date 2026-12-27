@@ -41,6 +41,13 @@ const USE = {
     fx.flare({ pos: c, color: '#ffe9a8', size: 1.2, dur: 0.4 }); fx.light(c, '#ffe08a', 0.95, 6, 1.1); for (let i = 0; i < 2; i++) fx.ring({ pos: V(f.x, f.y + 0.03, f.z), color: i ? '#ffffff' : '#ffd23f', size: 2 + i, dur: 0.6, delay: i * 0.12, ground: true });
     fx.emit({ n: 46, tile: [T.star4, T.glow, T.feather], pos: c, out: [1.2, 3.4], up: 1.4, drag: 1.8, grav: 1.1, life: [0.7, 1.25], size: [0.2, 0.04], color: '#fff6c8', color2: '#ffb52a', spin: [1, 3] });
   },
+  // 친해진 포켓몬이 쓰러지지 않고 버틴다: 분홍 기운과 하트
+  bond(S, A) {
+    const fx = S.fx, f = A.foot(), c = A.center(); glow(S, A, '#ff9ac4', '#ff5a8a', 1.5, 0.95); tint(A, '#ffc2d8', 1, 0.32); hop(A, 1, 0.3); fx.light(c, '#ff9ac0', 0.8, 6, 1.2);
+    for (let i = 0; i < 2; i++) fx.ring({ pos: V(f.x, f.y + 0.03, f.z), color: i ? '#ffffff' : '#ff8fb8', size: 1.8 + i * 0.9, dur: 0.65, delay: i * 0.14, ground: true });
+    fx.emit({ n: 18, exact: true, tile: T.heart, add: 0, pos: f, shape: 'ring', r: Math.max(0.6, A.W * 0.42), vel: V(0, 1.6, 0), velR: 0.3, drag: 0.6, life: [0.9, 1.4], size: [0.2, 0.32], colors: ['#ff8fb8', '#ff5a8a', '#ffc2d8'], rot: 0, spin: [0.1, 0.4], stagger: 0.6, fadeOut: 0.35 });
+    fx.emit({ n: 24, tile: [T.star4, T.glow], pos: f, shape: 'ring', r: A.W * 0.5, swirl: 2, center: c, vel: V(0, 1.6, 0), life: [0.7, 1.1], size: [0.14, 0.03], color: '#ffffff', color2: '#ff9ac4', stagger: 0.6 });
+  },
   // ---- 야생 포켓몬(열매를 받아먹는다) ----
   love(S, F) { hop(F, 2, 0.24); berry(S, F, T.heart, ['#ff8fb8', '#ff5a8a', '#ffc2d8'], 13); },
   calm(S, F) {

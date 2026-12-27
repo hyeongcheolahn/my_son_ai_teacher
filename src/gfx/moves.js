@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { rgb, mixRgb, clamp01, lerp, rand, ease, TAU, V } from './common.js';
 import { T } from './particles.js';
+import { SHOT } from './film.js';
 
 const PAL = { // m 주색, l 밝은색, d 짙은색
   fire: { m: '#ff6a1f', l: '#ffe08a', d: '#d42a00' }, water: { m: '#2f9dff', l: '#c4f2ff', d: '#0a52d8' }, grass: { m: '#5fd83a', l: '#e2ff9a', d: '#1f8f2e' },
@@ -19,48 +20,83 @@ const times = (r, dt) => Math.floor(r * dt + Math.random());   // 초당 r개를
 // 공격할 때마다 번갈아 쓰는 카메라 길(좌우 각도). 상대를 비출 땐 내 포켓몬이 가리지 않게 +쪽을 작게 둔다.
 const VIEW = { ally: [[10, -11, -16], [-10, 5, 7]], enemy: [[-10, 8, 13], [9, -9, -13]] };           // [힘 모으기, 쏘기, 맞는 순간]
 const UVIEW = [[25, 8, -19, -22, -5], [-25, -11, 6, -20, -4]];                                        // 필살기 [휙 돌기, 천천히 돌기, 쏘기, 맞는 순간, 천천히 돌기]
+// 영화처럼 끊어 찍을 때 고르는 각도. 공격할 때마다 셋 중 다른 것을 쓴다
+const RUN = ['chase', 'meet', 'side'], AIM = ['over', 'whip', 'meet'], ON_FOE = new Set(['close', 'sky', 'land', 'under']);
 class Act {
   constructor(S, A, B, o) {
-    this.S = S; this.A = A; this.B = B; this.fx = S.fx; this.k = PAL[o.type] || PAL.normal; this.move = o.move || {}; this.extra = 0;
+    this.S = S; this.A = A; this.B = B; this.fx = S.fx; this.ty = PAL[o.type] ? o.type : 'normal'; this.k = PAL[this.ty]; this.move = o.move || {}; this.extra = 0; this.fin = !!o.fin; this.power = o.power; this.onBeat = o.onBeat; this.taps = this.pops = 0;
     this.g = Math.min(1.32, Math.max(0.88, 0.76 + 0.26 * o.power));               // 효과가 굉장하면 크게, 별로면 작게
     this.dir = Math.sign(B.home.x - A.home.x) || 1; this.at = B.center(); this.foot = B.foot(); this.src = A.muzzle(B); const n = (S.view[A.side] = 1 - S.view[A.side]); this.vw = VIEW[A.side][n]; this.uw = UVIEW[n]; this.R = Math.max(0.7, Math.min(1.5, (B.W + B.H) * 0.28));
+    this.F = V(B.pad.x - A.pad.x, 0, B.pad.z - A.pad.z); if (this.F.lengthSq() < 0.01) this.F.set(this.dir, 0, 0); this.F.normalize(); this.q = S.calm ? 0.35 : 1; this.cuts = []; this.endAt = 0; this.plan = S.pickPlan(A.side);      // F 상대 쪽 방향, q 움직임 크기
   }
   go(t, fn) { return this.fx.after(t, fn); }
   near(r, p = this.at) { return V(p.x + rand(-r, r), p.y + rand(-r, r) * 0.9, p.z + rand(-r, r) * 0.4 + 0.1); }
   gy(p, dy = 0.03) { return V(p.x, this.foot.y + dy, p.z); }
 
+  // t초에 그 각도로 끊는다. pr이 큰 컷이 이긴다(너무 붙어 있는 컷은 film이 하나로 줄인다)
+  shoot(t, name, o = {}, pr = 2) { this.cuts.push({ t: t + this.fx.base, name, o, pr }); }
+  wrap(t, dur = 0.5) { if (t + this.fx.base > this.endAt) { this.endAt = t + this.fx.base; this.endDur = dur; } }
+  film() {
+    const { S, A, B } = this, out = []; if (S.calm || !this.cuts.length) return; this.cuts.sort((x, y) => x.t - y.t || y.pr - x.pr);
+    for (const c of this.cuts) { const q = out[out.length - 1]; if (q && c.t - q.t < 0.25) { if (c.pr > q.pr) out[out.length - 1] = c; } else out.push(c); }
+    for (let i = out.length - 1; i > 0; i--) { const g = out[i].t - out[i - 1].t; if (g > 0.72 && out[i].pr >= 3 && !ON_FOE.has(out[i - 1].name)) out.splice(i, 0, { t: out[i - 1].t + g * 0.52, name: this.plan === 1 && g > 0.9 ? 'bird' : 'under', o: {}, pr: 1 }); }      // 한 각도가 너무 길면 가운데에 하나 더
+    for (const c of out) S.film.cut(c.t, () => (c.o.who && c.o.who.dead) || A.dead || B.dead ? null : ON_FOE.has(c.name) ? SHOT[c.name](S, B, A, c.o) : SHOT[c.name](S, A, B, c.o));
+    S.film.end(Math.max(this.endAt, out[out.length - 1].t + 0.3), this.endDur || 0.5);
+  }
+
   // 준비: 웅크리며 기운을 모은다(배경은 어두워지고 카메라가 다가간다)
   prep(t = 0.28, o = {}) {
-    const { S, A, fx, k, dir } = this, c = o.color || k.m; S.setDim(o.dim == null ? 0.46 : o.dim); S.cam({ at: A.center(), k: o.ck == null ? 0.24 : o.ck, zoom: o.zoom || 1.08, rate: 7 }); S.turn({ yaw: this.vw[0], low: 0.26, push: 0.06, w: 8 });
-    A.pose(t + 0.1, (m, p) => { const e = hump(p); m.sy *= 1 - 0.13 * e; m.sx *= 1 + 0.1 * e; m.lean -= dir * 0.09 * e; m.x -= dir * 0.1 * e; });
+    const { S, A, fx, k, dir, F } = this, c = o.color || k.m; S.setDim(o.dim == null ? 0.38 : o.dim); S.cam({ at: A.center(), k: o.ck == null ? 0.24 : o.ck, zoom: o.zoom || 1.08, rate: 7 }); S.turn({ yaw: this.vw[0], low: 0.26, push: 0.06, w: 8 });
+    A.pose(t + 0.1, (m, p) => { const e = hump(p); m.sy *= 1 - 0.12 * e; m.sx *= 1 + 0.08 * e; m.lean -= dir * 0.09 * e; m.x -= F.x * 0.14 * e; m.z -= F.z * 0.14 * e; }); this.shoot(t, AIM[this.plan], {}, 1);
     if (o.aura !== 0) { const base = A.auraBase; A.setAura(c, 0, 0.26, o.color2 || k.d); fx.tween(t + 0.3, (p) => { A.auraA = (o.auraK || 1.1) * hump(Math.min(1, p * 1.15)); }, () => { A.auraA = 0; if (base) S._baseAura(A, A.def); }); }
     S.stage.padPulse(A.side === 'ally' ? 1 : 0, 0.9);
     if (o.gather !== 0) fx.emit({ n: o.n || 22, tile: T.glow, pos: o.to || this.src, shape: 'shell', r: o.r || 1.15, to: o.to || this.src, attract: 34, drag: 5, life: [t * 0.8, t * 1.15], delay: [0, t * 0.4], size: [0.12, 0.02], color: k.l, color2: c });
   }
-  // 발사: 몸을 앞으로 뻗고 카메라가 상대 쪽으로 넘어간다
+  // 발사: 몸을 앞으로 뻗고 카메라가 상대 쪽으로 넘어간다. 세게 쏠수록(kick) 뒤로 밀린다
   release(t, o = {}) {
-    const { S, A, dir } = this; this.go(t, () => { S.cam({ at: V(lerp(A.home.x, this.at.x, 0.72), this.at.y, this.at.z), k: 0.4, zoom: (o.zoom || 1.1) * 1.1, rate: 9 }); S.turn({ yaw: this.vw[1], low: 0.32, push: 0.05, w: 6 }); });
-    A.pose(o.dur || 0.34, (m, p) => { const e = p < 0.25 ? p / 0.25 : 1 - ease.inOut((p - 0.25) / 0.75); m.lean += dir * 0.12 * e; m.sy *= 1 + 0.07 * e; m.sx *= 1 - 0.05 * e; m.x -= dir * (o.kick || 0.06) * e; }, { delay: t });
+    const { S, A, dir, F } = this, kick = (o.kick || 0.06) * 1.7; this.go(t, () => { S.cam({ at: V(lerp(A.home.x, this.at.x, 0.72), this.at.y, this.at.z), k: 0.4, zoom: (o.zoom || 1.1) * 1.1, rate: 9 }); S.turn({ yaw: this.vw[1], low: 0.32, push: 0.05, w: 6 }); }); this.shoot(t, AIM[this.plan], {}, 2);
+    A.pose(o.dur || 0.34, (m, p) => { const e = p < 0.25 ? p / 0.25 : 1 - ease.inOut((p - 0.25) / 0.75); m.lean += dir * 0.12 * e; m.sy *= 1 + 0.09 * e; m.sx *= 1 - 0.06 * e; m.x -= F.x * kick * e; m.z -= F.z * kick * e; }, { delay: t });
   }
-  // 돌진: 상대 앞까지 달려들었다 돌아온다. 닿는 시각을 돌려준다
+  // 돌진: 뒤로 한 발 물러섰다가 땅을 박차며 달려가 부딪치고, 공중제비를 돌거나 튀어서 돌아온다. 닿는 시각을 돌려준다
+  // hop 0이면 미끄러지듯 낮게, 크면 높이 뛰어서 / pose(m, s, e): s는 닿는 때가 0.17인 시간
   dash(t, o = {}) {
-    const { A, B, fx, S, dir } = this, out = o.out || 0.17, hold = o.hold || 0.1, back = o.back || 0.3, D = out + hold + back, reach = o.reach || 0.74, dx = (B.home.x - A.home.x) * reach - dir * B.W * 0.18 + (o.ox || 0), dz = (B.home.z - A.home.z) * reach + 0.35; let n = 0;
-    A.pose(D, (m, p) => { const s = p * D, e = s < out ? ease.inQuad(s / out) : s < out + hold ? 1 : 1 - ease.inOut((s - out - hold) / back); m.x += dx * e; m.z += dz * e; m.y += (o.hop || 0.12) * hump(s < out ? s / out : s < out + hold ? 0 : (s - out - hold) / back) + (o.oy || 0) * e; m.lean += dir * (s < out ? 0.24 : 0.06) * (s < out + hold ? 1 : 0); m.sx *= 1 + (s < out ? 0.1 : 0); if (o.pose) o.pose(m, s, e); if (s < out && s > n * 0.045) { n++; A.afterimage(fx, o.color || this.k.m, 0.26, 0.4); } }, { delay: t });
-    this.go(t, () => { S.cam({ at: this.at, k: 0.46, zoom: 1.26, rate: 11 }); S.turn({ yaw: this.vw[2] * 0.9, low: 0.42, push: 0.08, w: 6.5 }); }); this.dust(t, A.foot(), 6); return t + out;
+    const { A, B, fx, S, dir, F, plan, q } = this, calm = S.calm, wind = calm ? 0 : Math.min(0.17, t), out = (o.out || 0.17) * (calm ? 1.15 : 2.1), hold = o.hold || 0.1, back = calm ? 0.32 : 0.52, D = wind + out + hold + back, fly = A.hover > 0.05, low = o.hop === 0, big = o.hop > 0.5 ? o.hop : 0;
+    const gap = Math.min(1.7, 0.36 * B.W + 0.24 * A.W) + (o.gap || 0), X = B.home.x - A.home.x - F.x * gap + (o.ox || 0) - F.z * 0.12 * dir, Z = B.home.z - A.home.z - F.z * gap + 0.12, home = o.ret == null ? (plan + (A.side === 'ally' ? 0 : 1)) % 3 : o.ret, steps = fly || low || big ? 0 : 2; let n = 0, foot = 0;
+    A.pose(D, (m, p) => {
+      const s = p * D - wind; let e, y = 0;
+      if (s < 0) { const b = ease.outQuad(1 + s / wind); e = -0.085 * b; m.sy *= 1 - 0.07 * b; m.sx *= 1 + 0.05 * b; }
+      else if (s < out) { const r = s / out; e = lerp(-0.085, 1, Math.pow(r, 1.45)); if (steps) { const w = r * steps, u = w % 1; y = Math.sin(u * Math.PI) * (w < 1 ? 0.26 : 0.46); m.rot += Math.sin(w * Math.PI) * 0.1 * dir; m.sy *= 1 - 0.14 * Math.pow(1 - Math.sin(u * Math.PI), 3); } else y = (big || (low ? 0.02 : 0.3)) * hump(r) * (fly && !big ? -0.5 : 1); m.sx *= 1 + 0.08 * r; if (fly) m.roll += dir * 0.22 * hump(r); }
+      else if (s < out + hold) { e = 1 - 0.05 * hump((s - out) / hold); }
+      else { const r = clamp01((s - out - hold) / back), g = ease.inOut(r); e = 1 - g; if (calm) y = 0.2 * hump(r); else if (home === 0 && !fly) { y = 1.7 * hump(r); m.roll += dir * TAU * ease.inOut(clamp01(r * 1.12)); } else if (home === 1 && !fly) { y = Math.abs(Math.sin(r * TAU)) * (r < 0.5 ? 0.85 : 0.35); m.rot += dir * 0.16 * hump(r); } else { y = (fly ? 0.9 : 1.15) * hump(r); m.rot -= dir * 0.2 * hump(r); } }
+      m.x += X * e; m.z += Z * e; m.y += y * (calm ? 0.5 : 1) + (o.oy || 0) * clamp01(e); const s0 = s < out ? (Math.max(0, s) / out) * 0.17 : 0.17 + s - out; if (o.pose) o.pose(m, s0, clamp01(e));
+      if (s > out * 0.2 && s < out && s > out * 0.2 + n * 0.042) { n++; A.afterimage(fx, o.color || this.k.m, 0.26, 0.42); } if (!fly && s >= 0 && s < out && s >= (foot * out) / Math.max(1, steps)) { foot++; this.dust(0, V(A.home.x + m.x, 0, A.home.z + m.z), foot === 1 ? 10 : 6); }
+    }, { delay: t - wind });
+    if (!calm && !fly) this.go(t + out + hold + back - 0.02, () => { this.dust(0, A.foot(), 9); S.shake(0.12); });
+    this.go(t, () => { S.say('dash'); S.cam({ at: this.at, k: 0.46, zoom: 1.26, rate: 11 }); S.turn({ yaw: this.vw[2] * 0.9, low: 0.42, push: 0.08, w: 6.5 }); }); this.shoot(t - 0.02, o.shot || RUN[plan], {}, 2); this.contact = true; return t + out;
   }
-  // 맞는 순간: 멈칫(히트스톱) + 밀려남 + 번쩍 + 카메라 펀치
+  // 맞는 순간: 멈칫(히트스톱) + 주르륵 밀려났다가 깡충 돌아온다 + 번쩍 + 카메라가 바짝
   hit(t, o = {}) {
-    const { S, B, fx, k, dir } = this, pw = (o.pw || 1) * this.g, stop = o.stop == null ? 0.075 : o.stop; this.extra += stop;
+    if (this.fin && !o.big) { o = { ...o, big: true, pw: Math.max(1.22, (o.pw || 1) * 1.12), stop: 0.12, shake: 0.66, flash: 0.3, rest: 0.62, dur: 0.95 }; this.encore(t); }   // 보통 기술로 마무리할 때는 더 크게
+    const { S, B, fx, k, dir, F, q } = this, pw = (o.pw || 1) * this.g, stop = o.stop == null ? 0.075 : o.stop, fly = !!o.big && B.side === 'enemy', D = Math.max(0.76, o.dur || 0); this.extra += stop; this.punch(t, o, pw, fly);
+    this.shoot(t - 0.015, this.contact && this.plan === 1 && !fly ? 'duel' : 'close', { v: this.plan }, 3); if (!fly) this.wrap(t + Math.max(0.42, o.rest || 0));
     this.go(t, () => {
       S.hitStop(stop); S.shake((o.shake == null ? 0.42 : o.shake) * pw); B.jit = 0.11 * pw; if (o.flash !== 0) S.flash(o.flashColor || k.m, (o.flash || 0.2) * 0.6 * pw, 0.4); B.u.uFlashCol.value.copy(rgb(k.l)).lerp(rgb('#ffffff'), 0.5);
-      S.cam({ at: this.at, k: o.ck == null ? 0.56 : o.ck, zoom: o.zoom || 1.42, rate: 19, roll: o.roll || 0 }); S.turn({ yaw: this.vw[2], low: 0.42, push: 0.13, w: 8 }); S.stage.padPulse(B.side === 'ally' ? 1 : 0, 1); S.stage.impact(this.foot, pw, o.big, S.calm); if (pw > 0.9) this.A.pose(0.3, (m, p) => { m.y += 0.09 * pw * hump(p); }, { delay: 0.42 }); fx.light(this.at, o.light || k.m, 1.5 * pw, 6.5, 0.6); const push = (o.push == null ? 0.34 : o.push) * Math.min(1.25, pw);
-      B.pose(o.dur || 0.62, (m, p) => { const e = p < 0.16 ? ease.outCubic(p / 0.16) : 1 - ease.inOut((p - 0.16) / 0.84), q = hump(p * 4.5); m.x += dir * push * e; m.z -= 0.2 * push * e * (dir < 0 ? 1 : -1); m.y += (o.lift || 0) * hump(p * 1.2); m.lean += dir * 0.17 * e; m.rot -= dir * (o.spin || 0) * hump(p); m.flash = Math.max(m.flash, 0.78 * Math.max(0, 1 - (p * (o.dur || 0.62)) / 0.11)); m.sx *= 1 + 0.13 * q; m.sy *= 1 - 0.11 * q; });
+      S.cam({ at: this.at, k: o.ck == null ? 0.56 : o.ck, zoom: o.zoom || 1.42, rate: 19, roll: o.roll || 0 }); S.turn({ yaw: this.vw[2], low: 0.42, push: 0.13, w: 8 }); S.stage.padPulse(B.side === 'ally' ? 1 : 0, 1); S.stage.impact(this.foot, pw, o.big, S.calm); if (pw > 0.9 && !this.contact) this.A.pose(0.3, (m, p) => { m.y += 0.2 * q * pw * hump(p); }, { delay: 0.42 }); fx.light(this.at, o.light || k.m, 1.5 * pw, 6.5, 0.6);
+      const push = fly ? 0.1 : (o.push == null ? 0.38 : o.push) * (S.calm ? 1.1 : 2.3) * Math.min(1.2, pw) * (B.def.boss ? 0.4 : B.side === 'ally' ? 0.72 : 1);
+      B.pose(D, (m, p) => {
+        const s = p * D, e = s < 0.17 ? ease.outCubic(s / 0.17) : s < 0.34 ? 1 : 1 - ease.inOut((s - 0.34) / (D - 0.34)), r = B.down ? 0 : clamp01((s - 0.34) / (D - 0.34)), w = hump(s * 7); m.x += F.x * push * e; m.z += F.z * push * e;
+        if (!fly) { m.y += (o.lift || 0) * hump(p * 1.2) + (0.1 * hump(s / 0.17) + 0.42 * hump(r)) * Math.min(1, Math.abs(push)) * q; m.lean += dir * 0.17 * (s < 0.34 ? 1 - s / 0.34 : 0); m.rot -= dir * (o.spin || 0) * hump(p); }
+        m.flash = Math.max(m.flash, 0.78 * Math.max(0, 1 - s / 0.11)); m.sx *= 1 + 0.13 * w; m.sy *= 1 - 0.11 * w;
+      });
       if (o.status) this.status(0, o.status, o.sd || 0.85, o.sk || 0.7);
     });
-    this.go(t + (o.rest || 0.3), () => { S.camReset(3.2); S.setDim(1); });
+    this.go(t + (fly ? 1 : o.rest || 0.36), () => { S.camReset(3.2); S.setDim(1); });
+  }
+  encore(t) { // 마지막 일격에 덧붙는 큰 고리·불덩이·슬로모션
+    const { S, fx, at, k } = this; this.go(t + 0.12, () => S.slowmo(0.22, 0.4)); this.extra += 0.22 * 0.6; S.speedLines(0.45, 0.4, t); fx.ring({ pos: at, color: k.m, size: 4, dur: 0.7, delay: t + 0.05, width: 0.1, noise: 0.015 }); this.groundRing(t, { size: 3.6, dur: 0.75 }); this.groundRing(t + 0.12, { size: 2.6, color: k.m, dur: 0.65 });
   }
   // 약한 연타: 흔들리기만 하고 번쩍이지 않는다(잦은 깜빡임 방지)
-  tap(t, o = {}) { const { S, B, dir } = this; this.go(t, () => { S.shake(0.16); B.jit = 0.05; const s = o.s || 1; B.pose(0.16, (m, p) => { const e = hump(p); m.x += dir * 0.12 * e * s; m.lean += dir * 0.1 * e * s; m.sy *= 1 - 0.06 * e; }); }); }
+  tap(t, o = {}) { const { S, B, dir, F } = this; this.beat(t, 'taps'); if (!this.tapped) { this.tapped = true; this.shoot(t - 0.02, 'close', { v: this.plan + 1 }, 1.5); } this.go(t, () => { S.shake(0.16); B.jit = 0.05; const s = o.s || 1; B.pose(0.16, (m, p) => { const e = hump(p); m.x += F.x * 0.2 * e * s; m.z += F.z * 0.2 * e * s; m.lean += dir * 0.1 * e * s; m.sy *= 1 - 0.06 * e; }); }); }
   status(t, color, dur, amt = 0.7) { const B = this.B; this.go(t, () => { B.u.uStatusCol.value.copy(rgb(color)); B.pose(dur, (m, p) => { m.status = Math.max(m.status, amt * Math.min(1, p * 7) * Math.min(1, (1 - p) * 2.2)); }); }); }
 
   // 날아가는 구체. trail(pos,q,dt)로 꼬리 입자를 뿌린다
@@ -225,7 +261,7 @@ const MV = {
     a.prep(0.2, { gather: 0, auraK: 0.5, dim: 0.56 }); const h = a.dash(0.22, { hold: 0.24, color: '#8a6a3a' }), { fx, at } = a; a.claws(h, { angle: 0.75, color: '#ffb04a', size: 1.45 }); a.tap(h, { s: 1.4 }); a.claws(h + 0.1, { angle: -0.75, flip: true, color: '#ffb04a', size: 1.55 }); fx.emit({ n: 18, tile: T.spark, pos: at, out: [2, 5], drag: 3, stretch: 0.055, life: [0.2, 0.45], size: [0.1, 0.02], color: '#ffffff', color2: '#ffc46a', delay: h + 0.15 }); a.hit(h + 0.16, { rest: 0.5 }); a.blast(h + 0.16, { size: 0.85 }); return [h + 0.16, h + 0.68];
   },
   bodySlam(a) { // 덤벼들기: 높이 뛰어올라 덮친다
-    const { A, B, S, at, foot, fx } = a, dx = (B.home.x - A.home.x) * 0.84, dz = (B.home.z - A.home.z) * 0.84 + 0.35; a.prep(0.22, { gather: 0, auraK: 0.5 }); a.dust(0.22, A.foot(), 10); let n = 0; A.pose(1.02, (m, p) => { const s = p * 1.02; if (s < 0.5) { const q = s / 0.5; m.x += dx * ease.inOut(q); m.z += dz * ease.inOut(q); m.y += (q < 0.62 ? ease.outCubic(q / 0.62) : 1 - ease.inCubic((q - 0.62) / 0.38)) * 2.15 + 0.22 * q; m.rot += -a.dir * 0.32 * hump(q); if (q > 0.55 && s > 0.27 + n * 0.035) { n++; A.afterimage(fx, '#ffe2ae', 0.24, 0.55); } } else { const e = 1 - ease.inOut((s - 0.5) / 0.52); m.x += dx * e; m.z += dz * e; m.y += hump((s - 0.5) / 0.52) * 0.55 + 0.22 * e; } }, { delay: 0.22 }); a.go(0.3, () => S.cam({ at: V(at.x * 0.8, at.y + 0.5, at.z), k: 0.3, zoom: 1.04, rate: 7 }));
+    const { A, B, S, at, foot, fx } = a, dx = (B.home.x - A.home.x) * 0.84, dz = (B.home.z - A.home.z) * 0.84 + 0.35; a.prep(0.22, { gather: 0, auraK: 0.5 }); a.dust(0.22, A.foot(), 10); let n = 0; A.pose(1.02, (m, p) => { const s = p * 1.02; if (s < 0.5) { const q = s / 0.5; m.x += dx * ease.inOut(q); m.z += dz * ease.inOut(q); m.y += (q < 0.62 ? ease.outCubic(q / 0.62) : 1 - ease.inCubic((q - 0.62) / 0.38)) * 2.15 + 0.22 * q; if (S.calm) m.rot += -a.dir * 0.32 * hump(q); else m.roll -= a.dir * TAU * ease.inOut(clamp01(q * 1.15)); if (q > 0.55 && s > 0.27 + n * 0.035) { n++; A.afterimage(fx, '#ffe2ae', 0.24, 0.55); } } else { const e = 1 - ease.inOut((s - 0.5) / 0.52); m.x += dx * e; m.z += dz * e; m.y += hump((s - 0.5) / 0.52) * 0.55 + 0.22 * e; } }, { delay: 0.22 }); a.go(0.3, () => S.cam({ at: V(at.x * 0.8, at.y + 0.5, at.z), k: 0.3, zoom: 1.04, rate: 7 }));
     a.hit(0.72, { pw: 1.1, push: 0.12, shake: 0.65, stop: 0.09 }); B.pose(0.42, (m, p) => { const e = hump(p); m.sy *= 1 - 0.34 * e; m.sx *= 1 + 0.26 * e; }, { delay: 0.72 }); a.pow(0.72, { size: 1.55, color: '#ffb84a' }); a.groundRing(0.72, { size: 3.1 }); a.groundRing(0.8, { size: 2.2, color: '#ffc46a' }); a.dust(0.72, foot, 20); a.chips(0.72, { pos: foot, n: 8 }); fx.decal({ pos: foot, y: foot.y + 0.015, mode: 'crack', color: '#ffcf8a', size: 1.35, dur: 1.2, delay: 0.72 }); return [0.72, 1.25];
   },
 
@@ -302,7 +338,7 @@ const MV = {
 
   // ── 악 ──
   crunch(a) { // 깨물어부수기: 거대한 이빨이 콱!
-    const { fx, at, S } = a, w = a.R * 1.05; a.prep(0.24, { dim: 0.26 }); a.release(0.26); a.go(0.24, () => S.cam({ at, k: 0.42, zoom: 1.14, rate: 9 })); const D = 0.34, J = 0.28; // 위아래 턱
+    const { fx, at, S } = a, w = a.R * 1.05; a.prep(0.24, { dim: 0.26 }); a.dash(0.263, { hold: 0.18 }); const D = 0.34, J = 0.28; // 위아래 턱
     for (const s of [1, -1]) for (let i = 0; i < 6; i++) { const x = (i - 2.5) / 2.5, big = i === 1 || i === 4 ? 1.4 : 1, y0 = s * (1.75 - x * x * 0.3), y1 = s * (0.34 * big - 0.12 + x * x * 0.1), h = V(at.x + x * w * 1.08, at.y, at.z + 0.55 - Math.abs(x) * 0.25); fx.chunk('spike', { pos: V(h.x, h.y + y0, h.z), scale: V(0.46 * big, 0.5 * big, 0.42), rot: new THREE.Euler(s > 0 ? Math.PI : 0, i, x * 0.14), color: '#fff6e4', life: D + 0.24, delay: J, upd: (it, p) => { const t = p * (D + 0.24), q = t < D ? ease.inCubic(t / D) : 1; it.pos.y = h.y + lerp(y0, y1, q) + s * 0.72 * big; it.k = Math.min(1, t * 9) * (t > D + 0.12 ? 1 - (t - D - 0.12) / 0.12 : 1); } }); }
     for (const s of [1, -1]) fx.slash({ pos: V(at.x, at.y + s * 0.95, at.z + 0.3), color: '#7a3ad0', size: 1.75 * a.g, angle: s > 0 ? 0 : Math.PI, dur: 0.5, delay: J + 0.06, thick: 1.2, squash: 0.62 }); const h = J + D; a.hit(h, { pw: 1.12, stop: 0.12, push: 0.08, light: '#c43a6a', shake: 0.6 }); a.B.pose(0.32, (m, p) => { const e = hump(p); m.sy *= 1 - 0.24 * e; m.sx *= 1 + 0.12 * e; }, { delay: h }); a.blast(h, { size: 1.2, color: '#7a3ad0', light: '#ff8fa8' }); a.smoke(h + 0.04, { n: 11, color: '#3a2458', color2: '#140a24', alpha: 0.75, out: [0.8, 2.2] }); fx.emit({ n: 16, tile: T.shard, add: 0, pos: at, out: [1.8, 4.4], grav: 7, life: [0.4, 0.7], size: [0.14, 0.08], color: '#efe6ff', spin: [5, 12], delay: h }); return [h, h + 0.6];
   },
@@ -349,18 +385,24 @@ Object.assign(Act.prototype, {
 // ---- 타입별 필살기(내 포켓몬의 마지막 일격) -----------------------------------------
 // 공통 도입부: 화면이 어두워지고 집중선·마법진과 함께 힘을 끌어올린다
 function charge(a, t, o = {}) {
-  const { S, A, fx, k } = a, f = A.foot(), c = A.center(); a.prep(t, { dim: o.dim || 0.2, n: 50, r: 2, zoom: 1.24, ck: 0.5, color: o.color, color2: o.color2, to: o.to || c }); S.speedLines(0.55, t + 0.25); S.vignette(0.62, o.vig || 2.1);
+  const { S, A, fx, k } = a, f = A.foot(), c = A.center(); a.prep(t, { dim: o.dim || 0.14, n: 50, r: 2, zoom: 1.24, ck: 0.5, color: o.color, color2: o.color2, to: o.to || c }); S.speedLines(0.55, t + 0.25); S.vignette(0.62, o.vig || 2.1);
   const w = a.uw; S.turn({ yaw: w[0], low: 0.62, push: 0.14, w: 9 }); a.go(0.26, () => S.turn({ yaw: w[1], low: 0.55, push: 0.2, w: 2.4 })); a.go(t, () => S.turn({ yaw: w[2], low: 0.34, push: 0.04, w: 5.5 }));   // 주인공을 돌아보며 힘을 모으고, 쏘는 순간 반대편으로 크게 돈다
-  fx.decal({ pos: f, y: f.y + 0.02, mode: 'rune', color: o.color || k.m, size: 1.45, dur: t + 0.55, in: t * 0.7, spin: 1.6 }); fx.light(c, o.color || k.m, 1.5, 5, t + 0.3, { env: (p) => p });
-  fx.emit({ n: 40, tile: T.glow, pos: f, shape: 'ring', r: 0.95, vel: V(0, 3, 0), velR: 0.4, drag: 0.6, life: [0.35, 0.65], stagger: t * 0.8, size: [0.1, 0.02], color: k.l, color2: o.color || k.m }); for (let i = 0; i < 3; i++) fx.ring({ pos: c, color: o.color || k.m, size: 2, dur: 0.34, inward: true, delay: i * t * 0.3, width: 0.2 }); a.go(t * 0.55, () => S.shake(0.2));
+  fx.decal({ pos: f, y: f.y + 0.02, mode: 'rune', color: o.color || k.m, size: 1.45, dur: t + 0.55, in: t * 0.7, spin: 1.6 }); fx.light(c, o.color || k.m, 1.5, 5, t + 0.3, { env: (p) => p }); a.shoot(0, 'hero', { fill: 0.56 }, 2.4); a.shoot(t, o.lead || AIM[a.plan], {}, 2);
+  fx.emit({ n: 40, tile: T.glow, pos: f, shape: 'ring', r: 0.95, vel: V(0, 3, 0), velR: 0.4, drag: 0.6, life: [0.35, 0.65], stagger: t * 0.8, size: [0.1, 0.02], color: k.l, color2: o.color || k.m }); for (let i = 0; i < 3; i++) fx.ring({ pos: c, color: o.color || k.m, size: 2, dur: 0.34, inward: true, delay: i * t * 0.3, width: 0.2 }); a.go(t * 0.55, () => S.shake(0.2)); if (t > 0.5) a.close(t - 0.26, A, 0.23);
+}
+// 높이 뛰어올랐다가 t초에 땅을 쿵 찍는다
+function stomp(a, t, h = 1.9) {
+  const { A, S } = a, f = A.foot(), D = 0.64, U = 0.46; if (S.calm) return; let n = 0;
+  A.pose(D, (m, p) => { const s = p * D, q = clamp01(s / U), w = hump((s - U) / (D - U)); m.y += h * (q < 0.62 ? ease.outCubic(q / 0.62) : 1 - ease.inCubic((q - 0.62) / 0.38)); m.sy *= 1 - 0.26 * w; m.sx *= 1 + 0.2 * w; m.rot -= a.dir * 0.16 * hump(q); if (q > 0.62 && q < 1 && s > n * 0.04) { n++; A.afterimage(a.fx, a.k.m, 0.24, 0.5); } }, { delay: t - U });
+  a.go(t - U, () => S.say('jump')); a.go(t, () => { S.say('stomp'); S.shake(0.5); S.stage.impact(f, 0.8, false, S.calm); }); a.groundRing(t, { pos: f, size: 3.2 }); a.dust(t, f, 18); a.chips(t, { pos: V(f.x, f.y + 0.15, f.z), n: 8, s: 1.1, color: '#8c7257' });
 }
 function finale(a, t, o = {}) { // 큰 폭발 + 슬로모션
   const { S, fx, at, foot, k } = a, c = o.color || k.m, l = o.light || k.l; a.hit(t, { pw: 1.4, big: true, stop: 0.13, flash: 0.34, shake: 0.72, zoom: 1.26, push: o.push == null ? 0.55 : o.push, lift: o.lift, status: o.status, sd: 1.5, spin: o.spin, dur: 1.1, rest: 0.75, light: c }); a.go(t + 0.14, () => S.slowmo(0.28, 0.35)); a.extra += 0.28 * 0.65; a.go(t, () => S.turn({ yaw: a.uw[3], low: 0.56, push: 0.14, w: 7.5 })); a.go(t + 0.24, () => S.turn({ yaw: a.uw[4], low: 0.44, push: 0.06, w: 1.9 }));
-  a.blast(t, { size: 1.8, color: c, light: l, dark: o.dark, pure: true, dur: 0.85 }); for (let i = 0; i < 5; i++) { const w = i * 1.26 + 0.6; fx.burst({ pos: V(at.x + Math.cos(w) * a.R * 0.85, at.y + Math.sin(w) * a.R * 0.7, at.z + 0.2 - (i % 2) * 0.3), color: c, light: l, dark: o.dark || k.d, size: rand(0.8, 1.1), dur: 0.6, delay: t + 0.07 + i * 0.05, rise: 0.3 }); } fx.ring({ pos: at, color: c, size: 4.4, dur: 0.75, delay: t + 0.05, width: 0.1, noise: 0.015 }); a.groundRing(t, { size: 4, dur: 0.8 }); a.groundRing(t + 0.12, { size: 2.9, color: c, dur: 0.7 }); a.dust(t, foot, 20, o.dust || '#e4dcd0'); fx.flare({ pos: at, color: c, size: 4.4, dur: 0.22, delay: t, roll: 0, alpha: 0.7 }); S.speedLines(0.5, 0.45, t);
+  a.blast(t, { size: 1.8, color: c, light: l, dark: o.dark, pure: true, dur: 0.85 }); fx.ring({ pos: at, color: c, size: 4.4, dur: 0.75, delay: t + 0.05, width: 0.1, noise: 0.015 }); a.groundRing(t, { size: 4, dur: 0.8 }); a.groundRing(t + 0.12, { size: 2.9, color: c, dur: 0.7 }); a.dust(t, foot, 20, o.dust || '#e4dcd0'); fx.flare({ pos: at, color: c, size: 4.4, dur: 0.22, delay: t, roll: 0, alpha: 0.7 }); S.speedLines(0.5, 0.45, t);
 }
 const UL = {
   fire(a) { // 블러스트번: 땅이 갈라지고 불기둥이 치솟은 뒤 대폭발
-    const { fx, foot, at, S } = a, T0 = 0.62; charge(a, T0); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'crack', color: '#ff7a1f', size: 2, dur: 2.2, in: 0.5, delay: T0 - 0.1 }); a.go(T0 - 0.05, () => { S.cam({ at, k: 0.44, zoom: 1.1, rate: 7 }); S.shake(0.3); }); for (let i = 0; i < 6; i++) { const w = (i / 6) * TAU + 0.5, p = V(foot.x + Math.cos(w) * 1.15, foot.y - 0.1, foot.z + Math.sin(w) * 0.95), t = T0 + 0.05 + i * 0.075; fx.beam({ from: p, to: V(p.x, p.y + 3.4, p.z), color: '#ff5a10', core: '#fff0a8', width: 0.34, tip: 0.55, rough: 1.6, grow: 0.12, hold: 0.36, fade: 0.26, delay: t, flow: 3 }); a.flames(t, V(p.x, p.y + 0.3, p.z), 12, { up: 4.4, r: 0.2, size: [0.55, 0.1] }); a.tap(t, { s: 0.7 }); }
+    const { fx, foot, at, S } = a, T0 = 0.62; charge(a, T0); stomp(a, T0); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'crack', color: '#ff7a1f', size: 2, dur: 2.2, in: 0.5, delay: T0 - 0.1 }); a.go(T0 - 0.05, () => { S.cam({ at, k: 0.44, zoom: 1.1, rate: 7 }); S.shake(0.3); }); for (let i = 0; i < 6; i++) { const w = (i / 6) * TAU + 0.5, p = V(foot.x + Math.cos(w) * 1.15, foot.y - 0.1, foot.z + Math.sin(w) * 0.95), t = T0 + 0.05 + i * 0.075; fx.beam({ from: p, to: V(p.x, p.y + 3.4, p.z), color: '#ff5a10', core: '#fff0a8', width: 0.34, tip: 0.55, rough: 1.2, grow: 0.12, hold: 0.36, fade: 0.26, delay: t, flow: 1.8 }); a.flames(t, V(p.x, p.y + 0.3, p.z), 9, { up: 4.4, r: 0.2, size: [0.55, 0.1] }); a.tap(t, { s: 0.7 }); }
     fx.orb({ dur: 0.34, delay: T0 + 0.42, color: '#ff6a10', core: '#fff8d0', spike: 1, spin: 3, upd: (h, p) => { h.pos.copy(at); h.size = 0.3 + 1.1 * ease.inQuad(p); h.alpha = 0.4 + 0.6 * p; } }); const I = T0 + 0.76; finale(a, I, { status: '#ff4a10', dust: '#a89088' }); for (let i = 0; i < 10; i++) { const w = (i / 10) * TAU; fx.emit({ n: 9, tile: [T.flameA, T.flameB], pos: at, dir: V(Math.cos(w), Math.sin(w) * 0.8 + 0.2, 0.1), cone: 0.2, speed: [3, 8], drag: 3, life: [0.45, 0.9], size: [0.85, 0.15], add: 0.2, color: '#ffd860', color2: '#ff2000', hot: 0.3, delay: [I, I + 0.06] }); } a.flames(I + 0.1, at, 40, { r: a.R, size: [0.8, 0.1], up: 3, spread: 0.6, life: [0.6, 1.1] }); a.smoke(I + 0.2, { n: 16, color: '#5a484c', size: [0.5, 1.4], r: 0.8 }); fx.emit({ n: 50, tile: T.ember, pos: at, r: 0.8, up: 3, out: [0.5, 3], turb: 5, drag: 1, life: [1, 2], size: [0.1, 0.01], color: '#ffd07a', color2: '#ff3a08', delay: [I, I + 0.3] }); return [I, I + 0.95];
   },
   water(a) { // 하이드로캐논: 거대한 물구슬 → 초고압 물대포 → 해일
@@ -369,7 +411,7 @@ const UL = {
     const I = T0 + 0.44; finale(a, I, { status: '#2f8dff', push: 0.8 }); a.splash(I, 2.1); for (let i = 0; i < 7; i++) { const w = (i / 7) * TAU, p = V(foot.x + Math.cos(w) * 1.2, foot.y - 0.1, foot.z + Math.sin(w) * 0.9); fx.beam({ from: p, to: V(p.x + Math.cos(w) * 0.5, p.y + 2.6, p.z), color: '#3fa4ff', core: '#f2feff', width: 0.24, tip: 0.5, solid: 0.55, grow: 0.16, hold: 0.16, fade: 0.36, delay: I + 0.04 + i * 0.015, flow: 3 }); } a.go(I + 0.1, () => S.shake(0.35)); fx.emit({ n: 80, tile: T.drop, add: 0.4, pos: V(at.x, at.y + 3, at.z + 0.4), r: 2.2, shape: 'disc', vel: V(0, -3.4, 0), grav: 6, life: [0.5, 0.8], size: [0.07, 0.07], stretch: 0.03, color: '#e0f8ff', delay: [I + 0.25, I + 0.8] }); return [I, I + 0.95];
   },
   grass(a) { // 하드플랜트: 거대한 가시 뿌리가 줄지어 솟구친다
-    const { fx, A, foot, at, S } = a, T0 = 0.6, f = A.foot(); charge(a, T0); a.go(T0 - 0.06, () => { S.shake(0.45); S.cam({ at: V(at.x * 0.7, at.y, at.z), k: 0.36, zoom: 1.06, rate: 8 }); }); for (let i = 0; i < 9; i++) { const q = (i + 1) / 10, t = T0 + i * 0.045; for (let j = -1; j <= 1; j++) { if (j && i % 2) continue; const p = V(lerp(f.x, foot.x, q) + j * 0.42, foot.y - 0.35, lerp(f.z, foot.z, q) + j * 0.26); fx.erupt('spike', { pos: p, scale: V(0.6, rand(0.62, 0.9) + q * 0.35, 0.6), tilt: new THREE.Euler(rand(-0.3, 0.3), rand(0, 6), a.dir * -0.35 + j * 0.15), color: ['#5cb040', '#7ed054', '#468f3c'][(i + j + 1) % 3], delay: t, life: 0.9, up: 0.1 }); } a.dust(t, V(lerp(f.x, foot.x, q), 0, lerp(f.z, foot.z, q)), 4, '#c8b890'); }
+    const { fx, A, foot, at, S } = a, T0 = 0.6, f = A.foot(); charge(a, T0); stomp(a, T0); a.go(T0 - 0.06, () => { S.shake(0.45); S.cam({ at: V(at.x * 0.7, at.y, at.z), k: 0.36, zoom: 1.06, rate: 8 }); }); for (let i = 0; i < 9; i++) { const q = (i + 1) / 10, t = T0 + i * 0.045; for (let j = -1; j <= 1; j++) { if (j && i % 2) continue; const p = V(lerp(f.x, foot.x, q) + j * 0.42, foot.y - 0.35, lerp(f.z, foot.z, q) + j * 0.26); fx.erupt('spike', { pos: p, scale: V(0.6, rand(0.62, 0.9) + q * 0.35, 0.6), tilt: new THREE.Euler(rand(-0.3, 0.3), rand(0, 6), a.dir * -0.35 + j * 0.15), color: ['#5cb040', '#7ed054', '#468f3c'][(i + j + 1) % 3], delay: t, life: 0.9, up: 0.1 }); } a.dust(t, V(lerp(f.x, foot.x, q), 0, lerp(f.z, foot.z, q)), 4, '#c8b890'); }
     const I = T0 + 0.52; for (let i = 0; i < 9; i++) { const w = (i / 9) * TAU, r = a.R * 0.85; fx.erupt('spike', { pos: V(foot.x + Math.cos(w) * r, foot.y - 0.3, foot.z + Math.sin(w) * r * 0.8), scale: V(0.68, rand(1.05, 1.45), 0.68), tilt: new THREE.Euler(Math.sin(w) * -0.35, w, Math.cos(w) * 0.35), color: ['#5cb040', '#86dc5a', '#468f3c'][i % 3], delay: I - 0.05 + (i % 3) * 0.02, life: 1.15, up: 0.11 }); } for (let v = 0; v < 4; v++) fx.line(0.95, (p) => { const n = 40, pts = [], h = clamp01(p * 2.4); for (let i = 0; i <= n; i++) { const q = (i / n) * h; if (q < 0.5) { const u = q * 2; pts.push(V(lerp(f.x, foot.x, u) + Math.sin(u * 8 + v * 1.6) * 0.35, foot.y + 0.1 + hump(u) * (0.7 + v * 0.22), lerp(f.z, foot.z, u) + Math.cos(u * 7 + v) * 0.25)); } else { const u = (q - 0.5) * 2, w = u * 9 + v * 1.57, r = a.R * (0.95 - u * 0.2); pts.push(V(foot.x + Math.cos(w) * r, foot.y + 0.1 + u * a.B.H * 0.95, foot.z + Math.sin(w) * r * 0.7 + 0.1)); } } return { pts, width: (t) => 0.13 * (1 - t * 0.6), color: v % 2 ? '#7ee04a' : '#3fae34', alpha: p > 0.8 ? (1 - p) * 5 : 1, hot: 0.15 }; }, T0 + v * 0.03);
     finale(a, I, { lift: 0.75, push: 0.15, color: '#5fd030' }); a.chips(I, { pos: foot, n: 14, color: '#8a6a42', s: 1.3 }); fx.emit({ n: 70, tile: [T.leaf, T.petal], add: 0, pos: at, out: [1.6, 5], up: 2.4, drag: 1.8, grav: 1.6, life: [1, 2], size: [0.2, 0.13], colors: ['#8ff05a', '#c4ff7a', '#4fb83a', '#ffd6ec'], flutter: 6, spin: [2, 7], delay: [I, I + 0.1] }); a.swirlWind(I + 0.1, 0.7, 40, ['#b8ff7a', '#8ff05a'], [T.leaf, T.glow]); return [I, I + 1];
   },
@@ -402,7 +444,7 @@ const UL = {
     finale(a, h + 0.02, { color: '#b8e020', push: 0.9 }); fx.beam({ from: at, to: at.clone().addScaledVector(d, 3.6), color: '#c4f02a', width: 0.4, grow: 0.08, hold: 0.12, fade: 0.36, delay: h + 0.02, flow: 5 }); for (let i = 0; i < 4; i++) fx.ring({ pos: at.clone().addScaledVector(d, i * 0.55), color: '#e8ff8a', size: 1.7 - i * 0.25, dur: 0.5, delay: h + 0.04 + i * 0.05 }); fx.emit({ n: 50, tile: [T.spark, T.shard, T.glow], pos: at, dir: d, cone: 0.9, speed: [3, 9], drag: 2.6, stretch: 0.045, life: [0.4, 0.9], size: [0.18, 0.03], color: '#f6ffb0', color2: '#7fb400', delay: h + 0.02 }); return [h + 0.02, h + 1];
   },
   rock(a) { // 스톤에지: 빛나는 돌기둥이 줄지어 꿰뚫는다
-    const { fx, A, foot, at, S } = a, T0 = 0.58, f = A.foot(); charge(a, T0, { color: '#6fc4ff' }); a.go(T0 - 0.05, () => { S.shake(0.4); S.cam({ at: V(at.x * 0.75, at.y, at.z), k: 0.36, zoom: 1.06, rate: 8 }); }); for (let i = 0; i < 8; i++) { const q = (i + 1) / 9, t = T0 + i * 0.05; for (const j of [-1, 1]) { const p = V(lerp(f.x, foot.x, q) + j * (0.3 + rand(0, 0.16)), foot.y - 0.35, lerp(f.z, foot.z, q) + j * 0.24); fx.erupt('spike', { pos: p, scale: V(0.66, rand(0.6, 0.88) + q * 0.4, 0.66), tilt: new THREE.Euler(rand(-0.2, 0.2), rand(0, 6), a.dir * -0.3 + j * -0.12), color: ['#c0a480', '#a08868', '#dcc49c'][(i + j + 1) % 3], delay: t, life: 0.95, up: 0.08 }); fx.decal({ pos: p, y: foot.y + 0.02, mode: 'pool', color: '#4ab4ff', size: 0.6, dur: 0.5, delay: t }); } a.dust(t, V(lerp(f.x, foot.x, q), 0, lerp(f.z, foot.z, q)), 5, '#d8c8b0'); }
+    const { fx, A, foot, at, S } = a, T0 = 0.58, f = A.foot(); charge(a, T0, { color: '#6fc4ff' }); stomp(a, T0); a.go(T0 - 0.05, () => { S.shake(0.4); S.cam({ at: V(at.x * 0.75, at.y, at.z), k: 0.36, zoom: 1.06, rate: 8 }); }); for (let i = 0; i < 8; i++) { const q = (i + 1) / 9, t = T0 + i * 0.05; for (const j of [-1, 1]) { const p = V(lerp(f.x, foot.x, q) + j * (0.3 + rand(0, 0.16)), foot.y - 0.35, lerp(f.z, foot.z, q) + j * 0.24); fx.erupt('spike', { pos: p, scale: V(0.66, rand(0.6, 0.88) + q * 0.4, 0.66), tilt: new THREE.Euler(rand(-0.2, 0.2), rand(0, 6), a.dir * -0.3 + j * -0.12), color: ['#c0a480', '#a08868', '#dcc49c'][(i + j + 1) % 3], delay: t, life: 0.95, up: 0.08 }); fx.decal({ pos: p, y: foot.y + 0.02, mode: 'pool', color: '#4ab4ff', size: 0.6, dur: 0.5, delay: t }); } a.dust(t, V(lerp(f.x, foot.x, q), 0, lerp(f.z, foot.z, q)), 5, '#d8c8b0'); }
     const I = T0 + 0.5; fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'crack', color: '#5ac0ff', size: 1.9, dur: 1.6, delay: I - 0.2 }); for (let i = 0; i < 7; i++) { const w = (i / 7) * TAU; fx.erupt('spike', { pos: V(foot.x + Math.cos(w) * a.R * 0.72, foot.y - 0.3, foot.z + Math.sin(w) * a.R * 0.6), scale: V(0.78, rand(1.15, 1.6), 0.78), tilt: new THREE.Euler(Math.sin(w) * -0.42, w, Math.cos(w) * 0.42), color: ['#c8ac86', '#a88e6c', '#e0c8a2'][i % 3], delay: I - 0.04, life: 1.2, up: 0.09 }); } finale(a, I, { color: '#ffb85a', lift: 0.9, push: 0.15, dust: '#d8c8b0' }); a.chips(I, { pos: at, n: 22, s: 1.7 }); a.smoke(I + 0.1, { n: 14, color: '#c8b8a0', size: [0.5, 1.4], r: 0.8, up: 0.5 }); return [I, I + 1];
   },
   ground(a) { // 지진: 땅 전체가 갈라지고 뒤집힌다
@@ -429,7 +471,7 @@ const UL = {
     a.proj(T0, 0.32, o, at, { size: 0.88 * a.g, color: '#ff8a3a', core: '#fffbe0', spike: 0.6, spin: 6, ease: ease.inQuad, trail: (p, q, dt) => { fx.emit({ n: times(170, dt), exact: true, tile: [T.glow, T.flameB, T.spark], pos: p, r: 0.45, life: [0.25, 0.55], size: [0.42, 0.04], color: '#ffe9a8', color2: '#ff4a1a' }); fx.ring({ pos: p.clone(), color: '#ffd27a', size: 1.1, dur: 0.24, width: 0.16, alpha: 0.5 }); } }); const I = T0 + 0.32; finale(a, I, { color: '#ff7a2a', light: '#fff2c0', push: 0.8 }); a.pow(I, { size: 2.1, color: '#ff6a2a', dur: 0.2 }); fx.orb({ dur: 0.62, delay: I, color: '#ff8a3a', core: '#fff8d8', spike: 0.8, spin: 3, upd: (h, p) => { h.pos.copy(at); h.size = 0.6 + 1.15 * ease.outCubic(p); h.alpha = 0.9 * (1 - p); } }); a.chips(I, { pos: foot, n: 18, s: 1.5 }); a.flames(I, at, 26, { out: [1.5, 4], size: [0.75, 0.1] }); fx.decal({ pos: foot, y: foot.y + 0.015, mode: 'crack', color: '#ff9a4a', size: 2, dur: 1.5, delay: I }); return [I, I + 0.98];
   },
   ghost(a) { // 섀도다이브: 그림자 속으로 사라졌다가 발밑에서 덮친다
-    const { fx, A, at, foot, S } = a, T0 = 0.56, f = A.foot(); charge(a, T0, { color: '#8f5cff', dim: 0.12 }); fx.decal({ pos: f, y: f.y + 0.02, mode: 'puddle', color: '#160830', color2: '#a878ff', size: 1.35, dur: 1.1, delay: T0 - 0.2 }); A.pose(1.5, (m, p) => { const s = p * 1.5, e = s < 0.22 ? ease.inQuad(s / 0.22) : s < 1.12 ? 1 : 1 - ease.outCubic((s - 1.12) / 0.38); m.alpha *= 1 - e; m.sy *= 1 - 0.85 * e; m.sx *= 1 + 0.2 * e; m.tint = Math.max(m.tint, e); }, { delay: T0 - 0.05 }); fx.emit({ n: 26, tile: [T.smokeA, T.flameB], add: 0.2, pos: f, r: 0.7, shape: 'disc', up: 2, life: [0.4, 0.7], size: [0.4, 0.1], color: '#6a3ac0', color2: '#1c0a38', delay: [T0, T0 + 0.2] }); a.go(T0 + 0.1, () => { S.cam({ at, k: 0.46, zoom: 1.18, rate: 6 }); S.setDim(0.1); }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'puddle', color: '#160830', color2: '#b48cff', size: 1.9, dur: 1.9, in: 0.4, delay: T0 + 0.18 }); a.wisps(T0 + 0.2, 12);
+    const { fx, A, at, foot, S } = a, T0 = 0.56, f = A.foot(); charge(a, T0, { color: '#8f5cff', dim: 0.12 }); fx.decal({ pos: f, y: f.y + 0.02, mode: 'puddle', color: '#160830', color2: '#a878ff', size: 1.35, dur: 1.1, delay: T0 - 0.2 }); A.pose(1.5, (m, p) => { const s = p * 1.5, e = s < 0.22 ? ease.inQuad(s / 0.22) : s < 1.12 ? 1 : 1 - ease.outCubic((s - 1.12) / 0.38); m.alpha *= 1 - e; m.sy *= 1 - 0.85 * e; m.sx *= 1 + 0.2 * e; m.tint = Math.max(m.tint, e); }, { delay: T0 - 0.05 }); fx.emit({ n: 26, tile: [T.smokeA, T.flameB], add: 0.2, pos: f, r: 0.7, shape: 'disc', up: 2, life: [0.4, 0.7], size: [0.4, 0.1], color: '#6a3ac0', color2: '#1c0a38', delay: [T0, T0 + 0.2] }); a.go(T0 + 0.1, () => { S.cam({ at, k: 0.46, zoom: 1.18, rate: 6 }); S.setDim(0.1); }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'puddle', color: '#160830', color2: '#b48cff', size: 1.9, dur: 1.9, in: 0.4, delay: T0 + 0.18 }); a.wisps(T0 + 0.2, 12); a.B.pose(0.62, (m, p) => { m.yaw += Math.sin(p * TAU * 1.5) * 0.75 * hump(p) * a.q; m.sy *= 1 - 0.05 * hump(p); }, { delay: T0 + 0.14 });
     const I = T0 + 0.82; for (let i = 0; i < 7; i++) { const w = (i / 7) * TAU; fx.beam({ from: V(foot.x + Math.cos(w) * 1.3, foot.y - 0.05, foot.z + Math.sin(w)), to: V(foot.x + Math.cos(w) * 0.35, foot.y + 2.7, foot.z + Math.sin(w) * 0.3), color: '#7a3ae8', core: '#1a0838', width: 0.26, tip: 0.5, solid: 0.9, rough: 1.5, grow: 0.12, hold: 0.24, fade: 0.3, delay: I - 0.1 + (i % 3) * 0.02, flow: 3.4 }); } a.claws(I - 0.02, { angle: 1.35, size: 2.4, gap: 0.6, color: '#9a5cff', thick: 1.3 }); a.claws(I + 0.12, { angle: -1.35, flip: true, size: 2.2, gap: 0.6, color: '#d0a8ff', thick: 1 }); finale(a, I, { color: '#8f5cff', status: '#5a2cb0', lift: 0.8, push: 0.15, dust: '#8a78b0' }); a.flames(I, at, 44, { color: '#c8a0ff', color2: '#3a10b0', out: [1.5, 4.4], size: [0.85, 0.08] }); a.smoke(I + 0.05, { n: 18, color: '#4a3078', color2: '#160a2c', alpha: 0.75, size: [0.5, 1.4], r: 0.8 }); a.wisps(I + 0.1, 16); return [I, I + 1];
   },
   dark(a) { // 나이트버스트: 어둠의 장막이 폭발한다
@@ -446,10 +488,39 @@ const UL = {
   },
 };
 export const ULTIMATES = UL, MOVES_FX = MV, ACT = Act;
+export { PAL, hump, times, charge, finale, stomp };
 
-// 공격 시작. {impact, total}(초)
+// 안무 fn을 통째로 sec초 뒤로(음수면 앞으로 당겨 앞부분을 줄여) 옮겨 붙인다. 카메라·어둡기처럼 바로 바뀌는 것도 함께 미룬다.
+export function shift(a, sec, fn) {
+  const { S, A, B, fx } = a, late = ['cam', 'turn', 'setDim', 'vignette', 'speedLines', 'camReset']; let r;
+  for (const k of late) S[k] = (...v) => fx.after(0, () => S[k](...v));
+  A.setAura = (...v) => fx.after(0, () => A.setAura(...v)); fx.base = A.base = B.base = sec;
+  try { r = fn(a); } finally { fx.base = A.base = B.base = 0; delete A.setAura; for (const k of late) delete S[k]; }
+  return [r[0] + sec, r[1] + sec];
+}
+
+// 필살기 앞에 붙는 준비 동작. 이름 → (a) => 필살기를 시작할 때(초). moves2.js가 채운다.
+export const PRE = {};
+
+// 제자리에서 쏘는 기술은 그냥 서서 쏘지 않는다: 뛰어올라서 / 옆으로 비켜서며 / 뒤로 껑충 물러나며 쏜다. 돌려주는 값은 쏘기를 미루는 시간
+const STILL = new Set(('ember flame fireBlast waterGun bubbleBeam hydroPump razorLeaf seedBomb solarBeam thunderShock thunderbolt thunder iceShard iceBeam confusion psychic psyshock dragonBreath struggleBug rockSlide rockBlast mudSlap airSlash sludgeBomb shadowBall darkPulse flashCannon fairyWind moonblast ' +
+  'heatWave petalBlizzard powderSnow icyWind twister silverWind gust ominousWind waterPulse energyBall dragonPulse sludge auraSphere auroraBeam psybeam signalBeam powerGem mirrorShot echoVoice hyperVoice bugBuzz snarl disarmingVoice sludgeWave waterShuriken gigaDrain discharge blizzard swift triAttack rockThrow ancientPower poisonSting acidSpray hex magnetBomb').split(' '));
+const GROUNDED = new Set('rockSlide rockBlast mudSlap rockThrow ancientPower sludgeWave discharge'.split(' '));      // 땅의 힘을 쓰는 기술은 뛰어올라 쏘지 않는다
+const AIR = new Set('water ice psychic dragon flying poison fighting dark fairy hyperBeam zapCannon steelBeam overheat aeroblast boomburst bugRoar leafStorm teraBurst psystrike coreEnforcer judgment'.split(' '));      // 공중에 떠올라 힘을 모으는 필살기
+function stance(S, A, B, m, wait, dur, way) {
+  const F = V(B.pad.x - A.pad.x, 0, B.pad.z - A.pad.z).normalize(), C = V(F.z, 0, -F.x).multiplyScalar(A.side === 'ally' ? 1 : -1), kind = way || ['leap', 'side', 'back'][S.pickPlan(A.side + 'Stand')], to = A.pad.clone(), dir = Math.sign(F.x) || 1; S.fx.after(wait, () => S.say('jump'));
+  if (kind === 'leap' && !GROUNDED.has(m.fx)) { to.y += 1.5 * clamp01(2.6 / A.H); to.addScaledVector(F, -0.45); A.travel(to, dur, { wait, ease: ease.outCubic, fn: (q, e, p) => { q.rot -= dir * 0.14 * hump(p); q.sy *= 1 + 0.12 * hump(p); } }); }
+  else if (kind === 'side') { to.addScaledVector(C, 1.15); A.travel(to, dur, { wait, hop: 0.55, fn: (q, e, p) => { q.roll += (A.side === 'ally' ? 0.24 : -0.24) * hump(p); } }); }
+  else { to.addScaledVector(F, -1.05); A.travel(to, dur, { wait, hop: 0.8, fn: (q, e, p) => { q.rot -= dir * 0.2 * hump(p); } }); }
+}
+
+// 공격 시작. {impact, total}(초). move: { fx } 보통 기술 / { ult } 필살기 / pre 준비 동작 / quick 힘 모으기를 줄인 필살기
 export function playMove(S, A, B, o) {
-  const a = new Act(S, A, B, o), ult = o.move && o.move.ult, fn = ult ? UL[o.move.ult] : MV[o.move && o.move.fx] || MV.tackle, [impact, total] = fn(a);
-  if (o.fin && !ult) { const { fx, at } = a; fx.ring({ pos: at, color: a.k.l, size: 3.2, dur: 0.7, delay: impact + 0.05, width: 0.16 }); a.groundRing(impact + 0.04, { size: 3.4 }); }
-  return { impact, total: total + a.extra };
+  const m = o.move || {}, ult = m.ult && UL[m.ult], still = !S.calm && !ult && !o.fin && STILL.has(m.fx), up = !S.calm && ult && AIR.has(m.ult) && m.pre !== 'max', stood = still || up; if (still) stance(S, A, B, m, 0, 0.28); else if (up) stance(S, A, B, m, 0, m.quick ? 0.24 : 0.4, 'leap');
+  const a = new Act(S, A, B, o); let r;
+  if (ult) r = PRE[m.pre] ? shift(a, PRE[m.pre](a), ult) : m.quick ? shift(a, -0.34, ult) : ult(a);
+  else { const fn = MV[m.fx] || MV.tackle; if (a.fin) { charge(a, 0.44); r = shift(a, 0.32, fn); } else if (still) { a.shoot(0, 'hero', { fill: 0.5 }, 2.2); r = shift(a, 0.1, fn); } else r = fn(a); }
+  if (up) A.pose(r[0] + 0.1, (q, p) => { q.y += Math.sin(p * r[0] * 6.5) * 0.07 * Math.min(1, p * 5, (1 - p) * 5); });      // 떠 있는 동안 살짝 출렁인다
+  if (stood) { const L = r[0] + 0.1; a.go(L, () => { if (A.dead) return; const h = A.home.y - A.pad.y > 0.2; A.travel(A.pad, 0.42, { hop: h ? 0.15 : 0.5, ease: h ? ease.inOut : ease.inOut }); }); a.go(L + 0.42, () => { if (!A.dead && A.hover < 0.05) a.dust(0, A.foot(), 8); }); }
+  a.film(); return { impact: r[0], total: Math.max(r[1], stood ? r[0] + 0.5 : 0) + a.extra + (a.fin && B.side === 'enemy' ? 0.35 : 0), taps: a.taps, pops: a.pops };      // 날아갔다 떨어질 때까지 기다린다
 }

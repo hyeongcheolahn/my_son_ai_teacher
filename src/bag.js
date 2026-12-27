@@ -44,10 +44,10 @@ export class Bag {
     return it;
   }
   // 문제에 답했다 / 맞혀서 공격까지 끝났다 / 야생을 기절시켰다
-  answered(correct) { this.combo = correct ? this.combo + 1 : 0; const f = this.g.enemy; if (f) f.used = (f.used || 0) + 1; }
+  answered(correct, hard) { this.combo = correct ? this.combo + 1 : hard ? this.combo : 0; const f = this.g.enemy; if (f) f.used = (f.used || 0) + 1; }
   hit() { this.roll(correctChance(this.combo)); }
   won(foe) {
-    const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
+    foe.looted = true; this.g.mission.hit('win'); this.g.care.won(); this.g.boss.tick(); if (foe.boss) this.g.boss.won(foe); const lucky = !!foe.isLegendary; this.roll(foe.fainted ? FIND.winFaint : FIND.win, { lucky });
     if (foe.pinap) this.roll(100, { lucky });
   }
 
@@ -77,7 +77,8 @@ export class Bag {
     else if (id === 'pinap') { f.pinap = true; g.scene.useItem('lucky'); say('파인열매! 이기면 아이템을 하나 더 찾아요!', '#ffe14d', 1700); }
     else if (id === 'xattack') { f.boost = BOOST; g.scene.useItem('power'); say('플러스파워! 이번 배틀 공격이 세졌다!', '#ffb14a', 1700); }
     else if (id === 'expcandy') { g.scene.useItem('candy'); say(`경험사탕! 경험치 +${x.xp}`, '#ffd23f'); g.gainXp(x.xp); }
-    else if (id === 'rarecandy') { const o = g.activeOwned(); g.scene.useItem('candy'); o.lv++; g.onLevelUp(o); g.setAllyXp(); }
+    else if (id === 'rarecandy') { const o = g.activeOwned(), was = g.skill.kit(o); g.scene.useItem('candy'); o.lv++; g.onLevelUp(o, was, 1300); g.setAllyXp(); }
+    if (x.kind === 'berry') g.mission.hit('berry');
     storage.save(this.state); this.refresh(); if (this.catching) this.drawDock();
     return true;
   }
@@ -128,7 +129,7 @@ export class Bag {
   // 고른 볼을 하나 꺼낸다 → { id, name, chance, look }
   takeBall() {
     const id = this.has(this.ball) ? this.ball : defaultBall(this.state), f = this.g.enemy; if (!id) return null;
-    const out = { id, name: itemById(id).name, chance: this.chance(id), look: ballLook(id) }; takeItem(this.state, id); f.thrown = (f.thrown || 0) + 1; f.razz = false; storage.save(this.state); return out;
+    const out = { id, name: itemById(id).name, chance: this.chance(id), look: ballLook(id) }; takeItem(this.state, id); f.thrown = (f.thrown || 0) + 1; f.razz = false; return out;       // 저장은 결과까지 정한 뒤 throwBall에서
   }
 
   // ---- 문제 푸는 동안의 작은 도우미 ------------------------------------------------

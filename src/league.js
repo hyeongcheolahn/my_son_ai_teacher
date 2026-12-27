@@ -3,7 +3,7 @@
 import { GYMS, ELITE, STEPS, LINES, hasLeague, leagueOpen, leagueText, opponent, peek, record, regionOf, stageRange, strongTypes } from './data/league.js';
 import { badgeImg } from './data/badgeart.js';
 import { itemImg } from './data/itemart.js';
-import { FACES_RIGHT, artUrl } from './data/dex.js';
+import { artOf, artUrl, facesRight } from './data/dex.js';
 import { effectiveness, findDefAnywhere, josa, superForm, typeColor, typeLabel } from './creatures.js';
 import { rarityColor } from './stickers.js';
 import { dayKey } from './analytics.js';
@@ -12,8 +12,9 @@ import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const artOf = (d) => (d.formArt != null ? d.formArt : d.id);
 const pic = (d, cls = 'lg-mon') => `<img class="${cls}" src="${artUrl(artOf(d))}" alt="${esc(d.name)}" />`;
+// 명예의 전당에 적어 둔 포켓몬: '종:폼:색이 다르면 1'
+const fame = (t) => { const [id, f, s] = t.split(':'), d = findDefAnywhere(id), x = d && f && superForm(id, f); return d ? pic({ ...d, ...(x ? { formArt: x.art, name: x.name } : {}), shiny: !!s }, 'lg-mini') : ''; };
 const chip = (t) => `<i class="lg-type" style="background:${typeColor(t)}">${typeLabel(t)}</i>`;
 const SHOWN = 10;                                            // 처음에 보여 줄 내 포켓몬 수
 
@@ -35,7 +36,12 @@ export class League {
   // ---- 들어오고 나가기 ---------------------------------------------------------
   // 과목을 옮기면 하던 대결을 그만둔다
   cancel() { this.match = this.resume = this.ending = null; const v = $('vs'); if (v) v.classList.remove('on'); }
-  open() { if (!this.isOpen || this.ending) return; if (this.match) this.pause(); else this.board(); }
+  open() {
+    const f = this.g.enemy; if (!this.isOpen || this.ending) return; if (this.match) { this.pause(); return; }
+    if (f && !f.over && (f.throwing || f.caught)) { this.g.showMessage('포켓몬을 데려온 다음에 가요!', '#ffd23f', 1500); return; }      // 볼이 날아가는 중에 떠나면 잡은 포켓몬을 놓친다
+    if (this.g.boss.on && !f.over) { this.g.showMessage('보스 배틀이 끝난 다음에 가요!', '#ffd23f', 1500); return; }
+    this.board();
+  }
   close() { $('league-modal').classList.add('hidden'); const r = this.resume; this.resume = null; if (r) r(); }
 
   // 졸업한 지방에 처음 왔을 때 한 번: 초대장
@@ -67,7 +73,7 @@ export class League {
     const s = this.subject, r = record(this.state, s), all = Array.from({ length: STEPS }, (_, i) => opponent(s, i, r.round)), done = r.n >= STEPS;
     const cell = (o) => `<button class="lg-cell${o.i < r.n ? ' won' : o.i === r.n ? ' next' : ''}" data-i="${o.i}" style="--tc:${o.color}">${badgeImg(s, o)}<b>${esc(o.name)}</b><span>${o.type ? typeLabel(o.type) : '챔피언'}</span></button>`;
     const sub = done ? `${regionOf(s)}지방의 챔피언이에요! 새 시즌에는 모두 더 강해져서 돌아와요.` : r.n < GYMS ? '배지 8개를 모으면 사천왕에게 도전할 수 있어요!' : r.n < GYMS + ELITE ? '사천왕 네 명을 차례로 이기면 챔피언이 기다려요!' : '드디어 챔피언! 마지막 대결이에요!';
-    const hall = r.hall.length ? `<h3>🏆 명예의 전당</h3>${[...r.hall].reverse().slice(0, 5).map((h) => `<div class="lg-fame"><span>시즌 ${h.round}<br><small>${dayKey(h.t)}</small></span>${h.team.map((t) => { const [id, f] = t.split(':'), d = findDefAnywhere(id), x = f && superForm(id, f); return d ? pic(x ? { ...d, formArt: x.art, name: x.name } : d, 'lg-mini') : ''; }).join('')}</div>`).join('')}` : '';
+    const hall = r.hall.length ? `<h3>🏆 명예의 전당</h3>${[...r.hall].reverse().slice(0, 5).map((h) => `<div class="lg-fame"><span>시즌 ${h.round}<br><small>${dayKey(h.t)}</small></span>${h.team.map(fame).join('')}</div>`).join('')}` : '';
     this.show(`<h2 class="lg-title">🏆 ${regionOf(s)} 포켓몬 리그${r.round > 1 ? ` <small>시즌 ${r.round}</small>` : ''}</h2><p class="modal-sub${note ? ' lg-note' : ''}">${note || sub}</p>
       <div class="lg-case">${all.slice(0, GYMS).map(cell).join('')}</div><h3>사천왕과 챔피언</h3><div class="lg-case five">${all.slice(GYMS).map(cell).join('')}</div>
       ${hall}<div class="lg-foot"><button class="big-action lg-go">${done ? `⭐ 시즌 ${r.round + 1} 시작!` : `⚔️ 다음 상대: ${esc(all[r.n].name)}`}</button></div>`, {
@@ -103,7 +109,7 @@ export class League {
   match2(def, o) { return o.team.reduce((a, f) => a + effectiveness(def.type, f.type), 0) / o.team.length; }
   // 상대 포켓몬의 체력: 정답 몇 번에 쓰러질지에 맞춘다(상성이 좋으면 더 빨리, 나쁘면 조금 더. 레벨이 훨씬 높으면 한 번 덜, 훨씬 낮으면 한 번 더)
   energy(own, def, foe) { const e = effectiveness(def.type, foe.type), gap = own.lv - foe.lv, n = Math.max(2, foe.hits + (gap >= 10 ? -1 : gap <= -15 ? 1 : 0)); return this.g.avgDmg(own, foe.lv) * n * (e > 1 ? 1.25 : e < 1 ? 0.65 : 1); }
-  hits(own, def, foe) { return Math.ceil(this.energy(own, def, foe) / (this.g.avgDmg(own, foe.lv) * (24 / 22) * effectiveness(def.type, foe.type))); }
+  hits(own, def, foe) { return Math.ceil(this.energy(own, def, foe) / (24 * this.g._power(own, foe.lv) * effectiveness(def.type, foe.type))); }
 
   // 대결 도중에 🏆를 눌렀을 때
   pause() {
@@ -117,15 +123,15 @@ export class League {
 
   // ---- 대결 -------------------------------------------------------------------
   start(o, uid) {
-    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); g.swap.home(); this.state.activeUid = uid; storage.save(this.state); if (uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
+    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); const moved = g.swap.home() != null; this.state.activeUid = uid; if (moved || uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
     const m = this.match = { o, k: 0, right: 0, wrong: 0, mine: new Set([uid]), again: o.i < peek(this.state, this.subject).n };       // mine: 이 대결에서 싸운 내 포켓몬
-    g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); g.hud.show('battle'); g.refreshTop();
+    g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); storage.save(this.state); g.hud.show('battle'); g.refreshTop();
     const ms = this.versus(o); setTimeout(() => { if (this.match === m) this.sendOut(); }, ms);
   }
   // k번째 상대 포켓몬. 남은 기회와 플러스파워는 앞 포켓몬에서 이어진다.
   foe(k, prev) {
     const m = this.match, def = m.o.team[k], g = this.g, e = this.energy(g.activeOwned(), g.activeDef(), def);
-    return { def, energy: e, maxEnergy: e, isLegendary: false, lv: def.lv, trainer: true, turnsLeft: prev ? prev.turnsLeft : m.o.turns, maxTurns: m.o.turns, throwsLeft: 0, maxThrows: 0, ...(prev && prev.boost ? { boost: prev.boost } : {}) };
+    return { at: this.subject, def, energy: e, maxEnergy: e, isLegendary: false, lv: def.lv, trainer: true, turnsLeft: prev ? prev.turnsLeft : m.o.turns, maxTurns: m.o.turns, throwsLeft: 0, maxThrows: 0, ...(prev && prev.boost ? { boost: prev.boost } : {}) };
   }
   sendOut() {
     const g = this.g, m = this.match, foe = g.enemy; g.scene.spawnEnemy(foe.def, m.o.type || foe.def.type); g.hud.show('battle'); g.showEnemy(); g.refreshTop();
@@ -135,6 +141,7 @@ export class League {
   // 상대의 남은 포켓몬 표시(볼 모양)
   balls() { const m = this.match; return m ? `<b>${esc(m.o.name)}</b>${m.o.team.map((_, j) => `<i${j < m.k ? ' class="out"' : ''}></i>`).join('')}` : ''; }
   question() { const m = this.match, [lo, hi] = stageRange(m.o.i, this.g.engine.skillsCount()); return this.g.engine.leagueQuestion(lo, hi); }
+  hard() { const g = this.g; return g.engine.hardQuestion(stageRange(this.match.o.i, g.engine.skillsCount())[1]); }                    // 센 기술 도전 문제
   answered(ok) { if (this.match) this.match[ok ? 'right' : 'wrong']++; }
 
   // 상대 포켓몬이 쓰러졌다 → 다음 포켓몬 또는 승리
@@ -147,13 +154,13 @@ export class League {
   }
 
   win() {
-    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++;
-    const keys = [...m.mine].map((u) => st.owned.find((x) => x.uid === u)).filter(Boolean).map((x) => x.speciesId + (x.form ? ':' + x.form : '')); if (first) { r.n = o.i + 1; r.used = [...new Set([...r.used.filter((x) => !keys.includes(x)), ...keys])].slice(-6); }
+    const g = this.g, s = this.subject, st = this.state, r = record(st, s), m = this.match, o = m.o, first = !m.again, champ = o.kind === 'champ'; this.match = null; r.wins++; g.mission.hit('win'); g.care.won(); g.boss.tick();
+    const keys = [...m.mine].map((u) => st.owned.find((x) => x.uid === u)).filter(Boolean).map((x) => x.speciesId + (x.form || x.shiny ? ':' + (x.form || '') : '') + (x.shiny ? ':1' : '')); if (first) { r.n = o.i + 1; r.used = [...new Set([...r.used.filter((x) => !keys.includes(x)), ...keys])].slice(-6); }
     if (first && champ) { r.hall.push({ t: Date.now(), round: r.round, team: r.used }); r.used = []; }
     const items = []; if (first) for (let i = 0; i < (champ ? 3 : 1); i++) items.push(g.bag.roll(100, { lucky: true, quiet: true })); else { const x = g.bag.roll(50, { quiet: true }); if (x) items.push(x); }
     const xp = !first ? 5 : champ ? 25 : o.kind === 'elite' ? 15 : 10, sticker = first ? g._grantSticker(champ ? 3 : 2, true) : null;
     sfx.fanfare(); g.showMessage(`🎉 ${josa(o.name, '을', '를')} 이겼다!`, '#ffd23f', 1900); g.scene.screenShake(0.2, 0.4); g.gainXp(xp); g._award({}); g.refreshTop(); storage.save(st);
-    const end = this.ending = {}; setTimeout(() => { if (this.ending !== end) return; this.ending = null; this.resume = () => g.betweenBattle(); this.won(o, m, { items, xp, sticker }, first); }, 1700);
+    const end = this.ending = {}; setTimeout(() => { if (this.ending !== end) return; this.ending = null; this.resume = () => g.betweenBattle(); g.exit.later(() => this.won(o, m, { items, xp, sticker }, first)); }, 1700);
   }
   won(o, m, got, first) {
     const g = this.g, s = this.subject, r = record(this.state, s), champ = o.kind === 'champ', gym = o.kind === 'gym', nx = r.n < STEPS ? opponent(s, r.n, r.round) : null, hall = r.hall[r.hall.length - 1];
@@ -161,7 +168,7 @@ export class League {
     const more = !first ? '' : champ ? '명예의 전당에 이름을 올렸어요!' : r.n === GYMS ? '배지 8개를 모두 모았어요! 이제 사천왕이에요!' : r.n === GYMS + ELITE ? '사천왕을 모두 이겼어요! 이제 챔피언이에요!' : gym ? `모은 배지 ${r.n} / ${GYMS}` : `사천왕 ${r.n - GYMS} / ${ELITE}`;
     if (!sfx.isMuted()) g.speakTeach(`축하해! ${title} ${more}`);
     this.show(`<div class="lg-prize"><i></i>${badgeImg(s, o)}</div><h2>${esc(title)}</h2>${more ? `<p class="lg-more-txt">${more}</p>` : ''}
-      ${first && champ && hall ? `<div class="lg-fame big">${hall.team.map((t) => { const [id, f] = t.split(':'), d = findDefAnywhere(id), x = f && superForm(id, f); return d ? pic(x ? { ...d, formArt: x.art, name: x.name } : d, 'lg-mini') : ''; }).join('')}</div>` : ''}
+      ${first && champ && hall ? `<div class="lg-fame big">${hall.team.map(fame).join('')}</div>` : ''}
       <p class="modal-sub">맞힌 문제 ${m.right}개${m.wrong ? ` · 틀린 문제 ${m.wrong}개` : ' · 하나도 안 틀렸어요!'}</p>
       <div class="lg-got">${got.items.map((x) => `<div style="--rc:${rarityColor(x.rarity)}">${itemImg(x.id)}<span>${x.name}${x.n > 1 ? ` ×${x.n}` : ''}</span></div>`).join('')}${got.sticker ? `<div style="--rc:${rarityColor(got.sticker.rarity)}"><u>${got.sticker.emoji}</u><span>${esc(got.sticker.name)} 스티커</span></div>` : ''}<div><u>💪</u><span>경험치 +${got.xp}</span></div></div>
       <button class="big-action lg-go">${nx ? `⚔️ 다음 상대: ${esc(nx.name)}` : '🏆 리그 보기'}</button><button class="lg-wild">🌿 야생 포켓몬 만나러 가기</button>`, {
@@ -185,7 +192,7 @@ export class League {
 
   // 대결 시작 연출: 내 포켓몬 VS 상대의 가장 강한 포켓몬. 끝나는 시점(ms)을 돌려준다.
   versus(o) {
-    const el = $('vs'); if (!el) return 200; const me = this.g.activeDef(), ace = o.team[o.team.length - 1], set = (id, d, right) => { const i = $(id); i.src = artUrl(artOf(d)); i.classList.toggle('flip', FACES_RIGHT.has(artOf(d)) !== right); };
+    const el = $('vs'); if (!el) return 200; const me = this.g.activeDef(), ace = o.team[o.team.length - 1], set = (id, d, right) => { const i = $(id); i.src = artUrl(artOf(d)); i.classList.toggle('flip', facesRight(artOf(d)) !== right); };
     set('vs-me', me, true); set('vs-foe', ace, false); $('vs-me-name').textContent = me.name; $('vs-foe-name').innerHTML = `<small>${o.title}</small>${esc(o.name)}`;
     el.style.setProperty('--a', typeColor(me.type)); el.style.setProperty('--b', o.color); el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); sfx.cutin();
     clearTimeout(this._vsT); this._vsT = setTimeout(() => el.classList.remove('on'), 2100); return 1850;

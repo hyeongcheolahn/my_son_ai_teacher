@@ -1,6 +1,6 @@
 // 전투 무대: 하늘 + 지형 + 소품 + 날씨 입자 + 발판. 야생 포켓몬의 타입에 따라 장소가 바뀐다.
 import * as THREE from 'three';
-import { U, GLSL_ENV, envUniforms, FX_BLEND, GLOW_LAYER, rgb, clamp01, lerp, TAU, V } from './common.js';
+import { U, GLSL_ENV, envUniforms, FX_BLEND, GLOW_LAYER, rgb, clamp01, lerp, smooth, TAU, V } from './common.js';
 import { T } from './particles.js';
 import { kick, rain, weather, LEAFS } from './nature.js';
 
@@ -227,8 +227,10 @@ export class Stage {
           vec3 c = shade(a, vW, n) + e;
           gl_FragColor = vec4(mix(fog(c, length(cameraPosition - vW)), e, uGlowPass), 1.0);
         }` }));
-    m.position.set(p.x, 0, p.z); m.scale.set(k, 1, k); m.renderOrder = -10; m.layers.enable(GLOW_LAYER); this.root.add(m); return { mesh: m, u, pulse: 0 };
+    m.position.set(p.x, 0, p.z); m.scale.set(k, 1, k); m.renderOrder = -10; m.layers.enable(GLOW_LAYER); this.root.add(m); return { mesh: m, u, pulse: 0, x: p.x, z: p.z, k };
   }
+  // 그 자리의 땅 높이(발판 위는 높고, 가장자리에서 들판으로 내려간다)
+  floor(x, z) { let y = 0.02; for (const p of this.pads) y = Math.max(y, PAD_Y * (1 - smooth(1.16, 1.5, Math.hypot(x - p.x, z - p.z) / p.k))); return y; }
   padColor(i, c) { this.pads[i].u.uGlow.value.copy(rgb(c)); }
   padPulse(i, v) { this.pads[i].pulse = Math.max(this.pads[i].pulse, v); }
 
@@ -248,7 +250,8 @@ export class Stage {
       vertexShader: /* glsl */`
         attribute vec3 aCol; attribute float aTint; attribute vec2 aExt; uniform float uTime; uniform vec2 uWind; uniform vec4 uShock[2]; varying vec3 vW, vC; varying float vE;
         void main() {
-          vec4 w = instanceMatrix * vec4(position, 1.0); vec2 b = instanceMatrix[3].xz; float sy = length(instanceMatrix[1].xyz), s = aExt.y * sy * 0.05;
+          vec4 w = instanceMatrix * vec4(position, 1.0); vec2 b = instanceMatrix[3].xz; float sy = length(instanceMatrix[1].xyz), s = aExt.y * sy * 0.05, nr = 0.7 + sy * 0.75;
+          w.xyz = mix(instanceMatrix[3].xyz, w.xyz, smoothstep(nr, nr * 1.9, distance(cameraPosition.xz, b)));                                              // 카메라 바로 앞을 가리는 풀과 나무는 작아져서 비켜 준다
           float gu = (0.22 + uWind.x) * smoothstep(-0.5, 1.2, sin(b.x * 0.42 + b.y * 0.2 - uWind.y) + 0.3 * sin(b.y * 1.3 + b.x * 0.7));                         // 들판을 훑고 지나가는 바람
           w.x += (sin(uTime * 1.5 + w.z * 0.7 + w.x * 0.9) * (1.0 + gu) + gu * 2.6) * s; w.z += (cos(uTime * 1.1 + w.x * 0.8) * 0.5 + gu * 0.6) * s;
           for (int i = 0; i < 2; i++) { vec2 d = b - uShock[i].xy; float L = length(d) + 0.001, q = (L - uShock[i].z * 10.0) / 1.6, k = uShock[i].w * exp(-q * q) / (1.0 + L * 0.13); w.xz += d / L * k * aExt.y * min(sy, 1.3) * 0.34; w.y += HOP; }   // 충격파: 풀과 나무는 밀려 눕고 작은 돌은 튀어 오른다
@@ -261,16 +264,19 @@ export class Stage {
   }
   _build(key) {
     const b = B[key], g = new THREE.Group(), pads = this.ground.material.uniforms.uPads.value; const spots = (g.userData.spots = {}); let s = 0; for (const ch of key) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
-    const R = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; const mat = this._propMat(), dm = new THREE.Object3D(), c = new THREE.Color();
+    let s2 = (s ^ 0x5bd1e995) >>> 0; const R = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }, Q = () => { s2 = (Math.imul(s2, 1664525) + 1013904223) >>> 0; return s2 / 4294967296; }; const mat = this._propMat(), dm = new THREE.Object3D(), c = new THREE.Color();
     for (const [kind, n, xr, zr, sr, cols, yr] of b.props) {
-      const geo = this.geo[kind] || (this.geo[kind] = SHAPES[kind]()); const near = zr[1] > 0, im = new THREE.InstancedMesh(geo, GRASSY.has(kind) ? this._gm : mat, n); let k = 0;
+      const geo = this.geo[kind] || (this.geo[kind] = SHAPES[kind]()); const near = zr[1] > 0, far = !near && n > 1 ? Math.ceil(n * 0.7) : 0, im = new THREE.InstancedMesh(geo, GRASSY.has(kind) ? this._gm : mat, n + far); let k = 0;
       for (let i = 0; i < n; i++) {
         let x = 0, z = 0, sc = 0, ok = false; for (let t = 0; t < 14 && !ok; t++) { z = lerp(zr[0], zr[1], R()); x = (R() * 2 - 1) * xr; sc = lerp(sr[0], sr[1], R()); const p1 = Math.hypot(x - pads.x, z - pads.y), p2 = Math.hypot(x - pads.z, z - pads.w); ok = p1 > 1.7 && p2 > 1.7 && (near || !yr || Math.abs(x) > 0.6 || z < -9) && !(z > 1.6 && Math.abs(x) < 2.2); }
         if (!ok) continue; dm.position.set(x, yr ? lerp(yr[0], yr[1], R()) : -0.02, z); dm.rotation.set(kind === 'rock' ? R() * 0.6 : 0, kind === 'tower' || kind === 'torii' ? (R() - 0.5) * 0.5 : R() * TAU, 0); dm.scale.set(sc * (0.85 + R() * 0.3), sc * (0.85 + R() * 0.35), sc * (0.85 + R() * 0.3)); if (kind === 'torii') dm.position.x = (i - (n - 1) / 2) * 6.2 + 0.8; dm.updateMatrix(); im.setMatrixAt(k, dm.matrix);
         if (kind === 'volcano') spots.vent = [V(x, dm.scale.y * 0.83, z)]; else if (kind === 'pylon') (spots.mast = spots.mast || []).push(V(x, dm.scale.y * 0.95, z));
         const q = rgb(cols[Math.floor(R() * cols.length)]), l = 0.9 + R() * 0.2; c.r = q.x * l; c.g = q.y * l; c.b = q.z * l; im.setColorAt(k, c); k++;
       }
-      im.count = k; im.frustumCulled = false; im.renderOrder = -40; if (EMISSIVE.has(kind)) im.layers.enable(GLOW_LAYER); g.add(im);
+      const front = k; for (let i = 0; i < far; i++) {              // 반대편을 비추는 장면에서 보이는 뒤쪽 풍경(평소에는 그리지 않는다)
+        const z = 13 - zr[1] * 0.55 + (zr[1] - zr[0]) * Q(), x = (Q() * 2 - 1) * xr * 1.1, sc = lerp(sr[0], sr[1], Q()); dm.position.set(x, yr ? lerp(yr[0], yr[1], Q()) : -0.02, z); dm.rotation.set(0, kind === 'tower' || kind === 'torii' ? Math.PI + (Q() - 0.5) * 0.5 : Q() * TAU, 0); dm.scale.setScalar(sc * (0.9 + Q() * 0.25)); dm.updateMatrix(); im.setMatrixAt(k, dm.matrix); const q = rgb(cols[Math.floor(Q() * cols.length)]), l = 0.9 + Q() * 0.2; c.r = q.x * l; c.g = q.y * l; c.b = q.z * l; im.setColorAt(k, c); k++;
+      }
+      im.userData = { front, all: k }; im.count = front; im.frustumCulled = false; im.renderOrder = -40; if (EMISSIVE.has(kind)) im.layers.enable(GLOW_LAYER); g.add(im);
     }
     for (const a of [b.ambient, b.ambient2]) if (a) g.add(this._ambient(a));
     this.root.add(g); g.visible = false; return g;
@@ -306,6 +312,8 @@ export class Stage {
     U.uFogCol.value.copy(rgb(b.fog[0])); U.uFogRange.value.set(b.fog[1], b.fog[2]); U.uHemiSky.value.copy(rgb(b.light[0])); U.uHemiGnd.value.copy(rgb(b.light[1])); U.uSunCol.value.copy(rgb(b.light[2])); U.uSunDir.value.set(b.sun[3][0] * 1.4, 0.8, 0.55).normalize();
     for (const p of this.pads) p.u.uBase.value.copy(rgb(b.pad)); this.rays.visible = !!b.rays; this.rays.material.uniforms.uA.value = (b.rays || 0) * 0.42; this.rays.material.uniforms.uCol.value.copy(rgb(b.sun[0])); this.rim = rgb(b.rim); this.biome = b; b.key = key; b.leafs = LEAFS[key]; this.evT = 5 + Math.random() * 5; for (const s of U.uShock.value) s.w = 0;
   }
+  // 뒤쪽 풍경을 그릴지(카메라가 반대편을 볼 때만)
+  behind(on) { if (this._behind === on && this._bKey === this.key) return; this._behind = on; this._bKey = this.key; for (const o of this.sets[this.key].children) if (o.isInstancedMesh) o.count = on ? o.userData.all : o.userData.front; }
   // 시작할 때 잠깐: 첫 장소에 없는 빛줄기, 빛나는 소품·입자도 그려서 셰이더를 미리 준비한다(투명해서 보이지 않음)
   warm(on) {
     const list = on ? (this._warm = this.sets[this.key].children.map((o) => [o, o.layers.mask])) : this._warm || []; for (const [o, m] of list) if (!on) o.layers.mask = m; else if (o.material !== this._gm) o.layers.enable(GLOW_LAYER);

@@ -1,7 +1,7 @@
 // 부모 화면의 '학습 현황': 과목별 단계 기록을 보고, 시작할 단계를 직접 고른다.
 // 단계를 바꿔도 맞힌 기록·포켓몬·가방·졸업은 그대로다. '지금 단계'와 그 뒤 단계의 '끝냄' 표시만 바뀐다.
 import { SUBJECTS } from './creatures.js';
-import { MathEngine, SKILLS, NEED_PER_LEVEL, mathQuestion, storyQuestion, examPaper } from './mathengine.js';
+import { MathEngine, SKILLS, NEED_PER_LEVEL, mathQuestion, storyQuestion, askQuestion, examPaper } from './mathengine.js';
 import { SHAPE_STAGES, shapeQuestion } from './shapes.js';
 import { BankEngine } from './bankengine.js';
 import { RandomEngine } from './randomengine.js';
@@ -41,9 +41,9 @@ export function stageRows(state, subject) {
 // 그 단계에서 나오는 문제 보기(시계 그림이 있어야 하는 문제는 뺀다)
 export function stageSamples(subject, idx, name) {
   const r = Math.random; let i = 0;
-  const make = subject === 'math' ? [() => mathQuestion(idx, r, 2, null, name), () => storyQuestion(idx, r, name, 2), () => shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), r, 2, name)]
+  const make = subject === 'math' ? [() => mathQuestion(idx, r, 2, null, name), () => storyQuestion(idx, r, name, 2), () => askQuestion(idx, r, name, 2), () => shapeQuestion(Math.min(SHAPE_STAGES - 1, Math.floor(idx / 2)), r, 2, name)]
     : subject === 'random' ? [() => new RandomEngine({ current: idx, levelCorrect: 6 }, r, name)._makeQ(false)] : [() => bankQuestion(buildBank(subject).levels[idx], r, 2, name, false)];
-  return examPaper(3, () => { const q = make[i % make.length](); if (q.clock) return null; i++; return q; });
+  return examPaper(Math.max(3, make.length), () => { const q = make[i % make.length](); if (q.clock) return null; i++; return q; });
 }
 
 // 화면 그리기. g: Game
@@ -72,7 +72,7 @@ function openPick(g, subject, idx, label, row, name) {
       <div class="st-btns"><button class="st-go">이 단계부터 하기</button><button class="st-more">🔄 다른 문제 보기</button></div><small>맞힌 기록과 포켓몬, 가방은 그대로예요.</small>`;
     el.querySelector('.st-more').onclick = () => { sfx.tap(); draw(); };
     el.querySelector('.st-go').onclick = () => {
-      sfx.levelup(); setStage(g.state, subject, idx); storage.save(g.state);
+      sfx.levelup(); setStage(g.state, subject, idx); g.keep.drop(subject); storage.save(g.state);      // 예전 단계의 상대와 문제는 버린다
       if (subject === g.state.currentSubject) { g.enterSubject(subject); g.showMessage(`🎚️ ‘${label}’부터 시작!`, '#7fe3e0', 2000); }
       else { renderStages(g, subject, `✅ ${short(SUBJECTS.find((x) => x.key === subject))} 과목은 이제 <b>‘${esc(label)}’</b> 단계부터 시작해요.`); $('parent-modal').querySelector('.modal-box').scrollTop = 0; }
     };
