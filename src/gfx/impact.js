@@ -63,22 +63,23 @@ Object.assign(ACT.prototype, {
 
   // 뒤로 주르륵 밀려난다: 발밑에서 흙먼지가 인다
   skid(t, k = 1) {
-    const { S, B, fx, dir, foot } = this; let n = 0;
-    fx.tween(0.26, (p) => { if (B.dead || p < n * 0.24) return; n++; fx.emit({ n: 3, tile: [T.smokeA, T.smokeB], add: 0, pos: V(foot.x + B.m.x - dir * B.W * 0.12, foot.y + 0.08, foot.z + B.m.z + 0.12), r: 0.16, vel: V(-dir * 1.1, 0.5, 0.5), velR: 0.5, drag: 2.4, life: [0.35, 0.65], size: [0.16, 0.5 * k], alpha: 0.5, color: '#e6dccb', grow: 'fast' }); }, null, { delay: t });
+    const { S, B, fx, F, foot } = this; let n = 0;
+    fx.tween(0.34, (p) => { if (B.dead || p < n * 0.15) return; n++; const z = B.side === 'ally' ? 0.6 : 1; fx.emit({ n: 3, tile: [T.smokeA, T.smokeB], add: 0, pos: V(foot.x + B.m.x - F.x * B.W * 0.14, foot.y + B.gd + 0.08, foot.z + B.m.z - F.z * B.W * 0.14), r: 0.18, vel: V(-F.x * 1.2, 0.7, -F.z * 1.2), velR: 0.6, drag: 2.2, life: [0.35, 0.65], size: [0.14 * z, 0.44 * k * z], alpha: 0.42 * z, color: '#e6dccb', grow: 'fast' }); }, null, { delay: t });
   },
 
-  // 폭발을 뚫고 하늘로 튕겨 올랐다가 쿵! 하고 떨어져 한 번 튄다. 떨어질 때 마지막 숫자가 뜬다
+  // 폭발을 뚫고 하늘 높이 빙글빙글 날아갔다가 저 뒤에 쿵! 떨어지고, 튀어서 제자리로 돌아온다. 떨어질 때 마지막 숫자가 뜬다
   thrown(t, o = {}) {
-    const { S, B, fx, dir, foot, k } = this, q = S.calm ? 0.35 : 1, w = B.def.boss ? 0.3 : 1, h = 2.05 * q * w, back = 0.4 * q * w, A = 0.66, D = 1, f = V(foot.x + dir * 0.15, foot.y, foot.z - back);
+    const { S, B, fx, dir, foot, k, F, q } = this, w = B.def.boss ? 0.3 : 1, h = 2.7 * q * w * (o.h || 1), far = (o.far == null ? 1.75 : o.far) * q * w, A = 0.72, REST = 0.1, BACK = 0.34, D = A + REST + BACK, f = V(foot.x + F.x * far, 0, foot.z + F.z * far); f.y = S.stage.floor(f.x, f.z);
     B.pose(D, (m, p) => {
-      const s = p * D, a = clamp01(s / A), b = clamp01((s - A) / 0.17), z = s < A ? ease.outQuad(a) : 1 - ease.inOut(clamp01((s - A - 0.06) / (D - A - 0.06))), g = clamp01(1 - Math.abs(s - A - 0.03) / 0.09);
-      m.y += h * (a < 0.4 ? ease.outCubic(a / 0.4) : a < 0.56 ? 1 : 1 - ease.inQuad((a - 0.56) / 0.44)) + 0.16 * q * hump(b); m.z -= back * z; m.x += dir * 0.15 * z; m.rot -= dir * 0.78 * w * Math.sin(a * Math.PI); m.shadow *= 1 - 0.55 * hump(a); m.sy *= 1 - 0.24 * g; m.sx *= 1 + 0.18 * g;
+      const s = p * D, a = clamp01(s / A), b = clamp01((s - A - REST) / BACK), z = s < A ? 1 - Math.pow(1 - a, 1.4) : 1 - ease.inOut(b), g = clamp01(1 - Math.abs(s - A - 0.03) / 0.1); m.x += F.x * far * z; m.z += F.z * far * z;
+      m.y += h * (a < 0.42 ? ease.outCubic(a / 0.42) : a < 0.54 ? 1 : 1 - ease.inQuad((a - 0.54) / 0.46)) + 0.75 * q * w * hump(b); m.shadow *= 1 - 0.55 * hump(a); m.sy *= 1 - 0.3 * g; m.sx *= 1 + 0.22 * g;
+      if (w === 1 && q === 1) m.roll -= dir * TAU * ease.inOut(a); else m.rot -= dir * 0.7 * w * Math.sin(a * Math.PI);
     }, { delay: t });
-    if (w === 1) front(fx, B, A, t + 0.05);
+    if (w === 1) front(fx, B, A, t + 0.05); this.shoot(t + 0.17, 'sky', {}, 3); this.shoot(t + A - 0.13, 'land', { at: f }, 3); this.wrap(t + A + 0.3, 0.55);
     this.go(t + 0.03, () => S.cam({ at: V(this.at.x + dir * 0.1, this.at.y + h * 0.46, this.at.z), k: 0.8, zoom: 1.04, rate: 11 }));      // 튀어 오른 몸을 카메라가 따라 올려다본다
     fx.tween(A, (p, dt) => { if (B.dead || S.calm) return; const n = Math.floor(46 * dt + Math.random()); if (n) fx.emit({ n, tile: [T.smokeA, T.smokeB], add: 0.1, pos: B.center(), r: B.W * 0.16, out: [0.1, 0.5], drag: 2, life: [0.35, 0.7], size: [0.3, 0.62], alpha: 0.55, color: mixRgb(k.l, '#ffffff', 0.4), color2: '#6a6470', grow: 'fast' }); }, null, { delay: t + 0.06 });      // 연기 꼬리
     const L = t + A; this.beat(L, 'pops'); this.go(L, () => { S.shake(0.62 * q); S.stage.impact(f, 0.9, false, S.calm); S.stage.padPulse(0, 1); S.cam({ at: V(f.x, f.y + 0.7, f.z), k: 0.72, zoom: 1.32, rate: 16 }); B.jit = 0.09; S.say('slam'); });
-    this.groundRing(L, { pos: f, size: 3.4, dur: 0.6 }); this.dust(L, f, 20); fx.ring({ pos: up(f, 0.05), color: k.m, size: 2.6, dur: 0.5, ground: true, width: 0.26, delay: L + 0.05 }); fx.decal({ pos: f, y: f.y + 0.018, mode: 'scorch', color: k.d, size: 1.25, dur: 1, delay: L });
+    this.groundRing(L, { pos: f, size: 3.4, dur: 0.6 }); this.dust(L, f, 20); fx.ring({ pos: up(f, 0.05), color: k.m, size: 2.6, dur: 0.5, ground: true, width: 0.26, delay: L + 0.05 }); fx.decal({ pos: f, y: f.y + 0.018, mode: 'scorch', color: k.d, size: 1.25, dur: 1, delay: L }); if (!S.calm) { this.chips(L, { pos: up(f, 0.15), n: 9, s: 1.3, color: '#8c7257' }); this.go(L + REST + BACK, () => { if (!B.dead) this.dust(0, foot, 8); }); }
   },
 
   // 땅이 별 모양으로 갈라지고 틈마다 타입의 기운이 솟구친다
@@ -88,19 +89,16 @@ Object.assign(ACT.prototype, {
     for (let i = 0; i < n; i++) { const w = w0 + (i / n) * TAU + rand(-0.2, 0.2), r = rand(1.15, 1.5), p = V(foot.x + Math.cos(w) * r, foot.y - 0.08, foot.z + Math.sin(w) * r * 0.85); jet(this, p, t + 0.03 + i * 0.028, h * rand(0.75, 1.15), w); }
   },
 
-  // 얼굴을 바짝 비추는 짧은 컷. 그 사이 다른 카메라 지시가 없었으면 원래 자리로 돌아간다
-  close(t, c, dur, zoom = 1.8) {
-    const { S, fx } = this; if (S.calm) return;
-    this.go(t, () => {
-      if (c.dead) return; const was = { ...S.shotT }, z = 1 + (zoom - 1) * clamp01(2.6 / Math.max(c.H, c.W)), p = c.center(); front(fx, c, dur + 0.05); S.cam({ at: V(p.x, c.home.y + c.hover + c.H * 0.7, p.z), k: 0.94, zoom: z, rate: 30, roll: -0.05 * (Math.sign(c.home.x) || 1) }); S.speedLines(0.6, dur + 0.08);
-      const mine = S.shotT.zoom; fx.after(dur, () => { if (S.shotT.zoom === mine) S.cam({ at: V(was.x, was.y, was.z), k: was.k, zoom: was.zoom, roll: was.roll, rate: 10 }); });
-    });
+  // 얼굴을 바짝 비추는 짧은 컷. 다음 컷이 따로 없으면 dur 뒤에 그대로 이어진다
+  close(t, c, dur) {
+    const { S, fx } = this; if (S.calm) return; this.shoot(t, 'face', { who: c }, 2.5);
+    this.go(t, () => { if (c.dead) return; front(fx, c, dur + 0.05); S.speedLines(0.6, dur + 0.08); });
   },
 
   // hit가 부른다. 세기에 맞춰 위의 조각들을 모아 쓴다. fly: 필살기·센 기술에 맞은 상대(날아간다)
   punch(t, o, pw, fly) {
     const { S, B, fx } = this, mine = B.side === 'enemy', weak = this.power < 0.8, strong = this.power >= 1.4;       // 효과가 별로면 연타 없이 가볍게
-    if (t > 0.36) B.pose(0.24, (m, p) => { const e = hump(p); m.sy *= 1 - 0.07 * e; m.sx *= 1 + 0.04 * e; m.x += Math.sin(p * 46) * 0.018; }, { delay: t - 0.27 });                         // 맞기 직전 움찔
+    if (t > 0.36) B.pose(0.24, (m, p) => { const e = hump(p); m.sy *= 1 - 0.1 * e; m.sx *= 1 + 0.06 * e; m.x += Math.sin(p * 46) * 0.018; }, { delay: t - 0.27 });                         // 맞기 직전 움찔
     this.spray(t, Math.min(1.3, pw));
     if (fly) { this.go(t, () => S.ink(this.at, o.light || this.k.m)); this.gush(t + 0.03, 6, 1.75, { color: o.light }); this.thrown(t + 0.05); this.rapid(t + 0.15, 5, 0.088, { color: o.light, size: 1.05 }); this.shards(t, 9, 1.15); return; }
     this.skid(t + 0.02, pw); if (!mine) { this.shards(t, 2); return; }

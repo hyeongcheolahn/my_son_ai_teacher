@@ -1,6 +1,7 @@
 // 센 기술 도전: 힘을 모으는 장면(1.2초)과, 어려운 문제를 푸는 동안 몸에 도는 기운, 빗나갔을 때 기운이 흩어지는 장면.
 import { V, TAU, rgb, mixRgb } from './common.js';
 import { T } from './fx.js';
+import { SHOT } from './film.js';
 import { TYPE_COLORS } from '../creatures.js';
 
 const hump = (p) => Math.sin(Math.min(1, p) * Math.PI), kOf = (A) => TYPE_COLORS[A.def.teraType || A.def.type] || '#ffb347';
@@ -14,10 +15,11 @@ export function setCharged(S, on) {
 
 export function playCharge(S) {
   S.say('charge'); const A = S.ally; if (!A || A.dead || !A.loaded) return; const fx = S.fx, c = A.center(), f = A.foot(), k = kOf(A);
-  S._busy(1.7); S.setDim(0.42); S.cam({ at: c, k: 0.5, zoom: 1.26, rate: 3.4 }); S.turn({ yaw: -14, low: 0.46, push: 0.13, w: 2.6 }); A.u.uFlashCol.value.copy(rgb(k)).lerp(rgb('#ffffff'), 0.35);
+  S.film.cut(0.02, () => (A.dead ? null : SHOT.orbit(S, A, S.enemy, { from: 125, to: 40, dur: 1.15, fill: 0.56, y: 0.45 }))); S.film.end(1.3, 0.55);
+  S._busy(2.1); S.setDim(0.42); S.cam({ at: c, k: 0.5, zoom: 1.26, rate: 3.4 }); S.turn({ yaw: -14, low: 0.46, push: 0.13, w: 2.6 }); A.u.uFlashCol.value.copy(rgb(k)).lerp(rgb('#ffffff'), 0.35);
   fx.decal({ pos: f, y: f.y + 0.02, mode: 'rune', color: k, size: 1.75, dur: 1.5, in: 0.4, spin: 2.6 });
   A.pose(1.05, (m, p) => { const q = p * p; m.sy *= 1 - 0.1 * hump(p); m.sx *= 1 + 0.08 * hump(p) + Math.sin(p * 74) * 0.014 * q; m.flash = Math.max(m.flash || 0, 0.34 * q); });     // 웅크리고 부르르 떤다
-  A.pose(0.42, (m, p) => { const q = hump(p); m.y += 0.2 * q; m.sy *= 1 + 0.12 * q; m.sx *= 1 - 0.06 * q; m.flash = Math.max(m.flash || 0, 0.34 * (1 - p)); }, { delay: 1.02, done: () => A.u.uFlashCol.value.set(1, 1, 1) });
+  A.pose(0.42, (m, p) => { const q = hump(p); m.y += (S.calm ? 0.2 : 0.75) * q; m.sy *= 1 + 0.12 * q; m.sx *= 1 - 0.06 * q; m.flash = Math.max(m.flash || 0, 0.34 * (1 - p)); }, { delay: 1.02, done: () => A.u.uFlashCol.value.set(1, 1, 1) });
   fx.tween(1, (p) => { A.auraA = 1.15 * p; }, () => { A.auraA = 0; }); setCharged(S, true); A.auraBase = 0; fx.after(1, () => { if (S.charging && !A.dead) A.auraBase = 0.85; });
   fx.emit({ n: 64, tile: [T.glow, T.star4], pos: c, shape: 'shell', r: 1.9, to: c, attract: 15, drag: 2.4, life: [0.5, 0.8], delay: [0, 0.6], size: [0.15, 0.03], color: '#ffffff', color2: k, stagger: 0.5 });
   fx.emit({ n: 40, tile: [T.streak, T.spark], pos: f, shape: 'ring', r: A.W * 0.45, vel: V(0, 3.1, 0), velR: 0.25, stretch: 0.07, life: [0.4, 0.7], delay: [0.15, 0.5], size: [0.15, 0.04], color: '#fff1c4', color2: k, stagger: 0.5 });

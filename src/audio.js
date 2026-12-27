@@ -155,6 +155,9 @@ const CUE = {
   },
   slam: (a, t) => { boom(a, t, 1.05); air(a, t + 0.02, 0.6, { type: 'lowpass', f0: 620, f1: 80, vol: 0.55, rise: 0.02 }); many(5, () => air(a, t + rnd(0.08, 0.4), rnd(0.02, 0.05), { f0: rnd(600, 1900), q: 2, vol: rnd(0.05, 0.14), rise: 0.002 })); },     // 튕겨 올랐다가 땅에 쿵!
   whip: (a, t) => air(a, t, 0.42, { f0: 300, mid: 1500, f1: 520, q: 0.9, vol: 0.32, rise: 0.2 }),                         // 카메라가 휙 돈다
+  dash: (a, t) => { Y.note(a, punch, t, 0.13, { f0: 190, f1: 70, fall: 0.05, vol: 0.2, rise: 0.002 }); air(a, t, 0.36, { f0: 420, mid: 2100, f1: 760, q: 0.9, vol: 0.44, rise: 0.14 }); Y.note(a, punch, t + 0.17, 0.11, { f0: 170, f1: 66, fall: 0.05, vol: 0.11, rise: 0.002 }); },      // 땅을 박차고 휙 달려 나간다
+  jump: (a, t) => { air(a, t, 0.34, { f0: 420, f1: 2200, q: 0.9, vol: 0.62, rise: 0.09 }); note(a, t, 0.18, { f0: 240, f1: 600, type: 'triangle', vol: 0.26, rise: 0.008 }); },      // 훌쩍 뛰어오른다
+  stomp: (a, t) => { boom(a, t, 0.62); air(a, t + 0.02, 0.4, { type: 'lowpass', f0: 700, f1: 90, vol: 0.4, rise: 0.02 }); },      // 높이 뛰었다가 땅을 쿵 찍는다
   land: (a, t, v) => {                                                                                                  // 발판에 쿵 내려선다
     if (v && v.big) { boom(a, t, 0.8); many(4, (i) => note(a, t, 2.2 - i * 0.3, { f0: [294, 440, 587, 880][i], type: 'triangle', vol: 0.09, rise: 0.004 })); return; }
     Y.note(a, punch, t, 0.24, { f0: 210, f1: 62, fall: 0.09, vol: 0.34, rise: 0.002 }); air(a, t, 0.2, { type: 'lowpass', f0: 1500, f1: 200, vol: 0.3 }); many(3, (i) => note(a, t + 0.03 + i * 0.05, 0.4, { f0: [880, 1175, 1568][i], type: 'triangle', vol: 0.06 }));

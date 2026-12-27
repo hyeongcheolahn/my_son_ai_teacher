@@ -137,4 +137,5 @@ export function makeNoiseTexture(size = 256) {
 }
 
 // 깜빡임·강한 흔들림을 줄여야 하는 사용자 설정(기기의 '동작 줄이기')
-export const calmMotion = () => { try { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; } };
+// 부모 화면의 '배틀 움직임: 작게'나 폰의 '동작 줄이기'를 켰는지. 직접 고른 것이 있으면 그것을 따른다
+export const calmMotion = () => { try { const v = localStorage.getItem('battle_motion'); if (v) return v === 'calm'; return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; } };

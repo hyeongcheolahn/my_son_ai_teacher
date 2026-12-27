@@ -176,6 +176,12 @@ export class Game {
       render();
       artBtn.onclick = () => { setArtStyle(artStyle() === 'home' ? 'art' : 'home'); this.scene.restyle(); restyleImages(); render(); sfx.tap(); };
     }
+    const moveBtn = $('motion-toggle');
+    if (moveBtn) {
+      const render = () => { moveBtn.textContent = this.scene.calm ? '🎬 배틀 움직임: 작게 (어지러울 때)' : '🎬 배틀 움직임: 크게'; };
+      render();
+      moveBtn.onclick = () => { const v = !this.scene.calm; try { localStorage.setItem('battle_motion', v ? 'calm' : 'full'); } catch {} this.scene.setCalm(v); render(); sfx.tap(); };
+    }
     on('review-btn', () => this.openReview());
     on('profile-chip', () => { sfx.tap(); location.reload(); }); // 친구 바꾸기(프로필 선택 화면으로)
     on('reset-btn', () => {
