@@ -2,6 +2,8 @@ import { Game } from './game.js';
 import { requireUnlock } from './gate.js';
 import { chooseProfile } from './profile.js';
 import { isIOSBrowserTab } from './exit.js';
+import { chip, linkUrl } from './account.js';
+import * as cloud from './cloud.js';
 import * as storage from './storage.js';
 
 // 항상 최신 버전을 받도록 서비스워커 등록(캐시로 옛 버전이 남는 문제 방지)
@@ -19,14 +21,17 @@ window.addEventListener('pageshow', reopen);
 window.addEventListener('storage', reopen);          // 창 두 개를 나란히 볼 때: 다른 창이 저장하는 순간 알아챈다
 
 window.addEventListener('DOMContentLoaded', () => {
-  // 사파리 창으로 쓰면 한동안 안 썼을 때 저장 데이터가 지워질 수 있어 설치 안내를 띄운다.
-  try { if (isIOSBrowserTab()) document.getElementById('ios-tip')?.classList.remove('hidden'); } catch {}
-  requireUnlock().then(async () => {
+  const link = linkUrl();         // 다른 기기가 보낸 QR·링크로 열었으면 그 NAS 주소
+  requireUnlock(link).then(async (used) => {
     storage.migrateLegacy();      // 예전 단일 세이브 → 기본 프로필로 이전(최초 1회)
-    try { await storage.pullAll(); } catch {} // NAS 동기화(설정돼 있으면) — 실패해도 오프라인 진행
+    if (cloud.me()) cloud.start().catch(() => {});      // 로그인한 기기: 다른 기기에서 한 기록을 가져온다(친구를 고르는 동안 뒤에서)
+    else try { await storage.pullAll(); } catch {}      // 예전 방식(공용 토큰)으로 연결한 기기. 실패해도 오프라인 진행
     storage.testSync().catch(() => {}); // 서버 기능(AI·음성) 사용 가능 여부 확인(캐시)
-    chooseProfile().then(() => {  // 이름 + 캐릭터 선택/생성
-      window.__game = new Game();
+    chooseProfile(used ? '' : link).then(() => {  // 이름 + 캐릭터 선택/생성
+      // 사파리 창으로 쓰면 한동안 안 썼을 때 저장 데이터가 지워질 수 있어 설치 안내를 띄운다. NAS에 로그인했으면 지워져도 돌아오므로 필요 없다
+      try { if (isIOSBrowserTab() && !cloud.live()) document.getElementById('ios-tip')?.classList.remove('hidden'); } catch {}
+      cloud.play(storage.activeProfileId());      // 이제부터 이 친구의 기록은 게임이 쥔다(뒤에서 바꾸지 않는다)
+      window.__game = new Game(); cloud.setBusy(() => window.__game.exit.flying); chip();
     });
   });
 });
