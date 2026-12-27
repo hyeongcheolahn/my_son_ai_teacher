@@ -4,6 +4,8 @@ import { josa } from './creatures.js';
 import { artOf, artUrl, facesRight } from './data/dex.js';
 import { dayKey } from './analytics.js';
 import { sfx, stopUrl } from './audio.js';
+import { exitLine } from './account.js';
+import { live } from './cloud.js';
 import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -68,7 +70,8 @@ export class Exit {
     $('exit-next').innerHTML = !ok || fly ? '' : !b ? '다음에 열면 새 포켓몬이 나타나요!' : b.match ? `다음에 열면 <b>${who}</b>${josa(who, '과', '와').slice(who.length)} 하던 대결부터 이어져요!`
       : b.energy <= 0 ? `다음에 열면 <b>${who}</b>${josa(who, '을', '를').slice(who.length)} 잡는 것부터 이어져요!` : `다음에 열면 <b>${who}</b>${josa(who, '과', '와').slice(who.length)} 싸우던 곳부터 이어져요!`;
     $('exit-stat').innerHTML = `${n ? `<span>오늘 맞힌 문제 <b>${n}</b></span>` : ''}<span>잡은 포켓몬 <b>${got}</b></span>`;
-    $('exit-tip').textContent = !ok ? `${safari ? '사파리' : '브라우저'} 설정에서 ‘쿠키 차단’이 켜져 있거나 저장 공간이 가득 차면 저장할 수 없어요.` : safari ? '다음에도 사파리에서 열어 주세요. 홈 화면 아이콘은 저장 공간이 달라요.' : '';
+    $('exit-tip').textContent = !ok ? `${safari ? '사파리' : '브라우저'} 설정에서 ‘쿠키 차단’이 켜져 있거나 저장 공간이 가득 차면 저장할 수 없어요.` : safari && !live() ? '다음에도 사파리에서 열어 주세요. 홈 화면 아이콘은 저장 공간이 달라요.' : '';      // NAS에 로그인했으면 어디서 열어도 같다
+    if (ok && !fly) exitLine($('exit-cloud')); else $('exit-cloud').className = 'hidden';      // NAS에도 저장(로그인한 기기만)
     if (ok && !fly && !this.told) { this.told = true; sfx.cue('save'); if (!sfx.isMuted()) g.speakTeach('저장했어! 이제 꺼도 돼. 다음에 또 만나!'); }
   }
 }

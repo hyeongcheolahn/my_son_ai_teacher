@@ -3,12 +3,14 @@ import { mathQuestion, qKey } from './mathengine.js';
 import { makeEngine, renderStages } from './stages.js';
 import * as C from './creatures.js';
 import * as storage from './storage.js';
+import { newUid } from './merge.js';
 import { FIND } from './data/items.js';
 import { Bag } from './bag.js';
 import { Swap } from './swap.js';
 import { League, leagueText } from './league.js';
 import { Keep } from './keep.js';
 import { Exit } from './exit.js';
+import { panel } from './account.js';
 import { Skill } from './skill.js';
 import { evoLevel } from './data/moves.js';
 import { Egg } from './egg.js';
@@ -191,7 +193,6 @@ export class Game {
     });
     on('report-offline-btn', () => this.showOfflineReport());
     on('report-ai-btn', () => this.showAiReport());
-    on('sync-save', () => this.saveSyncSettings());
     on('subject-x', () => { sfx.tap(); $('subject-modal').classList.add('hidden'); });
     // 닫기(✕/닫기) 버튼 — 대상이 없어도 안전하게
     document.querySelectorAll('[data-close]').forEach((b) => {
@@ -265,7 +266,7 @@ export class Game {
 
   // ---- 보유/파티 ---------------------------------------------------------
   addOwned(subject, speciesId, makeActive, lv = 1, shiny = false) {
-    const uid = this.state.uidSeq++;
+    const uid = newUid(this.state.owned);      // 다른 기기에서 따로 잡은 포켓몬과 번호가 겹치지 않는다
     this.state.owned.push({ uid, subject, speciesId, lv, xp: 0, ...(shiny ? { shiny: true } : {}) });
     if (shiny) this.markShiny(speciesId);
     this.state.dexSeen[speciesId] = true;
@@ -1360,7 +1361,7 @@ export class Game {
     $('dex-modal').classList.remove('hidden');
   }
 
-  // ---- 학습 리포트 / 동기화 설정 -----------------------------------------
+  // ---- 학습 리포트 / NAS 계정 -----------------------------------------
   _profileName() { const p = storage.getActiveProfile(); return p ? p.name : '아이'; }
   kidName() { const p = storage.getActiveProfile(); return (p && p.name) || '친구'; }      // 문제에 나오는 이름
 
@@ -1376,32 +1377,18 @@ export class Game {
     sfx.tap();
     const out = $('report-out');
     out.classList.remove('hidden');
-    if (!storage.syncOn()) { out.textContent = '먼저 아래 ☁️ NAS 동기화 설정에서 서버 주소를 연결해 주세요.\n(AI 리포트는 NAS 서버가 Claude로 분석해 줍니다.)'; return; }
+    if (!storage.syncOn()) { out.textContent = '먼저 위의 ☁️ 칸에서 NAS에 로그인해 주세요.\n(AI 리포트는 NAS 서버가 Claude로 분석해 줍니다.)'; return; }
     out.textContent = '🤖 AI 선생님이 분석 중이에요… 잠시만요.';
     const a = buildAnalysis(this.state);
     storage.aiReport(this._profileName(), a)
       .then((r) => { out.textContent = (r && r.report) ? r.report : (r && r.error) ? '오류: ' + r.error : '응답을 받지 못했어요.'; })
-      .catch(() => { out.textContent = 'NAS 서버에 연결하지 못했어요. 주소/토큰과 서버 실행 상태를 확인해 주세요.'; });
-  }
-
-  saveSyncSettings() {
-    const url = $('sync-url').value.trim();
-    const token = $('sync-token').value.trim();
-    const status = $('sync-status');
-    storage.setSync(url, token);
-    if (!url) { status.textContent = '동기화 꺼짐(이 기기에만 저장)'; return; }
-    status.textContent = '연결 확인 중…';
-    storage.testSync()
-      .then(() => { status.textContent = '✅ 연결 성공! 다른 기기에서도 같은 주소·토큰을 넣으면 동기화돼요.'; storage.pullAll().then(() => storage.pushProfiles()); })
-      .catch(() => { status.textContent = '❌ 연결 실패. 주소(https)와 토큰, 서버 실행을 확인해 주세요.'; });
+      .catch(() => { out.textContent = 'NAS 서버에 연결하지 못했어요. NAS와 학습 서버가 켜져 있는지 확인해 주세요.'; });
   }
 
   openParent() {
-    // 동기화 설정 입력칸 채우기 + 리포트 출력 영역 초기화
-    const su = $('sync-url'); if (su) su.value = storage.syncUrl();
-    const st = $('sync-token'); if (st) st.value = storage.syncToken();
+    // NAS 계정 칸 그리기 + 리포트 출력 영역 초기화
+    panel($('account-box'));
     const ro = $('report-out'); if (ro) { ro.textContent = ''; ro.classList.add('hidden'); }
-    const ss = $('sync-status'); if (ss) ss.textContent = storage.syncOn() ? '연결됨: ' + storage.syncUrl() : '동기화 꺼짐(이 기기에만 저장)';
     renderStages(this, this.state.currentSubject || 'math');
     $('parent-modal').classList.remove('hidden');
   }
@@ -1754,7 +1741,7 @@ export class Game {
     sfx.tap();
     const out = $('report-out');
     if (out) out.classList.remove('hidden');
-    if (!storage.syncOn()) { if (out) out.textContent = '먼저 아래 ☁️ NAS 동기화 설정에서 서버 주소를 연결해 주세요.\n(주간 리포트는 NAS 서버가 Claude로 분석해 발송해요.)'; return; }
+    if (!storage.syncOn()) { if (out) out.textContent = '먼저 위의 ☁️ 칸에서 NAS에 로그인해 주세요.\n(주간 리포트는 NAS 서버가 Claude로 분석해 발송해요.)'; return; }
     if (out) out.textContent = '📅 주간 리포트를 만드는 중이에요… 잠시만요.';
     storage.weeklyRun()
       .then((r) => {
@@ -1765,7 +1752,7 @@ export class Game {
       })
       .catch((code) => {
         if (!out) return;
-        out.textContent = (code === 404) ? '🤖 NAS 서버를 최신으로 업데이트해 주세요.\n(server.js 교체 후 컨테이너 재시작)' : 'NAS 서버에 연결하지 못했어요. 주소·토큰·서버 실행을 확인해 주세요.';
+        out.textContent = (code === 404) ? '🤖 NAS 서버를 최신으로 업데이트해 주세요.\n(server.js 교체 후 컨테이너 재시작)' : 'NAS 서버에 연결하지 못했어요. NAS와 학습 서버가 켜져 있는지 확인해 주세요.';
       });
   }
 

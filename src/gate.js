@@ -7,6 +7,9 @@
 //   2) 원하는 비밀번호를 입력하면 해시값(긴 글자) 한 줄이 나옵니다.
 //   3) 아래 PASSWORD_HASH 의 따옴표 안 값을 그 해시값으로 교체합니다.
 //   4) 저장 후 커밋/푸시하면 끝.
+// NAS 아이디로 로그인해도 열린다(아이디와 비밀번호를 아는 가족이므로).
+import { openLogin } from './account.js';
+
 const PASSWORD_HASH = '3bd58b042ebdb4bd806aeb3647cd0641a45ad34f8a022c373d958d23d787c5a2';
 
 const STORAGE_KEY = 'mpb_unlocked';
@@ -16,11 +19,11 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// 잠금 해제될 때까지 기다리는 Promise 를 돌려준다.
-export function requireUnlock() {
+// 잠금 해제될 때까지 기다리는 Promise 를 돌려준다. link: 다른 기기가 보낸 링크의 NAS 주소. 여기서 로그인했으면 true
+export function requireUnlock(link = '') {
   // 이미 이 기기에서 올바른 비밀번호로 해제한 적이 있으면 통과.
   if (localStorage.getItem(STORAGE_KEY) === PASSWORD_HASH) {
-    return Promise.resolve();
+    return Promise.resolve(false);
   }
 
   return new Promise((resolve) => {
@@ -35,7 +38,7 @@ export function requireUnlock() {
                autocomplete="off" placeholder="비밀번호" />
         <button id="gate-btn">들어가기</button>
         <div id="gate-error"></div>
-        <button id="gate-sync" type="button">☁️ 동기화 설정</button>
+        <button id="gate-login" type="button">☁️ NAS 아이디로 로그인</button>
       </div>`;
 
     const style = document.createElement('style');
@@ -57,8 +60,7 @@ export function requireUnlock() {
         color:#fff;background:#3b6cff;border:none;border-radius:12px;cursor:pointer;}
       #gate-overlay button:active{transform:scale(.98);}
       #gate-overlay #gate-error{min-height:20px;margin-top:10px;color:#e34;font-size:13px;}
-      #gate-overlay #gate-sync{margin-top:12px;background:none;border:none;color:#9fb3e0;
-        font-size:13px;text-decoration:underline;cursor:pointer;padding:4px;width:auto;}
+      #gate-overlay #gate-login{margin-top:14px;background:#eaf0ff;color:#2f57d8;font-size:15px;padding:12px;}
     `;
 
     document.head.appendChild(style);
@@ -72,10 +74,7 @@ export function requireUnlock() {
     async function tryUnlock() {
       const hash = await sha256(input.value);
       if (hash === PASSWORD_HASH) {
-        localStorage.setItem(STORAGE_KEY, PASSWORD_HASH);
-        overlay.remove();
-        style.remove();
-        resolve();
+        open(false);
       } else {
         errorEl.textContent = '비밀번호가 달라요. 다시 시도해 주세요.';
         input.value = '';
@@ -88,16 +87,15 @@ export function requireUnlock() {
       if (e.key === 'Enter') tryUnlock();
     });
 
-    // 새 기기에서 NAS 동기화를 미리 설정(프로필을 받아오려면 들어가기 전에 필요)
-    overlay.querySelector('#gate-sync').addEventListener('click', () => {
-      const cur = localStorage.getItem('sync_url') || '';
-      const url = prompt('NAS 서버 주소 (https://...)\n비우면 동기화 끄기', cur);
-      if (url === null) return;
-      const token = prompt('앱 토큰(APP_TOKEN)', localStorage.getItem('sync_token') || '') || '';
-      if (url.trim()) localStorage.setItem('sync_url', url.trim().replace(/\/+$/, ''));
-      else localStorage.removeItem('sync_url');
-      localStorage.setItem('sync_token', token.trim());
-      errorEl.textContent = url.trim() ? '동기화 설정 저장됨. 들어가기를 누르면 동기화돼요.' : '동기화를 껐어요.';
-    });
+    function open(byLogin) {
+      localStorage.setItem(STORAGE_KEY, PASSWORD_HASH);
+      overlay.remove();
+      style.remove();
+      resolve(byLogin);
+    }
+
+    const login = () => openLogin({ url: link, onDone: (ok) => { if (ok) open(true); } });
+    overlay.querySelector('#gate-login').addEventListener('click', login);
+    if (link) login();      // 다른 기기에서 보낸 링크: 바로 로그인 창을 연다
   });
 }

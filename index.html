@@ -56,6 +56,9 @@
       <button id="parent-btn" class="icon-btn" title="부모 보기">👨‍👩‍👦</button>
     </header>
 
+    <!-- 다른 기기에서 한 기록이 있을 때 -->
+    <button id="cloud-chip" class="hidden"></button>
+
     <!-- 야생 몬스터 정보 -->
     <div id="enemy-panel" class="mon-panel">
       <span id="enemy-name">??</span>
@@ -227,6 +230,7 @@
         <div id="exit-mons"></div>
         <p id="exit-next"></p>
         <div id="exit-stat"></div>
+        <p id="exit-cloud" class="hidden"></p>
         <div class="exit-acts">
           <button id="exit-stay" class="big-action">▶ 이어서 하기</button>
           <button id="exit-home" class="report-btn">🏠 처음 화면으로</button>
@@ -291,6 +295,8 @@
         <button id="art-toggle" class="report-btn nav-full">🎨 포켓몬 그림: 일러스트</button>
         <button id="motion-toggle" class="report-btn nav-full">🎬 배틀 움직임: 크게</button>
 
+        <div id="account-box" class="acct-panel"></div>
+
         <div class="report-box">
           <div class="report-btns">
             <button id="report-offline-btn" class="report-btn">📊 빠른 리포트</button>
@@ -298,18 +304,11 @@
           </div>
           <button id="weekly-now-btn" class="report-btn nav-full">📅 주간 리포트 지금 보내기</button>
           <pre id="report-out" class="report-out hidden"></pre>
-          <details class="sync-set">
-            <summary>☁️ NAS 동기화 설정</summary>
-            <input id="sync-url" type="url" placeholder="서버 주소 (https://...)" autocomplete="off" />
-            <input id="sync-token" type="text" placeholder="앱 토큰(APP_TOKEN)" autocomplete="off" />
-            <button id="sync-save" class="report-btn">저장 & 연결 테스트</button>
-            <div id="sync-status" class="sync-status"></div>
-          </details>
         </div>
 
         <button id="reset-btn" class="reset-btn">진행도 초기화</button>
         <div class="recover-link"><a href="recover.html">🛟 백업·복구 도구 (백업 받기 / 사라진 진행도 찾기)</a></div>
-        <div class="app-ver">버전 2026-12-27 · v28 (영화처럼 찍는 배틀·달리고 뛰고 날아가는 공격·살아 움직이는 대기 동작·새 기술·색이 다른 포켓몬·포켓몬 알·센 기술 도전·오늘의 미션·포켓몬 돌보기·보스 배틀·생각하는 문제·연타와 총 대미지·입체 그림)</div>
+        <div class="app-ver">버전 2026-12-27 · v29 (NAS 로그인으로 어느 기기에서든 이어 하기·예전 기록으로 되돌리기·영화처럼 찍는 배틀·달리고 뛰고 날아가는 공격·살아 움직이는 대기 동작·새 기술·색이 다른 포켓몬·포켓몬 알·센 기술 도전·오늘의 미션·포켓몬 돌보기·보스 배틀·생각하는 문제·연타와 총 대미지·입체 그림)</div>
         <button class="close-btn" data-close="parent-modal">닫기</button>
       </div>
     </div>
@@ -396,7 +395,7 @@
           <b>📱 부모님께: 진행도를 지키려면 꼭 설치해 주세요</b>
           아이폰 사파리는 한동안 안 쓴 사이트의 저장 데이터를 지울 수 있어요.<br>
           사파리 아래 <b>공유 버튼(⬆️)</b> → <b>'홈 화면에 추가'</b> → 앞으로는 <b>홈 화면 아이콘</b>으로 열어 주세요.
-          <div class="ios-tip-sub">※ 홈 화면 앱은 사파리와 저장 공간이 따로예요. 설치 후엔 아이콘으로만 열어야 진행도가 이어져요.</div>
+          <div class="ios-tip-sub">※ 홈 화면 앱은 사파리와 저장 공간이 따로예요. 설치 후엔 아이콘으로만 열어야 진행도가 이어져요.<br>※ 집에 NAS가 있으면 처음 화면의 <b>☁️ 다른 기기에서 하던 것 이어 하기</b>로 로그인하세요. 기록이 NAS에도 남아서 지워지지 않아요.</div>
         </div>
       </div>
     </div>

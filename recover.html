@@ -64,7 +64,7 @@
   <h2>2단계 · 발견된 데이터</h2>
   <div id="out"></div>
 
-  <h2>3단계 · 동기화 상태</h2>
+  <h2>3단계 · NAS 연결 상태</h2>
   <div id="sync"></div>
 
   <p class="note" style="margin-top:24px">
@@ -136,7 +136,7 @@ function render() {
       <p class="note">확인해 볼 것:<br>
       • 아이가 쓰던 <b>같은 기기 · 같은 브라우저</b>인가요? (사파리/크롬 다름, 시크릿 모드는 저장 안 됨)<br>
       • 브라우저 설정에서 쿠키/사이트 데이터를 지우지 않았나요?<br>
-      • NAS 동기화를 쓰셨다면, 게임의 부모 보기에서 서버 주소·토큰을 다시 넣으면 서버에서 받아옵니다.</p></div>`;
+      • NAS 계정을 만들어 두었다면, 게임을 열고 <b>☁️ 로그인</b>만 하면 기록이 모두 돌아와요.</p></div>`;
   } else {
     const rows = keys.map(k => {
       const id = k === LEGACY_SAVE ? null : k.slice(SAVE_PREFIX.length);
@@ -202,6 +202,8 @@ function restore(r) {
   }
 
   pj.activeId = targetId;
+  // 다른 NAS 계정의 친구였거나 다른 기기에서 지운 친구여도, 되살리면 지금 계정에서 보인다(게임을 열면 올라간다)
+  for (const p of pj.profiles) if (p.id === targetId) { delete p.acct; delete p.far; }
   writeProfiles(pj);
   // 저장 시각을 '지금'으로 올려, NAS의 옛 데이터가 이걸 덮어쓰지 못하게 보호
   localStorage.setItem(SAVE_PREFIX + targetId + '::u', String(Date.now()));
@@ -210,33 +212,45 @@ function restore(r) {
   render();
 }
 
+// NAS에 로그인한 기기인지(src/cloud.js가 적어 둔다)
+function account() { try { const a = JSON.parse(localStorage.getItem('cloud_me')); return a && a.uid ? a : null; } catch { return null; } }
+
 function renderSync() {
-  const url = localStorage.getItem('sync_url') || '';
+  const url = localStorage.getItem('sync_url') || '', me = account();
   const box = $('sync');
+  if (me) {
+    box.innerHTML = `<div class="card"><p class="note">☁️ NAS 계정 <b class="ok">${esc(me.id)}</b> 로그인됨<br>서버: ${esc(url)}</p>
+      <p class="note">여기서 되살린 기록은 게임을 열면 NAS에도 올라가고, 다른 기기에서도 보여요.
+      그 전에 NAS에 있던 기록은 지워지지 않고 따로 남아요(게임의 부모 보기 → <b>예전 기록으로</b>).</p></div>`;
+    return;
+  }
   if (!url) {
-    box.innerHTML = `<div class="card"><p class="note">NAS 동기화 <b>꺼져 있음</b> — 데이터는 이 브라우저에만 저장됩니다.
-      그래서 다른 기기/브라우저에서는 진행도가 보이지 않아요.</p></div>`;
+    box.innerHTML = `<div class="card"><p class="note">NAS에 연결되어 <b>있지 않아요</b> — 데이터는 이 브라우저에만 저장됩니다.
+      그래서 다른 기기/브라우저에서는 진행도가 보이지 않아요. 게임에서 <b>☁️ 로그인</b>하면 어디서든 이어서 할 수 있어요.</p></div>`;
     return;
   }
   box.innerHTML = `<div class="card">
-    <p class="note">NAS 동기화 <b class="ok">켜져 있음</b><br>서버: ${esc(url)}</p>
+    <p class="note">예전 방식의 NAS 연결 <b class="ok">켜져 있음</b><br>서버: ${esc(url)}</p>
     <p class="note">⚠️ 서버에 더 최근 시각으로 기록된 데이터가 있으면, 게임을 열 때 이 기기 데이터를 덮어쓸 수 있어요.
-      방금 복원했다면 아래로 동기화를 잠시 꺼 두고 게임을 확인한 뒤, 부모 보기에서 다시 켜는 것이 안전합니다.</p>
-    <button class="warn full" id="syncoff">⏸ 동기화 잠시 끄기 (주소는 아래에 적어두세요)</button>
+      게임의 부모 보기에서 <b>로그인</b>으로 바꾸면 덮어쓰지 않고 합쳐져요.</p>
+    <button class="warn full" id="syncoff">⏸ 예전 연결 끄기 (주소는 아래에 적어두세요)</button>
   </div>`;
   $('syncoff').onclick = () => {
-    if (!confirm('동기화를 끌까요?\n서버 주소: ' + url + '\n\n(나중에 게임의 부모 보기 → NAS 동기화 설정에서 다시 넣을 수 있어요)')) return;
-    localStorage.removeItem('sync_url');
-    toast('동기화를 껐어요. 서버 주소: ' + url);
+    if (!confirm('예전 방식의 연결을 끌까요?\n서버 주소: ' + url + '\n\n(나중에 게임에서 ☁️ 로그인으로 다시 연결할 수 있어요)')) return;
+    localStorage.setItem('cloud_url', url); localStorage.removeItem('sync_url');
+    toast('연결을 껐어요. 서버 주소: ' + url);
     renderSync();
   };
 }
+
+// 백업에 넣지 않는 것: 로그인 열쇠(파일을 가진 사람이 로그인할 수 있으므로)와 이 기기에서만 뜻이 있는 맞춤 표시
+const skipKey = (k) => (k.startsWith('cloud') && k !== 'cloud_url') || (!!account() && (k === 'sync_token' || k === 'sync_url'));
 
 $('backup').onclick = () => {
   const dump = {};
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k) dump[k] = localStorage.getItem(k);
+    if (k && !skipKey(k)) dump[k] = localStorage.getItem(k);
   }
   const blob = new Blob([JSON.stringify({ savedAt: new Date().toISOString(), data: dump }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -254,7 +268,7 @@ $('backup').onclick = () => {
 // 원칙: 지금 있는 데이터를 함부로 지우지 않는다.
 //  · 세이브: 이 브라우저에 없으면 가져오고, 둘 다 있으면 '진도가 더 많은 쪽'을 남긴다.
 //  · 프로필: 합친다(id 기준). 설정값(동기화/잠금해제/소리)은 비어 있을 때만 채운다.
-const SETTING_KEYS = ['sync_url', 'sync_token', 'mpb_unlocked', 'sfx_muted'];
+const SETTING_KEYS = ['sync_url', 'sync_token', 'cloud_url', 'mpb_unlocked', 'sfx_muted'];
 function progressOf(raw) {
   try { const d = JSON.parse(raw); return (d.totalCorrect || 0) + (Array.isArray(d.owned) ? d.owned.length * 10 : 0); }
   catch { return -1; }
@@ -293,7 +307,7 @@ $('importfile').onchange = async (e) => {
   const pj = readProfiles();
   pj.profiles = Array.isArray(pj.profiles) ? pj.profiles : [];
   const have = new Set(pj.profiles.map(p => p.id));
-  for (const p of bprofiles) if (p && p.id && !have.has(p.id)) { pj.profiles.push(p); have.add(p.id); }
+  for (const p of bprofiles) if (p && p.id && !have.has(p.id)) { pj.profiles.push({ id: p.id, name: p.name, avatar: p.avatar }); have.add(p.id); }      // 어느 NAS 계정의 것이었는지는 옮기지 않는다
   let best = null, bestScore = -1;
   for (const p of pj.profiles) {
     const sc = progressOf(localStorage.getItem(SAVE_PREFIX + p.id) || 'null');
@@ -302,7 +316,7 @@ $('importfile').onchange = async (e) => {
   if (best) pj.activeId = best;
   writeProfiles(pj);
 
-  for (const k of SETTING_KEYS) if (data[k] != null && localStorage.getItem(k) == null) localStorage.setItem(k, String(data[k]));
+  for (const k of SETTING_KEYS) if (data[k] != null && localStorage.getItem(k) == null && !(account() && k.startsWith('sync_'))) localStorage.setItem(k, String(data[k]));
 
   toast(`불러왔어요! 새로 ${added}개 · 교체 ${replaced}개 · 유지 ${kept}개. 게임으로 돌아가 친구를 고르세요.`);
   render();

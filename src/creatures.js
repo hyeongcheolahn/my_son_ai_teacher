@@ -241,6 +241,12 @@ export function evolveDef(subject, id) {
   return getCreatureDef(subject, d.evolvesToId);
 }
 
+// 진화 가족의 첫 번째 종(라이츄 → 피츄). 두 기기의 기록을 합칠 때 '같은 포켓몬인지' 알아보는 데 쓴다
+export function familyRoot(subject, id) {
+  const all = subject === 'egg' ? [...EGG_DEFS.values()] : (REGIONS[subject] || { wild: [] }).wild; let at = id;
+  for (let i = 0; i < 4; i++) { const p = all.find((e) => e.evolvesToId === at); if (!p) break; at = p.id; } return at;
+}
+
 // 도감용: 그 지방 전체(야생 + 전설). 랜덤 모드는 모든 지방을 합친다.
 export function allDexDefs(subject) {
   const cs = creatureSubject(subject); // 한글 등 별칭 과목은 빌려 쓰는 지방의 도감을 보여준다

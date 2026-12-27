@@ -11,7 +11,7 @@ const DEFAULT = () => ({
   activeUid: null,             // 출전 중인 개체 uid
   leadUid: null,               // 배틀 중에 교체했을 때, 배틀이 끝나면 돌아올 개체 uid
   battle: {},                  // { subject: 싸우던 배틀 } — 다시 열면 이어서 한다(keep.js)
-  uidSeq: 1,
+  uidSeq: 1,                   // 예전 방식의 포켓몬 번호(1, 2, 3 …). 지금은 merge.js의 newUid가 겹치지 않는 번호를 만든다
   dexSeen: {},                 // { speciesId: true }
   dexCaught: {},               // { speciesId: count }
   graduated: {},               // { subject: true } — 졸업(전설 격파) 여부
@@ -38,10 +38,19 @@ function readProfiles() {
 }
 function writeProfiles(p) {
   try { localStorage.setItem(PROFILES_KEY, JSON.stringify(p)); setLocalU(PROFILES_KEY, Date.now()); } catch {}
-  pushProfiles();
+  if (legacy()) pushProfiles();
 }
 
-export function listProfiles() { return readProfiles().profiles; }
+// NAS 계정(로그인)과 기록 맞추기는 cloud.js가 한다. 여기서는 누가 로그인했는지만 보고, 저장할 때마다 알려 준다.
+//   프로필에는 { acct: 어느 계정의 것, at: 만들거나 고친 때 }가 함께 붙는다. acct가 없으면 아직 어느 계정에도 올리지 않은 프로필이다.
+export function account() { try { const a = JSON.parse(localStorage.getItem('cloud_me')); return a && a.uid ? a : null; } catch { return null; } }
+const noop = () => {};
+let _link = { saved: noop, made: noop, gone: noop };
+export function link(fns) { _link = { ..._link, ...fns }; }
+// 다른 계정의 프로필은 보이지 않는다(지우지는 않는다)
+export function listProfiles() { const me = account(); return readProfiles().profiles.filter((p) => !me || !p.acct || p.acct === me.uid); }
+export function allProfiles() { return readProfiles().profiles; }
+export function editProfiles(fn) { const p = readProfiles(), l = fn(p.profiles); if (l) p.profiles = l; if (!p.profiles.some((x) => x.id === p.activeId)) p.activeId = p.profiles[0] ? p.profiles[0].id : null; writeProfiles(p); }
 // 이 창이 열고 있는 프로필. 게임을 시작할 때 정해지고 바뀌지 않는다
 // (다른 창에서 다른 아이를 골라도, 이 창의 기록이 그 아이 자리에 저장되지 않게).
 let _id = null;
@@ -54,17 +63,17 @@ export function getActiveProfile() {
 export function createProfile(name, avatar) {
   const p = readProfiles();
   const id = 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1000);
-  const profile = { id, name: (name || '친구').slice(0, 12), avatar: avatar || '🦊' };
+  const me = account(), profile = { id, name: (name || '친구').slice(0, 12), avatar: avatar || '🦊', at: Date.now(), ...(me ? { acct: me.uid } : {}) };
   p.profiles.push(profile);
   p.activeId = id;
-  writeProfiles(p);
+  writeProfiles(p); _link.made(id);
   return profile;
 }
 
 export function updateProfile(id, patch) {
   const p = readProfiles();
   const prof = p.profiles.find((x) => x.id === id);
-  if (prof) { Object.assign(prof, patch); writeProfiles(p); }
+  if (prof) { Object.assign(prof, patch, { at: Date.now() }); writeProfiles(p); _link.made(id); }
 }
 
 export function setActiveProfile(id) {
@@ -75,9 +84,9 @@ export function setActiveProfile(id) {
 export function deleteProfile(id) {
   const p = readProfiles();
   p.profiles = p.profiles.filter((x) => x.id !== id);
-  try { localStorage.removeItem(SAVE_PREFIX + id); } catch {}
+  try { localStorage.removeItem(SAVE_PREFIX + id); localStorage.removeItem(SAVE_PREFIX + id + '::u'); } catch {}
   if (p.activeId === id) p.activeId = p.profiles[0] ? p.profiles[0].id : null;
-  writeProfiles(p);
+  writeProfiles(p); _link.gone(id);
 }
 
 // 프로필 도입 전 단일 세이브가 있으면 기본 프로필로 옮긴다(최초 1회).
@@ -115,6 +124,16 @@ function read() {
   }
 }
 
+// 프로필 하나의 저장을 통째로 읽고 쓰기(cloud.js가 기록을 맞출 때 쓴다)
+export function readSave(id) { try { const raw = localStorage.getItem(SAVE_PREFIX + id); return raw ? { data: JSON.parse(raw), u: localU(SAVE_PREFIX + id) } : null; } catch { return null; } }
+export function writeSave(id, data) { if (!put(SAVE_PREFIX + id, JSON.stringify(data))) return false; stamp(SAVE_PREFIX + id); return true; }
+export function saveAt(id) { return localU(SAVE_PREFIX + id); }
+// 저장 공간이 모자라면 기록 맞추기에 쓰는 사본부터 비우고 다시 쓴다(진도가 먼저다)
+function put(key, text) {
+  try { localStorage.setItem(key, text); return true; } catch { /* 가득 참 */ }
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith('cloud-base::')) localStorage.removeItem(k); localStorage.setItem(key, text); return true; } catch { return false; }
+}
+
 let _pushT = null;
 // 이 창은 이제 저장하지 않는다(곧 다시 열린다)
 export function shut() { _shut = true; clearTimeout(_pushT); }
@@ -133,8 +152,8 @@ export function saveLocal(state) {
   if (_shut) return;
   if (outdated()) { shut(); location.reload(); return; }      // 다른 창이 더 나중에 저장했다 → 덮어쓰지 않고 새 기록으로 다시 연다
   try { if (_before) _before(); } catch (e) { console.error('배틀 적기 오류(무시):', e); }
-  try { localStorage.setItem(saveKey(), JSON.stringify(state)); setLocalU(saveKey(), Date.now()); } catch {}
-  _seen = localU(saveKey());
+  try { if (put(saveKey(), JSON.stringify(state))) stamp(saveKey()); } catch {}
+  _seen = localU(saveKey()); if (_id) _link.saved(_id, false);
 }
 
 // 나가기 전에: 바로 저장하고(서버에도 곧바로), 정말 저장됐는지 다시 읽어 확인한다.
@@ -148,10 +167,11 @@ export function outdated() { const u = localU(saveKey()); return !!_id && u > 0 
 
 export function save(state, wait = 1200) {
   if (_shut) return;
-  saveLocal(state); if (_shut) return;
+  saveLocal(state); if (_shut) return; if (_id) _link.saved(_id, true);
+  // 여기부터는 예전 방식(공용 토큰)으로 연결한 기기만.
   // ⚠️ 서버에서 한 번이라도 '성공적으로 받아온 뒤'에만 올린다.
   // (받아오기가 실패한 상태에서 올리면, 다른 기기의 최신 진도를 날릴 수 있다)
-  if (syncOn() && _pullOk) {
+  if (legacy() && _pullOk) {
     clearTimeout(_pushT);
     const id = activeProfileId();
     _pushT = setTimeout(() => pushSaveId(id, state, localU(SAVE_PREFIX + id)), wait);
@@ -169,17 +189,20 @@ export function reset() {
   fresh.dexCaught = cur.dexCaught || {};
   for (const k of ['items', 'itemsFound', 'bagSeen', 'dexShiny', 'shinyWait', 'egg', 'eggRest', 'hatched']) if (cur[k] != null) fresh[k] = cur[k];   // 가방, 색이 다른 포켓몬 기록, 포켓몬 알 유지
   for (const [k, b] of Object.entries(cur.battle || {})) if (b && b.caught) fresh.battle[k] = { ...b, graduation: false };   // 볼에 들어갔는데 아직 데려오지 않은 포켓몬도 유지
-  try { localStorage.setItem(saveKey(), JSON.stringify(fresh)); setLocalU(saveKey(), Date.now()); } catch {}
-  const id = activeProfileId();
-  if (syncOn() && id) pushSaveId(id, fresh, Date.now());
+  try { localStorage.setItem(saveKey(), JSON.stringify(fresh)); stamp(saveKey()); } catch {}
+  const id = activeProfileId(); if (id) _link.saved(id, true);
+  if (legacy() && id) pushSaveId(id, fresh, Date.now());
   return fresh;
 }
 
-// ---- NAS 동기화 (선택) ----------------------------------------------------
+// ---- NAS 서버 (선택) ------------------------------------------------------
+// 주소(sync_url)와 열쇠(sync_token). 로그인했으면 로그인 열쇠, 예전 방식이면 공용 토큰이다. AI 리포트·설명·음성은 둘 다 이 두 값으로 부른다.
 const URL_KEY = 'sync_url', TOK_KEY = 'sync_token';
 export function syncUrl() { try { return localStorage.getItem(URL_KEY) || ''; } catch { return ''; } }
 export function syncToken() { try { return localStorage.getItem(TOK_KEY) || ''; } catch { return ''; } }
 export function syncOn() { return !!syncUrl(); }
+// 로그인 없이 공용 토큰으로 연결해 둔 기기: 아래 pushProfiles·pushSaveId·pullAll은 이 기기에서만 일한다
+export function legacy() { return syncOn() && !account(); }
 export function setSync(url, token) {
   try {
     if (url) localStorage.setItem(URL_KEY, String(url).trim().replace(/\/+$/, ''));
@@ -189,6 +212,7 @@ export function setSync(url, token) {
 }
 function localU(key) { try { return +localStorage.getItem(key + '::u') || 0; } catch { return 0; } }
 function setLocalU(key, v) { try { localStorage.setItem(key + '::u', String(v || Date.now())); } catch {} }
+function stamp(key) { setLocalU(key, Math.max(Date.now(), localU(key) + 1)); }      // 저장한 시각. 저장할 때마다 반드시 커진다(cloud.js가 '그 뒤로 바뀌었는지'를 이것으로 안다)
 
 function api(method, pathname, bodyObj) {
   const base = syncUrl(); if (!base) return Promise.reject('no-url');
@@ -202,18 +226,18 @@ function api(method, pathname, bodyObj) {
 }
 
 export function pushProfiles() {
-  if (!syncOn()) return Promise.resolve();
+  if (!legacy()) return Promise.resolve();
   const p = readProfiles();
   return api('PUT', '/api/profiles', { profiles: p.profiles, activeId: p.activeId, updatedAt: localU(PROFILES_KEY) }).catch(() => {});
 }
 function pushSaveId(id, data, u) {
-  if (!syncOn() || !id) return Promise.resolve();
+  if (!legacy() || !id) return Promise.resolve();
   return api('PUT', '/api/save?id=' + encodeURIComponent(id), { data, updatedAt: u || Date.now() }).catch(() => {});
 }
 
 // 시작 시 1회: 서버가 더 최신이면 받아오고, 서버가 비어 있으면 올린다.
 export async function pullAll() {
-  if (!syncOn()) return;
+  if (!legacy()) return;
   try {
     const sp = await api('GET', '/api/profiles');
     _pullOk = true; // 서버와 통신 성공 → 이제부터 올리기 허용
