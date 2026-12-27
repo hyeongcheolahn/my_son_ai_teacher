@@ -3,6 +3,7 @@
 //   mine   이 기기의 기록 / theirs  NAS의 기록
 // 원칙: 한쪽만 바뀐 칸은 바뀐 쪽을 쓰고, 둘 다 바뀐 칸은 두 기기에서 한 일을 모두 남긴다(맞힌 문제 +3과 +5 → +8).
 //       base를 모르면 더할 수 없다(같은 것을 두 번 셀 수 있다) → 큰 쪽을 남긴다. 포켓몬은 어떤 경우에도 사라지지 않는다.
+import { bar, FIRST_TICKETS, ready } from './mastery.js';
 const own = (o, k) => (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
 const arr = (l) => (Array.isArray(l) ? l : []);
@@ -26,6 +27,7 @@ const three = (b, a, t, both) => (eq(a, b) ? t : eq(t, b) ? a : both());
 // 이름표마다 하나씩(업적·도감 …). 한쪽에서 지운 것은 지운다(진도 초기화)
 function each(b, a, t, both) { const out = {}; for (const k of keysOf(t, a)) { const x = own(b, k), y = own(a, k), z = own(t, k), v = three(x, y, z, () => (y === undefined ? z : z === undefined ? y : both(x, y, z))); if (v !== undefined) out[k] = v; } return out; }
 const dayNo = (d) => Math.round(Date.parse(d) / 864e5);
+const yes = () => true;
 const later = (a, t, k) => ((own(a, k) || '') > (own(t, k) || '') ? a : t);
 
 /** opt: { newer: 'mine'|'theirs' 더 나중에 논 쪽, root(과목, 종): 진화 가족의 첫 종, need(lv): 다음 레벨까지 경험치, full: 한 단계에 필요한 정답 수, now } → { data, moved: 번호를 바꾼 포켓몬 수 } */
@@ -48,7 +50,7 @@ export function merge(base, mine, theirs, opt = {}) {
   // ---- 포켓몬 한 마리: 두 기기에서 얻은 경험치를 모두 더하고, 모습(진화·변신)은 더 자란 쪽 ----
   const total = (o) => { let n = num(o.xp); for (let l = 1; l < o.lv; l++) n += need(l); return n; };
   function mon(b, a, t) {
-    const y = total(a), z = total(t), hi = y > z ? a : t, look = (o) => [o.speciesId, o.form, o.tera], [speciesId, form, tera] = b ? three(look(b), look(a), look(t), () => look(hi)) : look(hi), out = { ...(hi === a ? t : a), ...hi, speciesId, form, tera, shiny: a.shiny || t.shiny };
+    const y = total(a), z = total(t), grown = (o) => root(o.subject, o.speciesId) !== o.speciesId, hi = y !== z ? (y > z ? a : t) : grown(a) !== grown(t) ? (grown(a) ? a : t) : pick(a, t), look = (o) => [o.speciesId, o.form, o.tera], [speciesId, form, tera] = b ? three(look(b), look(a), look(t), () => look(hi)) : look(hi), out = { ...(hi === a ? t : a), ...hi, speciesId, form, tera, shiny: a.shiny || t.shiny };
     let n = b ? Math.max(y, z, y + z - total(b)) : Math.max(y, z), lv = 1; while (n >= need(lv)) n -= need(lv++); out.lv = lv; out.xp = n;
     if (a.heart || t.heart) out.heart = Math.min(100, b ? add(b.heart, a.heart, t.heart) : Math.max(num(a.heart), num(t.heart)));
     if (a.care && t.care) out.care = a.care.d === t.care.d ? { d: a.care.d, p: Math.max(num(a.care.p), num(t.care.p)), e: Math.max(num(a.care.e), num(t.care.e)) } : later(a.care, t.care, 'd');
@@ -61,14 +63,30 @@ export function merge(base, mine, theirs, opt = {}) {
 
   // ---- 과목 진도 ----
   const skill = (b, a, t) => {
-    const x = over(a, t), was = num(own(b, 'levelCorrect')), up = num(a.levelCorrect) >= was && num(t.levelCorrect) >= was; for (const k of ['attempts', 'correct', 'totalTime']) x[k] = add(own(b, k), a[k], t[k]);
-    x.mastered = known ? three(!!own(b, 'mastered'), !!a.mastered, !!t.mastered, () => true) : !!(a.mastered || t.mastered);
-    x.levelCorrect = Math.min(full, !known ? Math.max(num(a.levelCorrect), num(t.levelCorrect)) : up ? add(was, a.levelCorrect, t.levelCorrect) : num(pick(a, t).levelCorrect));      // 줄었으면 시험에 떨어졌거나 어른이 단계를 바꾼 것 → 나중에 논 쪽
-    if (x.examPending || (!x.mastered && x.levelCorrect >= full)) x.examPending = !x.mastered && x.levelCorrect >= full; return x;
+    const x = over(a, t), was = (k) => num(own(b, k)), down = (k) => num(a[k]) < was(k) || num(t[k]) < was(k), grow = (k, max = Infinity) => Math.min(max, !known ? Math.max(num(a[k]), num(t[k])) : down(k) ? num(pick(a, t)[k]) : add(was(k), a[k], t[k])); for (const k of ['attempts', 'correct', 'totalTime']) x[k] = add(was(k), a[k], t[k]);
+    x.mastered = known ? three(!!own(b, 'mastered'), !!a.mastered, !!t.mastered, () => true) : !!(a.mastered || t.mastered); x.levelCorrect = grow('levelCorrect', full);      // 줄었으면 도전에 졌거나 어른이 단계를 바꾼 것 → 나중에 논 쪽
+    if (a.m == null || t.m == null) { if (x.examPending || (!x.mastered && x.levelCorrect >= full)) x.examPending = !x.mastered && x.levelCorrect >= full; return x; }      // 한쪽이 예전 앱의 기록(엔진이 열 때 능숙도를 채운다)
+    // 능숙도(mastery.js): 두 기기에서 오른 만큼을 합친다
+    x.m = Math.round(grow('m', 100) * 10) / 10; x.r1 = grow('r1'); x.r3 = grow('r3'); x.top = Math.min(100, Math.max(x.m, known && down('top') ? num(pick(a, t).top) : Math.max(num(a.top), num(t.top))));
+    if (a.f || t.f) { const f = each(own(b, 'f'), a.f, t.f, (p, y, z) => [0, 1].map((i) => Math.round(add(p && p[i], y[i], z[i]) * 10) / 10)), late = Object.keys(obj(pick(a, t).f)); x.f = Object.fromEntries([...Object.keys(f).filter((k) => !late.includes(k)), ...late.filter((k) => own(f, k))].slice(-14).map((k) => [k, f[k]])); }      // 오래된 유형부터 버린다
+    if (a.rv || t.rv) x.rv = three(own(b, 'rv'), a.rv, t.rv, () => (a.rv && t.rv ? (num(a.rv.due) * 100 + num(a.rv.n) > num(t.rv.due) * 100 + num(t.rv.n) ? a.rv : t.rv) : a.rv || t.rv)); for (const k of ['les', 'last']) if (a[k] || t[k]) x[k] = Math.max(num(a[k]), num(t[k]));
+    x.examPending = !x.mastered && ((known ? three(!!own(b, 'examPending'), !!a.examPending, !!t.examPending, () => true) : !!(a.examPending || t.examPending)) || ready(x)); x.levelCorrect = x.mastered ? full : Math.floor(full * bar(x)); return x;
   };
   const study = (b, a, t) => {
-    const x = over(a, t), top = () => Math.max(num(a.current), num(t.current)); x.current = known && b ? three(num(b.current), num(a.current), num(t.current), top) : top(); x.skills = each(own(b, 'skills'), a.skills, t.skills, skill);
-    if (a.seen || t.seen) x.seen = [...arr(pick(t, a).seen), ...arr(pick(a, t).seen)].filter((v, i, l) => l.lastIndexOf(v) === i).slice(-SEEN); return x;
+    const top = () => Math.max(num(a.current), num(t.current)), cur = known && b ? three(num(b.current), num(a.current), num(t.current), top) : top(), flat = own(a, 'levelCorrect') != null || own(t, 'levelCorrect') != null, on = [a, t].filter((o) => num(o.current) === cur);
+    let x = over(a, t); if (!flat) x.skills = each(own(b, 'skills'), a.skills, t.skills, skill);
+    else {      // 랜덤 모드는 단계마다가 아니라 지금 단계의 기록 하나뿐이다: 같은 단계에 있으면 합치고, 다르면 그 단계에 있는 쪽을 따른다
+      const sum = Object.fromEntries(['attempts', 'correct', 'totalTime'].map((k) => [k, add(own(b, k), a[k], t[k])])); x = on.length === 2 ? skill(b && num(b.current) === cur ? b : { ...sum, attempts: num(own(b, 'attempts')), correct: num(own(b, 'correct')), totalTime: num(own(b, 'totalTime')) }, a, t) : { ...(on[0] || pick(a, t)), ...sum };
+    }
+    x.current = cur; if (a.seen || t.seen) x.seen = [...arr(pick(t, a).seen), ...arr(pick(a, t).seen)].filter((v, i, l) => l.lastIndexOf(v) === i).slice(-SEEN); return x;
+  };
+  // 공부방(study.js): 도전권은 더하고, 도장·수업은 모두 남기고, 오늘의 공부는 같은 차림이면 해낸 것을 합친다
+  const room = (b, a, t) => {
+    if (!a || !t) return a || t; const plan = (o) => [own(o, 'day'), own(o, 'plan')], did = (o) => arr(o.plan).filter((x) => x.ok).length, id = (x) => [x.k, x.s, x.u, JSON.stringify(x.f)].join('|');
+    const R = { tickets: (x, y, z) => add(x ?? FIRST_TICKETS, y, z), stamps: (x, y, z) => each(known ? x : {}, y, z, yes), min: counts, lessons: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => ({ ...over(q, r), n: add(own(p, 'n'), q.n, r.n), s: Math.max(num(q.s), num(r.s)) })), place: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => pick(q, r)) };
+    const x = {}; for (const k of keysOf(t, a)) { const [p, q, r] = [own(b, k), own(a, k), own(t, k)], v = q === undefined || r === undefined ? (known && p !== undefined ? three(p, q, r, () => q ?? r) : q ?? r) : three(known ? p : NaN, q, r, () => (own(R, k) ? R[k](p, q, r) : pick(q, r))); if (v !== undefined) x[k] = v; }
+    const [day, list] = three(known ? plan(b) : NaN, plan(a), plan(t), () => { if (a.day !== t.day) return plan(later(a, t, 'day')); const la = arr(a.plan), lt = arr(t.plan); return la.length === lt.length && la.every((y, i) => id(y) === id(lt[i])) ? [a.day, la.map((y, i) => (y.ok || lt[i].ok ? { ...y, ok: 1 } : y))] : plan(did(a) === did(t) ? pick(a, t) : did(a) > did(t) ? a : t); });
+    if (day !== undefined) x.day = day; else delete x.day; if (list !== undefined) x.plan = list; else delete x.plan; return x;
   };
 
   // ---- 리그·보스·알·미션 ----
@@ -97,9 +115,9 @@ export function merge(base, mine, theirs, opt = {}) {
   function review() { const by = (l) => Object.fromEntries(arr(l).filter(Boolean).map((r) => [r.key, r])); return Object.values(each(known ? by(B.review) : {}, by(A.review), by(T.review), (b, a, t) => pick(a, t))).slice(-REVIEW); }
 
   // ---- 칸마다 ----
-  const yes = () => true, most = (b, a, t) => Math.max(num(a), num(t)), same = (v) => (k) => v(own(B, k), own(A, k), own(T, k)), map = (both) => same((b, a, t) => (a === undefined && t === undefined ? undefined : each(known ? b : {}, a, t, both)));
+  const most = (b, a, t) => Math.max(num(a), num(t)), same = (v) => (k) => v(own(B, k), own(A, k), own(T, k)), map = (both) => same((b, a, t) => (a === undefined && t === undefined ? undefined : each(known ? b : {}, a, t, both)));
   const RULES = {
-    log, review, owned, uidSeq: same(most), subjects: map(study), league: map(league), battle: map((b, a, t) => pick(a, t)), mission: same(mission), egg: same(egg),
+    log, review, owned, uidSeq: same(most), subjects: map(study), league: map(league), battle: map((b, a, t) => pick(a, t)), mission: same(mission), egg: same(egg), study: same(room),
     boss: same((b, a, t) => (a && t ? { ...over(a, t), n: add(own(b, 'n'), a.n, t.n), wins: counts(own(b, 'wins'), obj(a.wins), obj(t.wins)) } : a || t)),
     achievements: map((b, a, t) => Math.min(a, t)), items: same((b, a, t) => (known && b === undefined && a && t ? each({}, a, t, most) : counts(b, a, t))),      // base에 가방이 아직 없었으면 두 기기가 시작 선물을 따로 받은 것이다
     achSeen: same(most), bagSeen: same((b, a, t) => (a === undefined && t === undefined ? undefined : most(b, a, t))), careDay: same((b, a, t) => (String(a || '') > String(t || '') ? a : t)),

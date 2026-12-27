@@ -58,6 +58,7 @@ export class Keep {
     if (!def || def.id !== id || (foe.graduation && !g.graduating())) return null;
     if (foe.shiny) def = { ...def, shiny: true };
     if (foe.boss) { const b = g.boss.restore(foe.boss, uid); if (!b) return null; foe.boss = b.boss; uid = b.uid; def = { ...def, boss: true }; }
+    if (foe.alpha) { if (!(foe.alpha.i >= 0) || (!foe.caught && !g.alpha.can(foe.alpha.i))) return null; def = g.alpha.dress(def); }      // 다른 기기에서 이미 통과한 단원이면 새 배틀로
     if (!isQ(foe.q)) foe.q = null;
     return { foe: { ...foe, at, def }, match: m, uid, lead, hp: num(hp) ? hp : 100, rest: Array.isArray(rest) ? rest.filter(Array.isArray) : [], combo: num(combo) ? combo : 0 };
   }

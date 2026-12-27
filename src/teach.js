@@ -6,17 +6,28 @@
 //
 // 글 안에서 *굵게*, [[정답]] 표시를 쓴다. 읽어 주는 말(speak)은 같은 글에서 자동으로 만든다.
 import { jo, boxed } from './mathq.js';
+import { stack, pics } from './viz.js';
+import { eun } from './unitkit.js';
 
 const COLORS = ['#3b9eff', '#ff6b35'];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const md = (s) => esc(s).replace(/\[\[(.+?)\]\]/g, '<b class="td-ans">$1</b>').replace(/\*(.+?)\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+const md = (s) => stack(esc(s)).replace(/\[\[(.+?)\]\]/g, '<b class="td-ans">$1</b>').replace(/\*(.+?)\*/g, '<b>$1</b>').replace(/\n/g, '<br>');
+
+// 말 사이에 낀 그림은 이름으로 읽는다(“🔊를 눌러” → 소리 단추를 눌러). 따로 떨어진 그림은 읽지 않는다
+const CALL = new Map('🔵 파란 동그라미|🔴 빨간 동그라미|🟡 노란 동그라미|🟢 초록 동그라미|🟠 주황 동그라미|🟣 보라 동그라미|🟦 파란 네모|🟥 빨간 네모|🟨 노란 네모|🟩 초록 네모|🟧 주황 네모|🟪 보라 네모|⭐ 별|❤ 빨간 하트|🧡 주황 하트|💛 노란 하트|💚 초록 하트|💙 파란 하트|💜 보라 하트|🔷 파란 마름모|🔊 소리 단추|▶ 세모 단추|🐰 토끼|🐦 새|🐸 개구리|🐭 쥐|🐱 고양이|🐶 강아지|🐵 원숭이|🐟 물고기|🐙 문어|🪑 의자|📦 상자|🛏 침대|🚗 자동차|🍌 바나나|🍎 사과|🍀 네잎클로버|🌸 꽃|🌙 달|→ 오른쪽|← 왼쪽|↑ 위쪽|↓ 아래쪽|↘ 오른쪽 아래|↗ 오른쪽 위|↙ 왼쪽 아래|↖ 왼쪽 위'.split('|').map((x) => [x.slice(0, x.indexOf(' ')), x.slice(x.indexOf(' ') + 1)]));
+const TAIL = [['은', '는'], ['이', '가'], ['을', '를'], ['과', '와'], ['으로', '로']];
+const named = (t) => t.replace(/((?:[\p{Extended_Pictographic}\u2190-\u2199]\ufe0f?)+)( 묶음[이은을]|은|는|이|가|을|를|과|와|으로|로|의|에|에서|에만|에는|처럼|도|만|보다|까지|부터)(?![가-힣])/gu, (all, run, end) => {
+  const l = [...run].filter((c) => c !== '\ufe0f').map((c) => CALL.get(c)); if (l.some((w) => !w)) return all; const w = l.join(', '), two = TAIL.find((p) => p.includes(end)); return two ? jo(w, ...two) : w + end;
+}).replace(/○ ?[×✕]/g, '오엑스 ').replace(/○+(?=에 들어)/g, '빈칸').replace(/○+/g, (m) => '땡'.repeat(Math.min(4, m.length)));      // 가린 글자 ○○는 ‘땡땡’
 
 // 화면 글 → 읽어 주는 말: 기호는 말로 바꾸고 그림 글자는 뺀다.
+const UNIT = { mm: '밀리미터', cm: '센티미터', km: '킬로미터', m: '미터', mL: '밀리리터', L: '리터', kg: '킬로그램', g: '그램', t: '톤' }, sq = { '²': '제곱', '³': '세제곱' };
 export function speakable(text) {
-  return String(text).replace(/\[\[|\]\]|\*/g, '').replace(/[①②③]번?/g, (c) => `${'①②③'.indexOf(c[0]) + 1}번`).replace(/‘([-+×÷=])’/g, (_, c) => ({ '+': '더하기 표시', '-': '빼기 표시', '×': '곱하기 표시', '÷': '나누기 표시', '=': '등호' }[c])).replace(/[\p{Extended_Pictographic}\u200d\ufe0f‘’“”●○]/gu, '')
+  return named(String(text)).replace(/(\{[^}]*\}|\S+) ([<>]) (\{[^}]*\}|\S+)/g, (_, a, o, b) => `${eun(a)} ${b}보다 ${o === '>' ? '커요' : '작아요'}`).replace(/\{(?:(-?\d+) )?([^{}/\s]+)\/([^{}/\s]+)\}/g, (_, w, n, d) => `${w ? `${jo(w, '과', '와')} ` : ''}${d}분의 ${n}`).replace(/(\d) ?(mm|cm|km|mL|kg|m|L|g|t)([²³]?)(?![A-Za-z])/g, (_, n, u, p) => `${n}${p ? sq[p] : ''}${UNIT[u]}`).replace(/²/g, ' 제곱').replace(/³/g, ' 세제곱').replace(/([\d☐□a-z]) : (?=[\d☐□a-z])/g, '$1 대 ').replace(/°/g, '도').replace(/%/g, ' 퍼센트').replace(/(\d)\s*~\s*(\d)/g, '$1에서 $2').replace(/~/g, '').replace(/(^|[\s(])[-−](\d)/g, '$1마이너스 $2').replace(/−/g, '-').replace(/≈/g, ' 약 ').replace(/= \? ?(mm|cm|km|mL|kg|m|L|g)(?![A-Za-z])/g, (_, u) => `= 몇 ${UNIT[u]}일까요?`).replace(/(\d),(?=\d{3})/g, '$1')
+    .replace(/ \* /g, ' 곱하기 ').replace(/\[\[|\]\]|\*/g, '').replace(/[①②③]번?/g, (c) => `${'①②③'.indexOf(c[0]) + 1}번`).replace(/‘([-+×÷=])’/g, (_, c) => ({ '+': '더하기 표시', '-': '빼기 표시', '×': '곱하기 표시', '÷': '나누기 표시', '=': '등호' }[c])).replace(/[\p{Extended_Pictographic}\u200d\ufe0f‘’“”●○]/gu, '')
     .replace(/(\d+|[☐□])\s*=\s*\?/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} 얼마일까요?`)
     .replace(/(\d+|[☐□])\s*=\s*/g, (_, n) => `${jo(n === '☐' || n === '□' ? '네모' : n, '은', '는')} `)
-    .replace(/^[\s\S]*$/, boxed).replace(/×/g, ' 곱하기 ').replace(/÷/g, ' 나누기 ').replace(/ \+ /g, ' 더하기 ').replace(/ [-－] /g, ' 빼기 ')
+    .replace(/([^\s=]+)\s+=\s+/g, (_, a) => `${jo(a, '은', '는')} `).replace(/^[\s\S]*$/, boxed).replace(/×/g, ' 곱하기 ').replace(/÷/g, ' 나누기 ').replace(/ \+ /g, ' 더하기 ').replace(/ [-－] /g, ' 빼기 ')
     .replace(/(\d)\s*cm/g, '$1센티미터').replace(/(\d)\s*m(?![a-z])/g, '$1미터').replace(/\s*→\s*/g, ', ').replace(/\s*\n\s*/g, '. ').replace(/([.?!])\.\s/g, '$1 ').replace(/\s{2,}/g, ' ').trim();
 }
 const lo = (n) => n + (/[036]$/.test(String(n)) ? '으로' : '로');   // 0 영으로, 3 삼으로, 6 육으로 / 1 일로, 7 칠로, 8 팔로
@@ -210,8 +221,8 @@ function arithCard({ op: o, a, b, answer }, step2, reveal) {
 
 // ── 다른 과목: 문제마다 달린 힌트(h)와 이유(x) ─────────────────────────
 function bankCard(q, step2, reveal, pair) {
-  if (reveal) return card('💡 정답을 같이 봐요', q.pic ? `<div class="td-shape">${esc(q.pic)}</div>` : '', [`정답은 [[${q.answer}]]!`, q.x || q.h]);
-  return card(`💡 ${q.t || '힌트'}`, '', [q.h || '문제를 소리 내어 읽고, 보기를 하나씩 넣어서 다시 읽어 봐.', step2 && (q.h2 || pair)]);   // h2: 그 문제만의 두 번째 힌트
+  if (reveal) return card('💡 정답을 같이 봐요', q.pic ? `<div class="td-shape">${esc(q.pic)}</div>` : pics(q.xv || q.v), [`정답은 [[${q.answer}]]!`, q.x || q.h]);
+  return card(`💡 ${q.t || q.kl || '힌트'}`, pics(q.hv || q.v), [q.h || '문제를 소리 내어 읽고, 보기를 하나씩 넣어서 다시 읽어 봐.', step2 && (q.h2 || pair)]);   // h2: 그 문제만의 두 번째 힌트
 }
 
 // 보기를 둘로 줄여 준다(정답 + 방금 고르지 않은 틀린 보기 하나). 자리는 문제마다 달라진다.

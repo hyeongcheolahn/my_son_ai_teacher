@@ -136,13 +136,14 @@ export class BattleScene {
     if (def.tera) { c.auraBase = 0.36; c.setAura('#9fe8ff', 0, 0.16, mixRgb(col(def.teraType || def.type), '#ff9ae8', 0.35)); }
     else if (def.formArt != null && (def.scale || 1) > 1.6) { c.auraBase = 0.75; c.setAura('#ff3a4a', 0, 0.3, '#a8102e'); }       // 거다이맥스: 붉은 기운
     else if (def.formArt != null) { c.auraBase = 0.6; c.setAura('#ff9ae8', 0, 0.2, '#6ab8ff'); }                                // 메가: 무지갯빛
+    else if (def.alpha) { c.auraBase = 0.62; c.setAura('#ff4a2a', 0, 0.28, '#b0122a'); }                                      // 우두머리: 붉은 기운
     else if (def.isLegendary) { c.auraBase = 0.42; c.setAura('#ffd76a', 0, 0.26, col(def.type)); }                              // 전설: 금빛
   }
   // 두 포켓몬이 어떤 화면 비율에서도 잘리지 않도록 화각을 맞춘다
   _refit() { let f = 0.262; for (const c of [this.ally, this.enemy]) if (c && c.loaded) f = Math.max(f, (Math.abs(c.pad.x) + c.W * 0.5 + 0.06) / (9.6 - c.pad.z)); this.fitT = this.mates ? 0.36 : Math.min(0.36, f); if (!this._fitted) { this.fit = this.fitT; this._fitted = true; } this._headroom(); }
 
   _appear(c, side) {
-    const fx = this.fx, k = col(c.def.type), foot = c.foot(), big = c.def.isLegendary, d = big ? 0.95 : 0; c.b.alpha = 1; this._busy(2.2 + d); c.u.uDisCol.value.copy(rgb(k));
+    const fx = this.fx, k = col(c.def.type), foot = c.foot(), big = c.def.isLegendary || c.def.alpha, d = big ? 0.95 : 0; c.b.alpha = 1; this._busy(2.2 + d); c.u.uDisCol.value.copy(rgb(k));
     const wt = this._wt || { at: -9 }, swing = Math.max(0, 0.26 - (this.time - wt.at)); wt.done = true;        // 휙 도는 데 필요한 남은 시간
     if (big && side === 'enemy') {                                  // 전설 등장: 빛기둥이 내려온다
       this.say('legend'); c.b.alpha = 0; this.setDim(0.32); this.cam({ at: c.center(), k: 0.6, zoom: 1.08, rate: 3 }); fx.after(swing, () => { if (!c.dead) this.turn({ yaw: 12, low: 0.62, push: 0.14, w: 1.8 }); }); fx.decal({ pos: foot, y: foot.y + 0.02, mode: 'rune', color: '#ffe28a', size: 1.9, dur: 2.1, in: 0.6, spin: 1 });
@@ -381,7 +382,7 @@ export class BattleScene {
   render() { this.renderer.info.reset(); this.post.render(this.scene, this.camera); if (this.smear.ok == null) this.smear.check(this.renderer); }
 
   _loop(now) {
-    requestAnimationFrame(this._loop); const gap = now - this._last; if (gap <= 0) return;
+    requestAnimationFrame(this._loop); const gap = now - this._last; if (gap <= 0) return; if (this.rest) { this._last = now; return; }      // 공부방이 덮고 있는 동안은 그리지 않는다(배터리)
     // 문제를 읽는 동안은 30fps(창이 떠 있으면 20fps)로 쉬어 배터리와 발열을 줄인다. 연출 중엔 60fps.
     if (!this._mt || now - this._mt > 400) { this._mt = now; this._modal = !!document.querySelector('.modal:not(.hidden), #profile-overlay'); }
     const ov = this.orb.v, busy = this.busyT > 0 || this.film.on || this.stop > 0 || this.trauma > 0.01 || Math.abs(ov.yaw) + Math.abs(ov.low) > 0.05, min = busy ? 0 : this._modal ? 48 : this.lively > 0 ? 15 : 31; if (gap < min) return;

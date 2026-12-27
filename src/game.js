@@ -1,5 +1,5 @@
 import { BattleScene } from './scene.js';
-import { mathQuestion, qKey } from './mathengine.js';
+import { qKey } from './mathengine.js';
 import { makeEngine, renderStages } from './stages.js';
 import * as C from './creatures.js';
 import * as storage from './storage.js';
@@ -18,14 +18,20 @@ import { Mission } from './mission.js';
 import { Care } from './care.js';
 import { heartsOf } from './data/care.js';
 import { Boss } from './boss.js';
+import { Alpha } from './alpha.js';
+import { Study } from './study.js';
+import * as AI from './ai.js';
+import { drawClock, longChoices, qText, textSize } from './qcard.js';
+import { pics, rich } from './viz.js';
+import { tracePad } from './trace.js';
 import { TIRED } from './data/boss.js';
 import { POWER, Power } from './power.js';
 import { artOf, artStyle, artUrl, restyleImages, setArtStyle, spareUrl } from './data/dex.js';
 import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
 import { sfx, playUrl, stopUrl } from './audio.js';
 import { requestMotionPermission } from './motion.js';
-import { getStrokes } from './data/strokes.js';
 import { bankOptions } from './bankq.js';
+import { unitOptions } from './unitkit.js';
 import { speak, speakSupported, speakFriendly } from './tts.js';
 import { buildAnalysis, buildReportText, dayKey } from './analytics.js';
 import { explainQuestion, hintQuestion, speakable } from './teach.js';
@@ -36,21 +42,9 @@ import { BattleHud } from './hud.js';
 
 const $ = (id) => document.getElementById(id);
 
-const EXAM_N = 5;     // 종합 시험 문항 수
-const EXAM_PASS = 4;  // 합격 기준(정답 개수)
-
 // 시계 그림이 없으면 풀 수 없는 문제들(예전에는 복습 목록에 그림 없이 저장됐다)
 const CLOCK_TEXTS = new Set(['시계는 지금 몇 시일까요?', '시계는 지금 몇 시 몇 분일까요?', '빨간 초바늘은 몇 초를 가리킬까요?']);
 
-function shuffleArr(a) {
-  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-  return a;
-}
-// 문제 글의 길이에 맞는 글씨 크기, 보기가 길면 한 줄에 하나씩
-const textSize = (t) => { const n = [...String(t)].length + 5 * (String(t).split('\n').length - 1); return n > 62 ? 'tiny long' : n > 34 ? 'tiny' : n > 12 || (n > 9 && /[가-힣]{3}/.test(t)) ? 'small' : ''; };
-// '\t'이 든 줄은 표처럼 칸을 맞춘다(그림그래프, 친구들의 말, 풀이 ①②③)
-const lined = (t) => t.replace(/(?:[^\n]*\t[^\n]*\n)+/g, (m) => `<span class="q-rows">${m.trim().split(/[\t\n]/).map((c) => `<i>${c}</i>`).join('')}</span>\n`);
-const longChoices = (cs) => ((cs || []).some((c) => String(c).length > 13) ? ' long' : '');
 const escapeText = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -94,6 +88,8 @@ export class Game {
     this.mission = new Mission(this); // 오늘의 미션 세 개와 선물 상자
     this.care = new Care(this);       // 포켓몬 돌보기: 쓰다듬기·열매·하트
     this.boss = new Boss(this);       // 보스 배틀: 내 포켓몬 셋이 커다란 전설과 싸운다
+    this.alpha = new Alpha(this);     // 우두머리 도전: 단원을 다 익히면 그 단원을 지키는 포켓몬과 겨룬다
+    this.study = new Study(this);     // 공부방: 오늘의 공부, 과목 지도, 연습, 도전권
     this.bindUI();
     this.applyProfile();
     this.updateReviewBadge();
@@ -136,7 +132,7 @@ export class Game {
     on('start-btn', () => {
       sfx.unlock(); requestMotionPermission();
       try { if (speakSupported()) window.speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); } catch {} // iOS 음성 잠금 해제
-      this.openSubjectSelect();
+      this.study.open();
     });
     on('catch-btn', () => this.throwBall());
     on('transform-btn', () => this.doTransform());
@@ -147,7 +143,7 @@ export class Game {
     on('weekly-now-btn', () => this.sendWeeklyNow());
     on('parent-btn', () => this.openParent());
     on('party-btn', () => this.openParty());
-    on('region-btn', () => this.openSubjectSelect());
+    on('region-btn', () => { sfx.tap(); this.study.open(); });
     on('go-subject', () => { sfx.tap(); $('parent-modal').classList.add('hidden'); this.openSubjectSelect(); });
     on('go-home', () => { sfx.tap(); location.reload(); });
     const soundBtn = $('sound-toggle');
@@ -184,7 +180,7 @@ export class Game {
       render();
       moveBtn.onclick = () => { const v = !this.scene.calm; try { localStorage.setItem('battle_motion', v ? 'calm' : 'full'); } catch {} this.scene.setCalm(v); render(); sfx.tap(); };
     }
-    on('review-btn', () => this.openReview());
+    on('review-btn', () => { sfx.tap(); this.study.lift(); this.study.wrongs(); });
     on('profile-chip', () => { sfx.tap(); location.reload(); }); // 친구 바꾸기(프로필 선택 화면으로)
     on('reset-btn', () => {
       const p = storage.getActiveProfile();
@@ -209,8 +205,8 @@ export class Game {
   // ---- 과목/지방 선택 ----------------------------------------------------
   openSubjectSelect() {
     $('start-screen').classList.add('hidden');
-    // 닫기 ✕는 이미 게임이 진행 중일 때만(=엔진 있음) 보여준다. 첫 실행 땐 반드시 과목을 골라야 함.
-    const x = $('subject-x'); if (x) x.classList.toggle('hidden', !this.engine);
+    // 닫기 ✕는 돌아갈 곳(배틀이나 공부방)이 있을 때만
+    const x = $('subject-x'); if (x) x.classList.toggle('hidden', !this.engine && !this.study.isOpen);
     const grid = $('subject-grid');
     grid.innerHTML = '';
     for (const s of C.SUBJECTS) {
@@ -218,7 +214,7 @@ export class Game {
       const cell = document.createElement('button');
       cell.className = 'subject-cell' + (wait && s.key === this.state.currentSubject ? ' last' : '');
       cell.innerHTML = `<div class="s-emoji s-${s.key}">${s.emoji}</div>
-        <div class="s-label">${s.label}</div>
+        <div class="s-label">${s.short}</div>
         <div class="s-region">${s.region}지방${grad ? ' 👑' : ''}</div>${grad ? `<div class="s-league">${leagueText(this.state, s.key)}</div>` : ''}${wait ? `<div class="s-wait">⚔️ ${wait}</div>` : ''}`;
       cell.onclick = () => { sfx.tap(); this.enterSubject(s.key); };
       grid.appendChild(cell);
@@ -226,13 +222,12 @@ export class Game {
     $('subject-modal').classList.remove('hidden');
   }
 
-  enterSubject(subject) {
-    this.keep.leave();          // 싸우던 배틀은 그 과목에 적어 둔다(돌아오면 이어서)
+  // go: 이어 할 배틀이 없을 때 할 일(없으면 야생 포켓몬을 만난다)
+  enterSubject(subject, go = () => this.wild()) {
+    this.study.shut(); this.keep.leave();          // 싸우던 배틀은 그 과목에 적어 둔다(돌아오면 이어서)
     this.state.currentSubject = subject;
     if (!this.state.subjects[subject]) this.state.subjects[subject] = { current: 0, skills: {} };
     this.engine = makeEngine(subject, this.state.subjects[subject], this.kidName());
-    // 시험을 앞두고 앱을 닫았거나 과목을 바꿨어도, 그 과목의 시험을 그 과목에서 다시 연다.
-    this.pendingExam = !!this.engine.examWaiting(); this.inExam = false;
     this.swap.home();           // 교체해 둔 포켓몬이 있으면 원래 함께 다니던 포켓몬으로
 
     this.ensureStarter(subject);
@@ -242,13 +237,13 @@ export class Game {
     const mine = this.state.owned.filter((o) => subject === 'random' || o.subject === cs || o.subject === 'egg');      // 알에서 태어난 포켓몬은 어느 지방에나 함께 간다
     if (mine.length && !mine.some((o) => o.uid === this.state.activeUid)) this.state.activeUid = (mine.find((o) => left && o.uid === left.lead) || mine.find((o) => o.subject === cs) || mine[0]).uid;
 
-    this.league.cancel(); this.egg.stop(); this.mission.stop(); this.care.stop(); this.boss.stop();
+    this.league.cancel(); this.egg.stop(); this.mission.stop(); this.care.stop(); this.boss.stop(); this.alpha.stop();
     this.hideAllModals();
     if (left) this.swap.put(left);
     this.setActiveAlly(left ? left.hp : 100);
     this.refreshTop();
     storage.save(this.state);
-    this.bag.gift(() => this.egg.gift(() => this.mission.gift(() => this.league.greet(() => (left ? this.keep.back(left) : this.spawnWild())), !!left), !!left));   // 가방을 처음 받았으면 선물부터, 알을 맡거나 깨우고, 오늘의 미션을 받고, 졸업한 지방이면 리그 초대장을 보여 준다
+    this.bag.gift(() => this.egg.gift(() => this.mission.gift(() => this.league.greet(() => (left ? this.keep.back(left) : go())), !!left), !!left));   // 가방을 처음 받았으면 선물부터, 알을 맡거나 깨우고, 오늘의 미션을 받고, 졸업한 지방이면 리그 초대장을 보여 준다
   }
 
   ensureStarter(subject) {
@@ -458,7 +453,13 @@ export class Game {
   }
 
   // 지금 문제 단계에 맞는 야생의 레벨(알에서 태어난 포켓몬도 이 레벨부터)
-  wildLevel() { return 3 + (this.engine.state.current || 0) * 2 + Math.floor(Math.random() * 3); }
+  // 열한 번째 단원부터는 천천히 오른다(단원이 많아져도 포켓몬이 끝없이 세지지 않게)
+  baseLevel(i = this.engine.state.current || 0) { return i <= 10 ? 3 + i * 2 : 23 + (i - 10); }
+  wildLevel() { return this.baseLevel() + Math.floor(Math.random() * 3); }
+  // 새 야생 배틀. 도전권을 한 장 쓰고, 없으면 공부방으로(졸업 시험은 그냥)
+  wild() { if (!this.graduating() && !this.study.pay()) this.study.noTicket(); else this.spawnWild(); }
+  // 지금 단원을 잘할수록 진화한 포켓몬과 전설이 자주 나온다 → [1단계, 2단계, 3단계의 비율, 전설이 나올 확률]
+  rarity() { const e = this.engine, m = e.st ? e.st().m : (e.state.m || 0), k = (e.state.current || 0) < 2 ? -20 : 0; return m + k < 35 ? [0.9, 0.1, 0, k ? 0 : 0.02] : m + k < 70 ? [0.6, 0.32, 0.08, 0.04] : [0.4, 0.42, 0.18, 0.07]; }
   comeHome() { const back = this.swap.home(); if (back != null) this.setActiveAlly(back); }
   spawnWild() {
     this.comeHome();   // 지난 배틀에서 교체했으면 원래 포켓몬이 돌아온다
@@ -471,16 +472,16 @@ export class Game {
       def = C.legendaryDef(cs);
       isLegendary = true;
     } else if (subject === 'random') {
-      def = C.pickAnyWildDef(Math.random, this.mission.lure());
+      def = C.pickAnyWildDef(Math.random, this.mission.lure(), this.rarity());
     } else {
-      def = C.pickWildDef(cs, Math.random, this.mission.lure());
+      def = C.pickWildDef(cs, Math.random, this.mission.lure(), this.rarity());
     }
     // 야생으로 전설이 뽑히면 전설 대우(레벨↑·잡기 어려움·특별 메시지)
     if (def && def.isLegendary) isLegendary = true;
     const shiny = !graduation && rollShiny(this.state, def); if (shiny) def = { ...def, shiny };      // 아주 가끔 색이 다른 포켓몬
     // 야생 레벨 = 현재 문제 난이도 단계에 비례 (전설은 훨씬 높음)
-    const maxStage = Math.max(1, this.engine.skillsCount() - 1);
-    const lv = isLegendary ? Math.round(maxStage * 1.5) + 8 : this.wildLevel();
+    const maxStage = Math.max(1, this.engine.baseCount() - 1), star = isLegendary ? 4 : Math.min(3, def.stage || 1);      // star: 상대의 세기 ★1~4. 셀수록 어려운 문제가 나온다
+    const lv = isLegendary ? Math.max(Math.round(maxStage * 1.5) + 8, this.wildLevel() + 6) : this.wildLevel() + (star - 1);
 
     // 체력을 '잡기까지 필요한 정답(공격) 횟수' 기준으로 만든다 → 격차가 커도 무한정 풀지 않게.
     // (내 포켓몬의 1회 평균 공격력 × 목표 횟수). 격차가 크면 목표 횟수가 조금 더 늘어 더 단단해진다.
@@ -495,7 +496,7 @@ export class Game {
     const maxTurns = Math.round(targetHits * 1.5) + (graduation ? 4 : isLegendary ? 3 : 2) + (shiny ? SHINY_TURNS : 0);
     const maxThrows = isLegendary ? 2 : 3;                            // 포획 시도(공) 가능 횟수
 
-    this.enemy = { at: subject, def, energy: maxEnergy, maxEnergy, hits: targetHits, isLegendary, lv, graduation, turnsLeft: maxTurns, maxTurns, throwsLeft: maxThrows, maxThrows, ...(shiny ? { shiny } : {}) };
+    this.enemy = { at: subject, def, energy: maxEnergy, maxEnergy, hits: targetHits, isLegendary, star, lv, graduation, turnsLeft: maxTurns, maxTurns, throwsLeft: maxThrows, maxThrows, ...(shiny ? { shiny } : {}) };
     this.hud.show('battle'); // 등장 장면은 화면 가득
     this.scene.spawnEnemy(def);
     this.showEnemy();
@@ -517,19 +518,19 @@ export class Game {
   showEnemy() {
     const { def, lv, trainer, boss } = this.enemy, badge = $('enemy-type'), team = $('enemy-team');
     this.hud.tint('enemy-panel', def.type);
-    $('enemy-name').textContent = (boss ? '👑 ' : '') + tagOf(def, lv);
-    badge.textContent = C.typeLabel(def.type) + (!trainer && this.mission.wants(def) ? ' 🎯' : '');      // 🎯 오늘의 미션에서 찾는 타입
+    $('enemy-name').textContent = (boss ? '👑 ' : this.enemy.alpha ? '🔥 ' : '') + tagOf(def, lv);
+    badge.innerHTML = `${C.typeLabel(def.type)}${trainer ? '' : `<i class="star">${'★'.repeat(this.enemy.star || (boss ? 4 : 1))}</i>`}${!trainer && this.mission.wants(def) ? ' 🎯' : ''}`;      // 별: 상대의 세기, 🎯 오늘의 미션에서 찾는 타입
     badge.style.background = C.typeColor(def.type);
     if (team) { team.className = trainer ? '' : boss ? 'stars' : 'hidden'; team.innerHTML = trainer ? this.league.balls() : boss ? this.boss.stars() : ''; }
     this.setEnemyEnergy();
     this.setEnemyTurns();
   }
 
-  // 문제 글 + 읽어주기(🔊) 버튼 표시(배틀·시험·복습이 함께 쓴다). 영어 단어/따라쓰기는 자동으로 읽어 준다.
+  // 문제 글 + 읽어주기(🔊) 버튼 표시. 영어 단어/따라쓰기는 자동으로 읽어 준다.
   applyQuestionText(q, qEl = $('question'), base = '') {
     qEl.className = `${base} ${textSize(q.text)}`.trim();
     const sp = this.questionSpeak(q);
-    qEl.innerHTML = lined(escapeText(q.text)) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
+    qEl.innerHTML = qText(q) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
     if (sp) {
       qEl.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(sp.text, sp.lang); };
       if (sp.auto) setTimeout(() => { if (!this.exit.isOpen) speak(sp.text, sp.lang); }, 280);
@@ -548,23 +549,21 @@ export class Game {
 
   nextQuestion() {
     if (this.exit.hold(() => this.nextQuestion())) return;   // 나가기 창이 떠 있으면 닫을 때까지 기다린다
+    if (this.study.hold(() => this.nextQuestion())) return;  // 공부방에 가 있으면 돌아올 때까지
     if (this.skill.hold(() => this.nextQuestion())) return;  // 방금 배운 기술이 있으면 먼저 보여 준다
-    // 단계 정답을 다 모았으면 → 다음 일반 문제 대신 "종합 시험" 시작
-    if (this.pendingExam && !this.inExam && !this.league.match && !this.boss.on) { this.pendingExam = false; this.startExam(); return; }   // 리그 대결이나 보스 배틀 중이면 끝난 뒤에
     if (this.swap.before()) return;   // 불리한 상대면 누구로 바꿀지 먼저 묻는다
     this.boss.before();               // 보스 배틀이면 다음 친구가 앞으로 나온다
-    bankOptions.listen = speakSupported() && !sfx.isMuted();   // 듣기 문제는 들을 수 있을 때만
-    this.q = this.league.match ? this.league.question() : this.engine.nextQuestion();
+    this.ears();
+    const f = this.enemy, a = f && f.alpha; this.q = this.league.match ? this.league.question() : a ? this.engine.gateQuestion(a.i) : this.engine.nextQuestion((f && f.star) || (f && f.isLegendary ? 4 : 2));      // 상대가 셀수록 어려운 문제
     if (this.enemy) this.enemy.q = this.q;
     this.ask();
     storage.saveLocal(this.state);      // 여기까지 저장(keep.js) → 지금 닫아도 이 문제부터 이어진다
-    // 문제·선택지를 먼저 그린 뒤, 새 단계면 개념 미니레슨을 그 위에 띄운다(렌더를 막지 않음).
-    this._maybeLesson();
   }
+  ears() { bankOptions.listen = unitOptions.listen = speakSupported() && !sfx.isMuted(); }      // 듣기 문제는 들을 수 있을 때만
   // this.q를 문제창에 낸다(보통 문제는 nextQuestion, 센 기술 도전 문제는 power.js에서)
   ask() {
     this.hud.show('quiz');
-    this.applyQuestionText(this.q);
+    this.applyQuestionText(this.q); const pic = $('q-pic'), v = this.q.v ? pics(this.q.v) : ''; pic.innerHTML = v; pic.classList.toggle('hidden', !v); $('q-top').scrollTop = 0;
     this.qStart = performance.now();
     this.locked = false;
     this.bag.refresh();        // 이번 문제의 아이템 확률, 지금 쓰면 좋은 아이템
@@ -579,14 +578,12 @@ export class Game {
     for (const c of (this.q.choices || [])) {
       const btn = document.createElement('button');
       btn.className = 'choice' + (isText ? ' text' : '');
-      btn.textContent = c;
+      btn.innerHTML = rich(String(c)); btn.dataset.c = c;
       btn.onclick = () => this.answer(c, btn);
       box.appendChild(btn);
     }
     this.refreshTransformBtn(); // 변신 가능하면 버튼 표시
   }
-
-  _maybeLesson() { try { this.maybeMiniLesson(); } catch (e) { console.error('mini-lesson 오류(무시):', e); } }
 
   answer(value, btn) {
     if (this.locked) return;
@@ -607,7 +604,7 @@ export class Game {
     } else {
       btn.classList.add('wrong');
       // 힌트 단계에선 정답을 표시하지 않음(3번 이상 틀렸을 때만 공개)
-      if (reveal) buttons.find((b) => String(b.textContent) === String(this.q.answer))?.classList.add('correct');
+      if (reveal) buttons.find((b) => String(b.dataset.c) === String(this.q.answer))?.classList.add('correct');
     }
     this.resolveAnswer(correct, reveal);
   }
@@ -617,28 +614,19 @@ export class Game {
     const time = performance.now() - this.qStart, hard = this.power.on;      // hard: 센 기술 도전 문제
     if (hard) this.power.spend(correct);
     this.bag.answered(correct, hard); this.league.answered(correct); this.mission.hit('combo', this.bag.combo);
-    // 분석용 로그 기록(최근 1000개 유지)
-    if (!this.state.log) this.state.log = [];
-    this.state.log.push({ t: Date.now(), subject: this.q.subjectTag || this.state.currentSubject, skillId: this.q.skillId, correct, ms: Math.round(time), kind: this.q.kind || null, ...(hard ? { hard: 1 } : {}) });
-    if (this.state.log.length > 1000) this.state.log.shift();
-    const res = correct || !hard ? this.engine.record(this.q.skillId, correct, time) : null;      // 도전하다 틀린 것은 단원 성적에 넣지 않는다
+    this.tally(this.q, correct, time, { hard, w: this.lastWrong }); const res = correct || !hard ? this.engine.record(this.q.skillId, correct, time, this.q) : null;      // 도전하다 틀린 것은 단원 성적에 넣지 않는다
     const promoted = null;
-    if (res && res.exam) { this.pendingExam = true; if (!this.league.match && !this.boss.on) this.showMessage('이번 단계 끝! 종합 시험 도전! 📝', '#ffd23f', 1500); }
+    if (this.enemy && this.enemy.alpha && !correct) this.enemy.alpha.miss++;
+    if (res && res.exam && !this.league.match && !this.boss.on) this.showMessage('🔥 다 익혔다! 우두머리가 너를 기다려!', '#ffd23f', 1700);
     if (correct) {
-      this.state.totalCorrect++;
       if (this.enemy && !hard) this.enemy.q = null;   // 맞힌 문제는 이어 할 때 다시 내지 않는다(도전 문제를 맞혔으면 풀던 문제가 남아 있다)
-      this.egg.warm(); this.mission.right(this.q.subjectTag || this.state.currentSubject); if (hard) this.mission.hit('power');
       sfx.correct(); this.flying = performance.now();        // 공격이 끝날 때까지는 나가기 창이 '저장하는 중'이라고 보여 준다
       this.doAttack((same) => this.afterAnswer(promoted, true, same), hard);
     } else if (hard) {
-      this.state.totalWrong++;
-      this.addReview(this.q);
       sfx.wrong();
       const cont = () => this.power.miss((same) => this.afterAnswer(promoted, false, same));
       try { this.showTeach(this.q, cont, true, '알겠어! ▶'); } catch (e) { console.error('teach 오류(무시):', e); cont(); }
     } else {
-      this.state.totalWrong++;
-      this.addReview(this.q);
       this.engine.markWrong(this.q); // 같은 문제 재출제 → 맞힐 때까지 진도 정지
       sfx.wrong();
       // 틀리면 "왜 그런지" 먼저 가르쳐 준 뒤, 같은 문제를 다시 풀게 한다.
@@ -653,41 +641,14 @@ export class Game {
     storage.save(this.state);
   }
 
-  // ---- 배움(개념 미니레슨 / 틀렸을 때 가르치기) --------------------------
-  // 새 단계면 미니레슨을 단계별 1회 보여준다(문제는 이미 그려진 상태 — 닫으면 바로 풀 수 있음).
-  maybeMiniLesson() {
-    if (this.inExam || this.league.match) return false;
-    const skill = this.engine.currentSkill && this.engine.currentSkill();
-    if (!skill) return false;
-    const key = (this.state.currentSubject || '') + ':' + skill.id;
-    if (!this.state.lessonsSeen) this.state.lessonsSeen = {};
-    if (this.state.lessonsSeen[key]) return false;
-    this.state.lessonsSeen[key] = true;
-    storage.save(this.state);
-    this.showMiniLesson(skill);
-    return true;
+  // 문제 하나의 결과를 적는다(배틀과 공부방이 함께 쓴다): 푼 기록, 맞고 틀린 수, 알과 미션, 오답 목록
+  // o: { subject 과목, hard 센 기술 도전, study 공부방에서, keep 틀리면 오답 목록에(기본) }
+  tally(q, ok, ms, { subject = null, hard = false, study = 0, keep = true, w = null } = {}) {
+    const s = this.state, sub = q.subjectTag || subject || s.currentSubject; if (!s.log) s.log = []; s.log.push({ t: Date.now(), subject: sub, skillId: q.skillId, correct: ok, ms: Math.round(ms), kind: q.kind || null, ...(hard ? { hard: 1 } : {}), ...(study ? { st: 1 } : {}) }); if (s.log.length > 1000) s.log.shift();
+    if (ok) { s.totalCorrect++; this.egg.warm(); this.mission.right(sub); if (hard) this.mission.hit('power'); } else { s.totalWrong++; if (keep) this.addReview(q, sub, w); }
   }
 
-  showMiniLesson(skill) {
-    // 설명 가능한 예시 문제 하나 고르기 (수학은 깔끔한 계산식으로)
-    let sample = null;
-    try { if (skill && skill.op != null) sample = mathQuestion((this.engine.state && this.engine.state.current) || 0, Math.random, 1, 'plain'); } catch {}
-    if (!explainQuestion(sample)) {
-      for (let i = 0; i < 8; i++) {
-        const s = this.engine.nextQuestion();
-        if (!sample) sample = s;
-        if (explainQuestion(s)) { sample = s; break; }
-      }
-    }
-    const ex = explainQuestion(sample);
-    const title = '🎓 새로운 걸 배워요: ' + (skill && skill.label ? skill.label : '');
-    let body = '';
-    if (sample && sample.text) body += `<div class="teach-example">📖 이런 문제예요<br><b>${escapeText(sample.text)}</b></div>`;
-    if (ex) body += `<div class="teach-explain"><div class="teach-explain-title">${ex.title}</div>${ex.html}</div>`;
-    else body += '<div class="teach-explain td-text">차근차근 하나씩 풀어보면 돼요. 화이팅! 💪</div>';
-    this._openTeach(title, body, '좋아, 풀어볼게! ▶', null, sample, null, ex && ex.speak);
-  }
-
+  // ---- 틀렸을 때 가르치기 --------------------------------------------------
   showTeach(q, onDone, reveal, btnText = '알겠어! 다시 풀기 ▶') {
     // 처음 틀리면 생각할 거리, 두 번째는 조금 더 자세한 힌트(정답 비공개). 3번 이상 틀리면(reveal) 정답+설명 공개.
     const again = this._wrongCount >= 2, ex = reveal ? explainQuestion(q) : hintQuestion(q, this._wrongCount, this.lastWrong);
@@ -718,25 +679,10 @@ export class Game {
     $('teach-ai-btn').classList.add('hidden');
     out.classList.remove('hidden');
     out.textContent = hint ? '🤖 AI 선생님이 힌트를 생각하고 있어요… 잠깐만!' : '🤖 AI 선생님이 설명을 준비하고 있어요… 잠깐만!';
-    storage.aiExplain({
-      name: this._profileName(),
-      subject: q.subjectTag || this.state.currentSubject,
-      question: q.text,
-      choices: q.choices,
-      correctAnswer: q.answer,
-      studentAnswer: studentAnswer != null ? studentAnswer : undefined,
-      hint: !!hint,
-    })
-      .then((r) => {
-        const msg = (r && r.explain) ? r.explain : (r && r.error) ? '오류: ' + r.error : '응답을 받지 못했어요.';
-        out.textContent = msg;
-        if (r && r.explain) { this._teachSpeak = r.explain; if (!sfx.isMuted()) this.speakTeach(r.explain); } // AI 답도 목소리로
-      })
-      .catch((code) => {
-        out.textContent = (code === 404 || code === 400)
-          ? '🤖 AI 선생님을 쓰려면 NAS 서버를 최신으로 업데이트해 주세요.\n(server.js 교체 후 컨테이너 재시작)'
-          : 'AI 선생님과 연결하지 못했어요. NAS 서버가 켜져 있는지 확인해 주세요.';
-      });
+    AI.explain(q, { s: this.state.currentSubject, picked: studentAnswer, hint: !!hint, name: this.kidName() }).then((r) => {
+      out.textContent = r.text || `🤖 ${r.error}`;
+      if (r.text) { this._teachSpeak = r.text; if (!sfx.isMuted()) this.speakTeach(r.text); }      // AI 답도 목소리로
+    });
   }
 
   _openTeach(title, bodyHtml, btnLabel, onDone, q, studentAnswer, speakText, hint) {
@@ -746,7 +692,7 @@ export class Game {
     const t = $('teach-title'); if (t) t.innerHTML = title;
     bodyEl.innerHTML = bodyHtml;
     bodyEl.classList.toggle('with-clock', !!(q && q.clock));
-    if (q && q.clock) { const c = document.createElement('canvas'); c.className = 'clock-canvas'; c.width = c.height = 220; bodyEl.prepend(c); this.drawClock(c, q.clock); }   // 시계를 보며 힌트를 읽게
+    if (q && q.clock) { const c = document.createElement('canvas'); c.className = 'clock-canvas'; c.width = c.height = 220; bodyEl.prepend(c); drawClock(c, q.clock); }   // 시계를 보며 힌트를 읽게
     const ai = $('teach-ai'); if (ai) { ai.classList.add('hidden'); ai.textContent = ''; }
     // 🔊 다시 듣기 버튼 + 자동 읽어주기(친숙한 목소리)
     this._teachSpeak = speakText || '';
@@ -773,211 +719,14 @@ export class Game {
 
   // ---- 따라쓰기 문제 -----------------------------------------------------
   renderTrace(q) {
-    const box = $('choices');
-    box.className = 'choices trace';
-    const strokes = getStrokes(q.glyph);
-    box.innerHTML = `
-      <div class="trace-wrap">
-        <div class="trace-pad">
-          <canvas class="trace-guide"></canvas>
-          <canvas class="trace-demo"></canvas>
-          <canvas class="trace-ink"></canvas>
-        </div>
-        <div class="trace-btns">
-          ${strokes ? '<button class="trace-demo-btn">👀 순서 보기</button>' : ''}
-          <button class="trace-clear">↺ 지우기</button>
-          <button class="trace-done">✏️ 다 썼어요!</button>
-        </div>
-        <div class="trace-hint">${q.x ? `${escapeText(q.x)}<br>` : ''}${strokes ? '쓰는 순서를 보고 따라 써 보자' : '글자를 손가락으로 따라 써 보자'}</div>
-      </div>`;
-    const guide = box.querySelector('.trace-guide');
-    const demo = box.querySelector('.trace-demo');
-    const ink = box.querySelector('.trace-ink');
-    const hint = box.querySelector('.trace-hint');
-    const SIZE = Math.min(260, Math.max(180, Math.floor((box.clientWidth || 300) * 0.7)));
-    for (const cv of [guide, demo, ink]) { cv.width = SIZE; cv.height = SIZE; }
-
-    // 가이드(연한 글자) 그리기 — 동시에 마스크로도 쓴다.
-    const gctx = guide.getContext('2d');
-    gctx.clearRect(0, 0, SIZE, SIZE);
-    gctx.fillStyle = 'rgba(120,124,150,0.40)';
-    gctx.textAlign = 'center';
-    gctx.textBaseline = 'middle';
-    gctx.font = `bold ${Math.floor(SIZE * 0.72)}px "Apple SD Gothic Neo", system-ui, sans-serif`;
-    gctx.fillText(q.glyph, SIZE / 2, SIZE / 2 + SIZE * 0.02);
-
-    // 획순 시범(펜 애니메이션)
-    const dctx = demo.getContext('2d');
-    if (strokes) {
-      this.playStrokeDemo(demo, dctx, strokes, SIZE);
-      box.querySelector('.trace-demo-btn').onclick = () => { sfx.tap(); this.playStrokeDemo(demo, dctx, strokes, SIZE); };
-    }
-
-    // 잉크(사용자가 따라 쓰는 층)
-    const ictx = ink.getContext('2d');
-    ictx.lineCap = 'round';
-    ictx.lineJoin = 'round';
-    ictx.lineWidth = Math.max(14, SIZE * 0.07);
-    ictx.strokeStyle = '#ff5a5f';
-
-    let drawing = false, last = null, drewSomething = false;
-    const pos = (e) => {
-      const r = ink.getBoundingClientRect();
-      const t = e.touches ? e.touches[0] : e;
-      return { x: (t.clientX - r.left) * (SIZE / r.width), y: (t.clientY - r.top) * (SIZE / r.height) };
-    };
-    const down = (e) => { e.preventDefault(); drawing = true; last = pos(e); };
-    const move = (e) => {
-      if (!drawing) return; e.preventDefault();
-      const p = pos(e);
-      ictx.beginPath(); ictx.moveTo(last.x, last.y); ictx.lineTo(p.x, p.y); ictx.stroke();
-      last = p; drewSomething = true;
-    };
-    const up = () => { drawing = false; };
-    ink.addEventListener('touchstart', down, { passive: false });
-    ink.addEventListener('touchmove', move, { passive: false });
-    ink.addEventListener('touchend', up);
-    ink.addEventListener('mousedown', down);
-    ink.addEventListener('mousemove', move);
-    window.addEventListener('mouseup', up);
-    this._traceCleanup = () => { window.removeEventListener('mouseup', up); };
-
-    box.querySelector('.trace-clear').onclick = () => { sfx.tap(); ictx.clearRect(0, 0, SIZE, SIZE); drewSomething = false; hint.textContent = '글자를 손가락으로 따라 써 보자'; };
-    box.querySelector('.trace-done').onclick = () => {
-      if (this.locked) return;
-      if (!drewSomething) { hint.textContent = '글자 위를 손가락으로 따라 써 보자!'; return; }
-      const cov = this._traceCoverage(gctx, ictx, SIZE);
-      if (cov >= 0.4) {
-        this.locked = true;
-        if (this._traceCleanup) this._traceCleanup();
-        box.querySelector('.trace-done').disabled = true;
-        this.resolveAnswer(true);
-      } else {
-        hint.textContent = '조금만 더 진하게 따라 써 볼까? ✏️';
-      }
-    };
+    const box = $('choices'); box.className = 'choices trace'; box.innerHTML = ''; if (this._pad) this._pad.off();
+    this._pad = tracePad(box, q.glyph, { note: q.x, sfx, busy: () => this.locked, done: () => { this.locked = true; this.resolveAnswer(true); } });
   }
 
-  // 가이드 글자 위에 잉크가 얼마나 겹쳤는지 비율(0~1)
-  _traceCoverage(gctx, ictx, SIZE) {
-    const g = gctx.getImageData(0, 0, SIZE, SIZE).data;
-    const k = ictx.getImageData(0, 0, SIZE, SIZE).data;
-    let need = 0, hit = 0;
-    for (let i = 3; i < g.length; i += 4) {
-      if (g[i] > 20) { need++; if (k[i] > 20) hit++; }
-    }
-    return need ? hit / need : 0;
-  }
-
-  // 획순 시범: 펜이 획을 순서대로 그리며 번호를 보여준다.
-  playStrokeDemo(canvas, ctx, strokes, SIZE) {
-    if (this._demoRAF) cancelAnimationFrame(this._demoRAF);
-    const pad = SIZE * 0.12, span = SIZE - pad * 2;
-    const map = (pt) => [pad + (pt[0] / 100) * span, pad + (pt[1] / 100) * span];
-    const segInfo = strokes.map((s) => {
-      const pts = s.map(map); const segs = []; let total = 0;
-      for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); segs.push(l); total += l; }
-      return { pts, segs, total: total || 1 };
-    });
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = Math.max(8, SIZE * 0.05);
-    const STROKE_T = 0.55, PAUSE = 0.22;
-    let si = 0, phase = 'draw', t0 = performance.now();
-
-    const drawUpTo = (cur, frac) => {
-      ctx.clearRect(0, 0, SIZE, SIZE);
-      for (let k = 0; k <= cur && k < segInfo.length; k++) {
-        const info = segInfo[k];
-        const f = k < cur ? 1 : frac;
-        ctx.strokeStyle = k === cur ? '#ffd23f' : 'rgba(255,210,63,.8)';
-        ctx.beginPath(); ctx.moveTo(info.pts[0][0], info.pts[0][1]);
-        const target = info.total * f; let acc = 0, px = info.pts[0][0], py = info.pts[0][1];
-        for (let i = 1; i < info.pts.length; i++) {
-          const l = info.segs[i - 1];
-          if (acc + l <= target) { ctx.lineTo(info.pts[i][0], info.pts[i][1]); acc += l; px = info.pts[i][0]; py = info.pts[i][1]; }
-          else { const r = (target - acc) / l; px = info.pts[i - 1][0] + (info.pts[i][0] - info.pts[i - 1][0]) * r; py = info.pts[i - 1][1] + (info.pts[i][1] - info.pts[i - 1][1]) * r; ctx.lineTo(px, py); break; }
-        }
-        ctx.stroke();
-        this._drawStrokeNum(ctx, info.pts[0][0], info.pts[0][1], k + 1, SIZE);
-        if (k === cur) { ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(px, py, SIZE * 0.032, 0, 7); ctx.fill(); }
-      }
-    };
-
-    const step = () => {
-      if (!canvas.isConnected) { this._demoRAF = null; return; }
-      const now = performance.now(), dt = (now - t0) / 1000;
-      if (phase === 'draw') {
-        const frac = Math.min(dt / STROKE_T, 1);
-        drawUpTo(si, frac);
-        if (frac >= 1) { phase = 'pause'; t0 = now; }
-      } else {
-        drawUpTo(si, 1);
-        if (dt >= PAUSE) {
-          si++;
-          if (si >= segInfo.length) { this._demoRAF = null; setTimeout(() => { if (canvas.isConnected) ctx.clearRect(0, 0, SIZE, SIZE); }, 1000); return; }
-          phase = 'draw'; t0 = now;
-        }
-      }
-      this._demoRAF = requestAnimationFrame(step);
-    };
-    this._demoRAF = requestAnimationFrame(step);
-  }
-
-  _drawStrokeNum(ctx, x, y, n, SIZE) {
-    const r = SIZE * 0.052;
-    ctx.save();
-    ctx.fillStyle = '#ff5a5f'; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.floor(r * 1.3)}px system-ui, sans-serif`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(n), x, y + r * 0.06);
-    ctx.restore();
-  }
-
-  // ---- 시계 문제 -------------------------------------------------------
+  // ---- 시계 문제 ----------------------------------------------------------
   renderClock(q) {
-    const box = $('choices');
-    box.className = 'choices clock';
-    box.innerHTML = '<canvas class="clock-canvas" width="220" height="220"></canvas><div class="clock-opts"></div>';
-    this.drawClock(box.querySelector('.clock-canvas'), q.clock);
-    const opts = box.querySelector('.clock-opts');
-    for (const c of q.choices) {
-      const btn = document.createElement('button');
-      btn.className = 'choice text';
-      btn.textContent = c;
-      btn.onclick = () => this.answer(c, btn);
-      opts.appendChild(btn);
-    }
-  }
-
-  drawClock(canvas, clock) {
-    if (!canvas || !clock) return;
-    const ctx = canvas.getContext('2d');
-    const W = canvas.width, R = W / 2, cx = R, cy = R;
-    ctx.clearRect(0, 0, W, W);
-    ctx.fillStyle = '#fff'; ctx.strokeStyle = '#1b2a4a'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.arc(cx, cy, R - 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // 분 눈금
-    for (let i = 0; i < 60; i++) {
-      const a = (i / 60) * Math.PI * 2;
-      const big = i % 5 === 0;
-      ctx.lineWidth = big ? 2.5 : 1; ctx.strokeStyle = '#9aa6c4';
-      const r1 = R - 12, r2 = big ? R - 22 : R - 16;
-      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); ctx.stroke();
-    }
-    // 숫자
-    ctx.fillStyle = '#1b2a4a'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `bold ${Math.floor(W * 0.1)}px system-ui, sans-serif`;
-    for (let n = 1; n <= 12; n++) {
-      const a = (n / 12) * Math.PI * 2 - Math.PI / 2;
-      ctx.fillText(String(n), cx + Math.cos(a) * (R - 34), cy + Math.sin(a) * (R - 34));
-    }
-    const { h, m, s, hand } = clock;
-    const hand2 = (a, len, w, col) => { ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); ctx.stroke(); };
-    const hourA = (((h % 12) + (m || 0) / 60) / 12) * Math.PI * 2 - Math.PI / 2;
-    const minA = ((m || 0) / 60) * Math.PI * 2 - Math.PI / 2;
-    hand2(minA, R * 0.72, 5, '#2e6bff');     // 긴바늘(분)
-    hand2(hourA, R * 0.48, 7, '#1b2a4a');   // 짧은바늘(시) — 겹쳐도 보이게 위에
-    if (hand === 'hms' && s != null) hand2((s / 60) * Math.PI * 2 - Math.PI / 2, R * 0.8, 2, '#e53935'); // 초바늘
-    ctx.fillStyle = '#1b2a4a'; ctx.beginPath(); ctx.arc(cx, cy, 7, 0, Math.PI * 2); ctx.fill();
+    const box = $('choices'), long = longChoices(q.choices); box.className = `choices clock${long}`; box.innerHTML = '<canvas class="clock-canvas" width="440" height="440"></canvas><div class="clock-opts"></div>'; drawClock(box.querySelector('canvas'), q.clock);
+    for (const c of q.choices) { const btn = document.createElement('button'); btn.className = 'choice text'; btn.textContent = c; btn.dataset.c = c; btn.onclick = () => this.answer(c, btn); box.querySelector('.clock-opts').appendChild(btn); }
   }
 
   // hard: 센 기술 도전에 성공했다 → 힘이 두 배인 필살기
@@ -987,7 +736,7 @@ export class Game {
     const allyType = (allyDef && allyDef.type) || 'normal'; // 공격은 공격자(내 포켓몬) 특성으로
     const eff = C.effectiveness(allyType, foe.def.type);                  // 타입 상성
     const o = this.activeOwned();
-    const dmg = foe.boss ? this.boss.damage(eff, hard ? POWER : 1) : (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1) * (hard ? POWER : 1);   // boost: 플러스파워
+    const dmg = foe.boss ? this.boss.damage(eff, hard ? POWER : 1) : foe.alpha ? this.alpha.damage(eff, hard ? POWER : 1) : (20 + Math.random() * 8) * eff * this._power(o, foe.lv || 1) * (foe.boost || 1) * (hard ? POWER : 1);   // boost: 플러스파워
     const willFaint = foe.energy - dmg <= 0, fin = willFaint || hard;
     const power = eff <= 0.5 ? 0.7 : (eff >= 2 ? 1.5 : 1) * (o && (o.form || o.tera) ? 1.3 : 1) * (foe.boost ? 1.15 : 1); // 상성·폼 → 타격의 세기(효과가 별로면 언제나 가볍게, 연타 없이)
     const move = this.skill.pick(o, fin), look = move.type || allyType; // 마지막 일격은 필살기. look: 다른 타입인 전설의 기술(에어로블라스트 등)은 그 타입의 빛깔로
@@ -1023,6 +772,7 @@ export class Game {
 
   // 야생 포켓몬의 체력이 다 떨어졌다 → ms 뒤에 볼 고르는 창. 보스를 이겼으면 셋이 기뻐하는 장면부터
   downed(foe, ms) {
+    if (foe.alpha) { this.alpha.win(foe, ms); return; }
     const on = () => this.enemy === foe, name = foe.def.name; this.showMessage(foe.boss ? `🎉 ${C.josa(name, '을', '를')} 이겼다!` : foe.isLegendary ? '지금이야! 볼을 골라 던져!' : '기절 직전! 볼을 골라 던져!', foe.boss ? '#ffd23f' : '#36d36e', foe.boss ? 2400 : 2000);
     setTimeout(() => {
       if (!on()) return; this.scene.weaken(); this.bag.won(foe); if (!foe.boss) { this.showCatch(); return; } storage.save(this.state);
@@ -1094,15 +844,15 @@ export class Game {
 
   // 질문 한도를 1 줄이고, 다 떨어지면 야생을 도망시킨다(도망시켰으면 true).
   _consumeTurn() {
-    if (!this.enemy || this.inExam || (this.pendingExam && !this.enemy.trainer && !this.enemy.boss)) return false;
+    if (!this.enemy) return false;
     this.enemy.turnsLeft = Math.max(0, (this.enemy.turnsLeft || 0) - 1);
     this.setEnemyTurns();
     if (this.enemy.turnsLeft <= 0) {                                       // 공격이 가라앉은 뒤에 도망간다
       const foe = this.enemy; this.locked = true;
-      setTimeout(() => { if (this.enemy !== foe) return; if (foe.trainer) this.league.lose(); else if (foe.boss) this.boss.lose(); else this.enemyFlees(); }, 400);
+      setTimeout(() => { if (this.enemy !== foe) return; if (foe.trainer) this.league.lose(); else if (foe.boss) this.boss.lose(); else if (foe.alpha) this.alpha.lose(); else this.enemyFlees(); }, 400);
       return true;
     }
-    if (this.enemy.turnsLeft <= 2) this.showMessage(this.enemy.trainer || this.enemy.boss ? `⏳ 남은 기회 ${this.enemy.turnsLeft}번! 힘내자!` : `⚠️ ${C.josa(this.enemy.def.name, '이', '가')} 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
+    if (this.enemy.turnsLeft <= 2) this.showMessage(this.enemy.trainer || this.enemy.boss || this.enemy.alpha ? `⏳ 남은 기회 ${this.enemy.turnsLeft}번! 힘내자!` : `⚠️ ${C.josa(this.enemy.def.name, '이', '가')} 곧 도망가려 해요! (남은 기회 ${this.enemy.turnsLeft})`, '#ffb14a', 1300);
     return false;
   }
 
@@ -1177,7 +927,7 @@ export class Game {
   onCaught() {
     sfx.catch();
     const enemy = this.enemy;
-    if (enemy.isLegendary || enemy.shiny) { this._keepCaught(enemy); return; }
+    if (enemy.isLegendary || enemy.shiny || enemy.alpha) { this._keepCaught(enemy); return; }
     $('catch-choice-title').textContent = `${enemy.def.name} Lv.${enemy.lv} 잡았다!`;
     $('choice-keep').onclick = () => { $('catch-choice-modal').classList.add('hidden'); this._keepCaught(enemy); };
     $('choice-xp').onclick = () => { $('catch-choice-modal').classList.add('hidden'); this._convertToXp(enemy); };
@@ -1190,10 +940,13 @@ export class Game {
     const subject = enemy.def.subject || this.state.currentSubject, first = !this.state.dexCaught[enemy.def.id];
     this.addOwned(subject, enemy.def.id, false, enemy.lv || 1, enemy.shiny);          // 잡을 때의 레벨 그대로
     const done = this.state.currentSubject; if (enemy.graduation) this.state.graduated[done] = true;      // 졸업은 졸업 시험에서만(야생 전설은 졸업이 아니다)
-    this.gainXp(3); // 배틀 승리 보너스(출전 포켓몬)
+    const up = enemy.alpha ? this.alpha.pass(enemy) : null;      // 우두머리를 이겼으면 단원 통과
+    this.gainXp(enemy.alpha ? 12 : [3, 3, 4, 6, 8][enemy.star || 1]); // 배틀 승리 보너스(출전 포켓몬). 센 상대일수록 많이
     this.mission.caught(enemy.def, first);
     if (enemy.graduation) {
       this.showMessage(`👑 전설의 ${enemy.def.name} Lv.${enemy.lv} 포획! ${C.SUBJECTS.find((s) => s.key === done).region}지방 졸업!`, '#ffd23f', 2400);
+    } else if (enemy.alpha) {
+      this.showMessage(`🔥 우두머리 ${C.josa(enemy.def.name, '이', '가')} 친구가 됐다! Lv.${enemy.lv}`, '#ffd23f', 2400);
     } else if (enemy.shiny) {
       sfx.fanfare(); this.showMessage(`✨ 색이 다른 ${C.josa(enemy.def.name, '을', '를')} 데려왔다!`, '#fff29a', 2400);
     } else if (enemy.isLegendary) {
@@ -1203,9 +956,10 @@ export class Game {
     }
     this.refreshTop();
     storage.save(this.state);
-    this._award({}); // 포획/졸업 업적 점검
-    this._grantSticker(enemy.isLegendary || enemy.shiny ? 3 : 1); // 새 친구 기념 스티커(전설은 귀한 확률↑)
+    this._award(up ? { examPassed: true, perfectExam: up.perfect } : {}); // 포획/졸업/단원 통과 업적 점검
+    this._grantSticker(enemy.isLegendary || enemy.shiny || enemy.alpha ? 3 : 1); // 새 친구 기념 스티커(전설은 귀한 확률↑)
     this.scene.removeEnemy();
+    if (up) { for (let i = 0; i < (up.perfect ? 2 : 1); i++) this.bag.roll(100, { lucky: up.perfect, side: 'center' }); setTimeout(() => { if (this.enemy === enemy) this.exit.later(() => this.study.passed({ s: enemy.at, i: enemy.alpha.i, def: C.getCreatureDef(subject, enemy.def.id) || enemy.def, to: { from: up.r ? up.r.fromLabel : '' }, perfect: up.perfect })); }, 2600); return; }      // 통과 선물(한 문제도 안 틀렸으면 2개)
     setTimeout(() => { if (this.enemy === enemy) this.exit.later(() => this.league.greet(() => this.betweenBattle())); }, enemy.isLegendary || enemy.shiny ? 2500 : 1900);   // 방금 졸업했으면 리그 초대장부터
   }
 
@@ -1223,18 +977,19 @@ export class Game {
   }
 
   betweenBattle() {
-    if (this.exit.hold(() => this.betweenBattle())) return;
+    if (this.exit.hold(() => this.betweenBattle()) || this.study.hold(() => this.betweenBattle())) return;
     if (this.skill.hold(() => this.betweenBattle())) return;
     if (this.scene.mates) this.comeHome();                     // 보스와 싸운 셋은 돌아가고, 함께 다니던 포켓몬만 남는다
     // 깨어날 알이나 새로 찾은 알 → 오늘의 미션(선물 상자·새 미션) → 하루에 한 번 놀고 싶어 하는 포켓몬
     if ([this.egg, this.mission, this.care].some((x) => x.hold(() => this.betweenBattle()))) { if (this.enemy) this.enemy.busy = true; return; }
-    if (this.boss.hold(() => this.betweenBattle())) return;      // 보스가 나타날 때가 됐으면(위의 창이 하나도 뜨지 않았을 때만)
-    this.maybeEvolveThen(() => this.maybeMiniGame(() => this.maybePokemonQuiz(() => this.spawnWild())));
+    if (this.alpha.hold(() => this.betweenBattle())) return;     // 단원을 다 익혔으면 우두머리의 도전장(위의 창이 하나도 뜨지 않았을 때만)
+    if (this.boss.hold(() => this.betweenBattle())) return;      // 보스가 나타날 때가 됐으면
+    this.maybeEvolveThen(() => this.maybeMiniGame(() => this.maybePokemonQuiz(() => this.study.between(() => this.wild()))));      // 한 번 더 싸울지, 공부하러 갈지
   }
 
   // ---- 포켓몬 상식 퀴즈(중간중간 등장) -----------------------------------
   maybePokemonQuiz(cb) {
-    if (Math.random() < 0.5) this.startPokemonQuiz(cb);
+    if (Math.random() < 0.2) this.startPokemonQuiz(cb);
     else cb();
   }
 
@@ -1389,21 +1144,22 @@ export class Game {
     // NAS 계정 칸 그리기 + 리포트 출력 영역 초기화
     panel($('account-box'));
     const ro = $('report-out'); if (ro) { ro.textContent = ''; ro.classList.add('hidden'); }
-    renderStages(this, this.state.currentSubject || 'math');
+    renderStages(this, '');
     $('parent-modal').classList.remove('hidden');
   }
 
   // ---- 오답 복습 ---------------------------------------------------------
-  addReview(q) {
+  // w: 아이가 고른 답
+  addReview(q, subject = null, w = null) {
     if (!q || !q.choices) return; // 따라쓰기 등 보기 없는 문제는 복습에 안 넣음
     if (!this.state.review) this.state.review = [];
     const key = qKey(q);
     if (this.state.review.some((r) => r.key === key)) return; // 중복 방지
     this.state.review.push({
-      key, text: q.text, answer: q.answer,
-      choices: [...q.choices], skillId: q.skillId, subject: q.subjectTag || this.state.currentSubject,
+      key, text: q.text, answer: q.answer, ...(w != null ? { w } : {}),
+      choices: [...q.choices], skillId: q.skillId, subject: q.subjectTag || subject || this.state.currentSubject,
       ...(q.kind === 'clock' ? { kind: 'clock', clock: q.clock } : {}),    // 시계 그림도 함께 저장
-      ...Object.fromEntries(['say', 'form', 'meta', 'pic', 'x', 'keep'].filter((k) => q[k]).map((k) => [k, q[k]])), // 읽어 줄 말, 틀렸을 때 보여 줄 까닭의 재료
+      ...Object.fromEntries(['say', 'form', 'meta', 'pic', 'x', 'keep', 'h', 'h2', 'v', 'hv', 'xv', 'kl', 'lv', 'num', 'u', 'skillIdx'].filter((k) => q[k] != null && q[k] !== '').map((k) => [k, q[k]])), // 읽어 줄 말, 틀렸을 때 보여 줄 까닭의 재료
     });
     if (this.state.review.length > 40) this.state.review.shift(); // 너무 쌓이지 않게
     this.updateReviewBadge();
@@ -1415,152 +1171,6 @@ export class Game {
     if (!b) return;
     if (n > 0) { b.textContent = n; b.classList.remove('hidden'); }
     else b.classList.add('hidden');
-  }
-
-  openReview() {
-    sfx.tap();
-    this.reviewSession = [...(this.state.review || [])];
-    this.reviewPos = 0;
-    this.reviewRight = 0;
-    $('review-modal').classList.remove('hidden');
-    this.renderReviewCard();
-  }
-
-  renderReviewCard() {
-    const body = $('review-body');
-    const session = this.reviewSession || [];
-    this._reviewFoot(null);
-    if (!session.length) {
-      body.innerHTML = '<p class="review-empty">아직 틀린 문제가 없어요!<br>잘하고 있어요 🎉</p>';
-      return;
-    }
-    if (this.reviewPos >= session.length) {
-      body.innerHTML = `<p class="review-empty">복습 끝! 🎉<br>맞춘 문제 <b>${this.reviewRight} / ${session.length}</b><br><small style="opacity:.7">맞춘 문제는 목록에서 빠졌어요</small></p>`;
-      this.updateReviewBadge();
-      return;
-    }
-    const item = session[this.reviewPos];
-    const choices = item.keep ? item.choices : shuffleArr([...item.choices]);
-    const isText = typeof item.answer !== 'number';
-    body.innerHTML = `
-      <div class="review-progress">${this.reviewPos + 1} / ${session.length}</div>
-      <div class="review-q"></div>
-      ${item.clock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
-      <div class="review-choices${longChoices(choices)}">
-        ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
-      </div>`;
-    body.querySelectorAll('.choice').forEach((btn) => {
-      btn.onclick = () => this.answerReview(item, btn.dataset.c, btn, body);
-    });
-    if (item.clock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
-    this.applyQuestionText(item, body.querySelector('.review-q'), 'review-q');
-  }
-
-  answerReview(item, value, btn, body) {
-    const buttons = [...body.querySelectorAll('.choice')], right = buttons.find((b) => String(b.dataset.c) === String(item.answer));
-    buttons.forEach((b) => (b.disabled = true));
-    const next = () => { this.reviewPos++; this.renderReviewCard(); };
-    if (String(value) === String(item.answer)) {
-      btn.classList.add('correct');
-      sfx.correct();
-      this.reviewRight++; this.mission.hit('review'); this.mission.right(item.subject);
-      // 맞히면 복습 목록에서 제거
-      this.state.review = (this.state.review || []).filter((r) => r.key !== item.key);
-      storage.save(this.state);
-      setTimeout(next, 700);
-      return;
-    }
-    // 틀리면 고른 답과 정답만 남기고, 왜 그런지 읽은 뒤 스스로 넘어간다
-    btn.classList.add('wrong'); if (right) right.classList.add('correct');
-    sfx.wrong();
-    buttons.forEach((b) => { if (b !== btn && b !== right) b.remove(); });
-    const ex = explainQuestion(item);
-    body.insertAdjacentHTML('beforeend', `<div class="teach-explain review-why"><div class="teach-explain-title">${ex.title}</div>${ex.html}</div>`);
-    this._reviewFoot(() => { sfx.tap(); try { window.speechSynthesis.cancel(); } catch {} stopUrl(); next(); });
-    if (body.offsetHeight > innerHeight * 0.7) body.querySelector('.review-choices').scrollIntoView({ block: 'start' });   // 낮은 화면(가로)에서는 까닭이 보이게 올린다
-    if (ex.speak && !sfx.isMuted()) this.speakTeach(ex.speak);
-  }
-
-  // 복습 창 맨 아래 단추: 평소에는 '닫기', 까닭을 읽을 때는 '다음 ▶'
-  _reviewFoot(next) {
-    const b = document.querySelector('#review-modal .close-btn'); if (!b) return;
-    b.textContent = next ? '다음 ▶' : '닫기'; b.classList.toggle('next', !!next);
-    b.onclick = next || (() => $('review-modal').classList.add('hidden'));
-    b.disabled = !next; if (!next) setTimeout(() => { b.disabled = false; }, 450);   // '다음'을 두 번 눌러도 창이 닫히지 않게
-  }
-
-  // ---- 단계 종합 시험 ----------------------------------------------------
-  startExam() {
-    this.inExam = true;
-    this.examQs = this.engine.examPool(EXAM_N);
-    this.examPos = 0; this.examScore = 0;
-    this.bag.closeCatch();
-    $('transform-btn').classList.add('hidden');
-    $('exam-modal').classList.remove('hidden');
-    sfx.levelup();
-    this.renderExamCard();
-  }
-
-  renderExamCard() {
-    const body = $('exam-body');
-    if (this.examPos >= this.examQs.length) {
-      const passed = this.examScore >= EXAM_PASS;
-      body.innerHTML = `<div class="exam-result ${passed ? 'pass' : 'fail'}">
-        <div class="exam-big">${passed ? '🎉 합격! 🎉' : '💪 다시 도전!'}</div>
-        <div>맞은 개수 <b>${this.examScore} / ${this.examQs.length}</b></div>
-        <p>${passed ? '다음 단계로 올라가요!' : `조금 더 연습한 뒤 다시 시험 볼 수 있어요. (${EXAM_PASS}개 이상 맞히면 합격)`}</p>
-        <button class="close-btn exam-ok">${passed ? '좋아!' : '연습하러 가기'}</button>
-      </div>`;
-      body.querySelector('.exam-ok').onclick = () => this.finishExam(passed);
-      return;
-    }
-    const item = this.examQs[this.examPos];
-    const choices = item.keep ? item.choices : shuffleArr([...item.choices]);
-    const isText = typeof item.answer !== 'number';
-    const isClock = item.kind === 'clock';
-    body.innerHTML = `
-      <div class="exam-progress">시험 ${this.examPos + 1} / ${this.examQs.length} · 맞은 개수 ${this.examScore}</div>
-      <div class="review-q"></div>
-      ${isClock ? '<canvas class="clock-canvas" width="200" height="200"></canvas>' : ''}
-      <div class="review-choices${longChoices(choices)}">
-        ${choices.map((c) => `<button class="choice${isText ? ' text' : ''}" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
-      </div>`;
-    if (isClock) this.drawClock(body.querySelector('.clock-canvas'), item.clock);
-    this.applyQuestionText(item, body.querySelector('.review-q'), 'review-q');
-    body.querySelectorAll('.choice').forEach((btn) => {
-      btn.onclick = () => this.answerExam(item, btn.dataset.c, btn, body);
-    });
-  }
-
-  answerExam(item, value, btn, body) {
-    const buttons = [...body.querySelectorAll('.choice')];
-    buttons.forEach((b) => (b.disabled = true));
-    const correct = String(value) === String(item.answer);
-    if (correct) { btn.classList.add('correct'); sfx.correct(); this.examScore++; this.egg.warm(); this.mission.right(item.subjectTag || this.state.currentSubject); }
-    else { btn.classList.add('wrong'); buttons.find((b) => String(b.dataset.c) === String(item.answer))?.classList.add('correct'); sfx.wrong(); }
-    setTimeout(() => { this.examPos++; this.renderExamCard(); }, correct ? 650 : 1100);
-  }
-
-  finishExam(passed) {
-    this.inExam = false;
-    $('exam-modal').classList.add('hidden');
-    if (passed) {
-      const perfect = this.examScore >= this.examQs.length;
-      const promoted = this.engine.passExam();
-      sfx.levelup();
-      this.showMessage(promoted ? `🎉 ${promoted.toLabel} 단계로!` : '🎉 마지막 단계 통과! 졸업 시험 준비!', '#ffd23f', 2400);
-      this.scene.screenShake(0.3, 0.45);
-      this._award({ examPassed: true, perfectExam: perfect });
-      this._grantSticker(perfect ? 2 : 1);
-      for (let i = 0; i < (perfect ? 2 : 1); i++) this.bag.roll(100, { lucky: perfect, side: 'center' });   // 합격 선물(만점이면 2개, 귀한 것이 더 잘)
-    } else {
-      this.engine.failExam();
-      this.showMessage('조금 더 연습하고 다시 도전하자! 💪', '#ff9a8a', 2200);
-    }
-    this.refreshTop();
-    storage.save(this.state);
-    const foe = this.enemy;
-    setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, 1700);
   }
 
   // ---- UI 갱신 -----------------------------------------------------------
@@ -1591,12 +1201,11 @@ export class Game {
     $('trainer-level').textContent = 'Lv.' + this.state.trainerLevel;
     $('caught-count').textContent = Object.values(this.state.dexCaught).reduce((a, c) => a + c, 0);
     if (this.engine) {
-      const exam = this.engine.examWaiting && this.engine.examWaiting();
-      $('stage-name').textContent = exam ? '📝 종합 시험!' : this.engine.currentSkill().label;
+      $('stage-name').textContent = this.engine.examWaiting() ? '🔥 우두머리 도전!' : this.engine.currentSkill().label;
       $('stage-fill').style.width = this.engine.progress() * 100 + '%';
     }
     const sub = this.state.currentSubject;
-    if (sub) { $('region-btn').textContent = '🗺️ ' + C.SUBJECTS.find((s) => s.key === sub).region; if (this.engine) this.league.top(); }
+    if (sub && this.engine) this.league.top();
     this.exit.fit();
   }
 
@@ -1633,7 +1242,8 @@ export class Game {
     return s;
   }
 
-  _enqueueToast(t) { this._achQueue.push(t); if (!this._toastBusy) this._drainToasts(); }
+  // 공부방의 결과 화면에서는 제목부터 읽도록 조금 뒤에 띄운다
+  _enqueueToast(t) { this._achQueue.push(t); if (this._toastBusy) return; if (this.study && this.study.isOpen) { this._toastBusy = true; setTimeout(() => this._drainToasts(), 1800); } else this._drainToasts(); }
   _drainToasts() {
     const t = this._achQueue.shift();
     if (!t) { this._toastBusy = false; return; }
@@ -1710,9 +1320,9 @@ export class Game {
   }
 
   // ---- 미니게임 ---------------------------------------------------------
-  // 배틀 사이 약 35% 확률로 등장. 끝나면 경험치(+승리 시 스티커) 보상.
+  // 배틀 사이 약 25% 확률로 등장. 끝나면 경험치(+승리 시 스티커) 보상.
   maybeMiniGame(cb) {
-    if (Math.random() < 0.35) this.startMiniGame(cb);
+    if (Math.random() < 0.25) this.startMiniGame(cb);
     else cb();
   }
 

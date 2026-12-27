@@ -6,7 +6,7 @@
 //  - 노는 중에는 화면의 기록을 바꿔치기하지 않는다. 합친 것은 서버에만 올려 두고(behind), 다음에 열거나 알림을 누르면 합친 기록으로 연다.
 import { eq, lean, merge } from './merge.js';
 import { familyRoot } from './creatures.js';
-import { NEED_PER_LEVEL } from './mathengine.js';
+import { NEED_PER_LEVEL } from './mastery.js';
 import * as storage from './storage.js';
 
 const SOON = 400, LATER = 1500;      // 문제에 답한 뒤 / 새 문제가 나온 뒤 올리기까지(ms). 그 사이에 또 저장하면 한 번에 올린다

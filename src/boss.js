@@ -36,8 +36,8 @@ export class Boss {
   tick() {
     const r = this.rec; if (r.wait <= 0) return; r.wait--; if (r.wait === 1 && this.state.owned.length >= TEAM) this.g._enqueueToast({ icon: '👑', title: '보스가 다가온다!', name: '배틀을 한 번 더 이기면 만나요', color: '#ffd23f' });
   }
-  // 도전할 수 있는지: 포켓몬이 셋 이상이고, 졸업 시험이나 종합 시험이 기다리지 않고, 다른 지방에 싸우다 만 보스가 없을 때
-  get ready() { const g = this.g, s = this.state; return s.owned.length >= TEAM && (s.totalCorrect || 0) >= READY && !g.graduating() && !g.pendingExam && !Object.values(s.battle || {}).some((b) => b && b.boss); }
+  // 도전할 수 있는지: 포켓몬이 셋 이상이고, 졸업 시험이나 우두머리가 기다리지 않고, 다른 지방에 싸우다 만 보스가 없을 때
+  get ready() { const g = this.g, s = this.state; return s.owned.length >= TEAM && (s.totalCorrect || 0) >= READY && !g.graduating() && !g.engine.gates().length && !Object.values(s.battle || {}).some((b) => b && b.boss); }
   // 미션 창에 적는 한 줄
   get hint() {
     const s = this.state, n = this.rec.wait; if (this.on) return ''; if (s.owned.length < TEAM) return '포켓몬을 세 마리 모으면 <b>보스</b>에게 도전할 수 있어요!';
@@ -56,7 +56,7 @@ export class Boss {
   // 기다리던 보스가 이 지방에도 있으면 그 보스, 아니면 새로 고른다
   pickDef() { const s = this.state, r = this.rec, at = s.currentSubject, old = r.id && pool(s, at).find((d) => d.id === r.id); if (old) return old; const d = choose(s, at, r.wins); r.tries = 0; r.id = d.id; return d; }
   // 다른 전설과 같은 레벨. 내 포켓몬들이 더 자랐으면 그만큼 보스도 강하다(레벨은 이름표와 잡은 뒤의 레벨에만 쓰인다)
-  level() { const top = this.state.owned.map((o) => o.lv || 1).sort((a, b) => b - a).slice(0, TEAM), avg = top.reduce((a, b) => a + b, 0) / Math.max(1, top.length); return Math.max(Math.round(Math.max(1, this.g.engine.skillsCount() - 1) * 1.5) + 8, Math.round(avg)); }
+  level() { const top = this.state.owned.map((o) => o.lv || 1).sort((a, b) => b - a).slice(0, TEAM), avg = top.reduce((a, b) => a + b, 0) / Math.max(1, top.length); return Math.max(Math.round(Math.max(1, this.g.engine.baseCount() - 1) * 1.5) + 8, Math.round(avg)); }
 
   open(then) {
     const g = this.g, s = this.state, r = this.rec, d = (this.def = this.pickDef()), all = (this.all = this.list(d, g.swap.leadUid)); this.then = then; g.locked = true; this.team = all.slice(0, TEAM).map((x) => x.o.uid); this.picked = [];

@@ -58,7 +58,7 @@ export class Bag {
     if (x.kind === 'ball') return '야생 포켓몬이 기절 직전일 때 골라서 던져요';
     if (id === 'revive') return '내 포켓몬이 쓰러질 때 저절로 써져요';
     if (!this.has(id)) return '지금은 하나도 없어요';
-    if (!f || g.inExam || (g.locked && !this.catching)) return '문제를 풀 차례에 쓸 수 있어요';
+    if (!f || (g.locked && !this.catching)) return '문제를 풀 차례에 쓸 수 있어요';
     if (f.trainer && x.kind === 'berry') return '야생 포켓몬에게만 줄 수 있어요';
     if (x.hp) return g.allyHP >= 100 ? '체력이 이미 가득해요' : '';
     if (id === 'razz') return f.razz ? '이미 라즈열매를 먹었어요' : '';
@@ -179,11 +179,13 @@ export class Bag {
     const up = []; for (let i = 2; !up.length || up[up.length - 1] < FIND.correctMax; i++) up.push(correctChance(i));
     const row = (t, v) => `<div><span>${t}</span><b>${v}</b></div>`, o = rarityOdds();
     $('find-odds').innerHTML = row('✏️ 문제를 맞히면', FIND.correct + '%') + row('🔥 연속으로 맞힐수록', up.join(' → ') + '%') + row('🏆 배틀에서 이기면', FIND.win + '%') + row('💫 내 포켓몬이 쓰러졌던 배틀은', FIND.winFaint + '%')
-      + row('📝 종합 시험에 합격하면', '100%') + row('🕹️ 미니게임에 성공하면', FIND.minigame + '%') + row('🎓 박사 퀴즈를 맞히면', FIND.quiz + '%')
+      + row('🔥 우두머리를 이겨 단원을 통과하면', '100%') + row('🕹️ 미니게임에 성공하면', FIND.minigame + '%') + row('🎓 박사 퀴즈를 맞히면', FIND.quiz + '%')
       + `<p>아이템을 100번 찾으면 이만큼 나와요</p><div class="odds-bar">${RANK.map((r) => `<i style="flex:${Math.max(6, o[r])};background:${rarityColor(r)}">${o[r]}</i>`).join('')}</div><div class="odds-key">${RANK.map((r) => `<span style="--rc:${rarityColor(r)}">${rarityLabel(r)} ${o[r]}%</span>`).join('')}</div>`
-      + '<p>전설의 포켓몬을 이기거나 시험에서 만점을 받으면<br>매우 귀함과 전설이 2배 잘 나와요!</p>';
+      + '<p>전설의 포켓몬을 이기거나 우두머리를 한 문제도 안 틀리고 이기면<br>매우 귀함과 전설이 2배 잘 나와요!</p>';
   }
 
+  // 공부방 선물(이번 주 도장 다섯 개): 귀한 것 가운데 하나를 가방에 넣는다 → [그림, 이름, 개수]
+  present() { const l = [['ultra', 3], ['great', 5], ['maxpotion', 2], ['revive', 2], ['quick', 3], ['timer', 3]], [id, n] = l[Math.floor(Math.random() * l.length)]; addItem(this.state, id, n); return [itemImg(id), itemById(id).name, n]; }
   // 가방이 처음 생겼을 때 한 번: 시작 선물 소개(bagSeen이 아직 없으면 소개 전)
   gift(done) {
     if (this.state.bagSeen != null) { done(); return; } this.state.bagSeen = 0; storage.save(this.state);

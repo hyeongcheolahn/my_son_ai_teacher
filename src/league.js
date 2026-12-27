@@ -84,7 +84,7 @@ export class League {
 
   // 상대를 살펴보고 내보낼 포켓몬 고르기
   prep(i, pick = null, more = false) {
-    const g = this.g, s = this.subject, r = record(this.state, s), o = opponent(s, i, r.round), [lo, hi] = stageRange(i, g.engine.skillsCount()), strong = o.type ? strongTypes(o.type) : [];
+    const g = this.g, s = this.subject, r = record(this.state, s), o = opponent(s, i, r.round), [lo, hi] = stageRange(i, g.engine.baseCount()), strong = o.type ? strongTypes(o.type) : [];
     const mine = this.state.owned.map((x) => ({ o: x, d: g.displayDef(x) })).filter((x) => x.d).map((x) => ({ ...x, m: this.match2(x.d, o) })).sort((a, b) => b.m - a.m || b.o.lv - a.o.lv);
     const at = mine.findIndex((x) => x.o.uid === g.swap.leadUid), me = at >= 0 ? mine.splice(at, 1)[0] : null, best = mine[0]; if (me) mine.unshift(me);     // 지금 함께 다니는 포켓몬이 맨 앞
     const sel = mine.find((x) => x.o.uid === pick) || (me && (me.m >= 1 || !best || best.m <= me.m) ? me : best) || me, list = more ? mine : mine.slice(0, SHOWN); if (!sel) return; if (!list.includes(sel)) list.push(sel);
@@ -115,15 +115,15 @@ export class League {
   pause() {
     const m = this.match;
     this.show(`<h2>⚔️ ${esc(josa(m.o.name, '과', '와'))} 대결 중!</h2><div class="lg-foes">${m.o.team.map((d, j) => `<div class="${j < m.k ? 'out' : ''}">${pic(d)}<b>${d.name}</b></div>`).join('')}</div>
-      <p class="lg-info">⏳ 남은 기회 <b>${this.g.enemy.turnsLeft}번</b></p><button class="big-action lg-go">대결로 돌아가기 ▶</button><button class="lg-wild">그만하고 야생 포켓몬 만나러 가기</button>`, {
+      <p class="lg-info">⏳ 남은 기회 <b>${this.g.enemy.turnsLeft}번</b></p><button class="big-action lg-go">대결로 돌아가기 ▶</button><button class="lg-wild">그만하고 공부방으로 가기</button>`, {
       '.lg-go': () => this.close(),
-      '.lg-wild': () => { this.cancel(); this.close(); this.g.refreshTop(); this.g.spawnWild(); },
+      '.lg-wild': () => { this.cancel(); this.close(); this.g.refreshTop(); this.g.study.open(); },
     });
   }
 
   // ---- 대결 -------------------------------------------------------------------
   start(o, uid) {
-    const g = this.g, was = this.state.activeUid; this.resume = null; g.hideAllModals(); const moved = g.swap.home() != null; this.state.activeUid = uid; if (moved || uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
+    const g = this.g, was = this.state.activeUid; if (!g.study.pay()) { this.close(); g.study.noTicket(); return; } this.resume = null; g.hideAllModals(); const moved = g.swap.home() != null; this.state.activeUid = uid; if (moved || uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
     const m = this.match = { o, k: 0, right: 0, wrong: 0, mine: new Set([uid]), again: o.i < peek(this.state, this.subject).n };       // mine: 이 대결에서 싸운 내 포켓몬
     g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); storage.save(this.state); g.hud.show('battle'); g.refreshTop();
     const ms = this.versus(o); setTimeout(() => { if (this.match === m) this.sendOut(); }, ms);
@@ -140,8 +140,8 @@ export class League {
   }
   // 상대의 남은 포켓몬 표시(볼 모양)
   balls() { const m = this.match; return m ? `<b>${esc(m.o.name)}</b>${m.o.team.map((_, j) => `<i${j < m.k ? ' class="out"' : ''}></i>`).join('')}` : ''; }
-  question() { const m = this.match, [lo, hi] = stageRange(m.o.i, this.g.engine.skillsCount()); return this.g.engine.leagueQuestion(lo, hi); }
-  hard() { const g = this.g; return g.engine.hardQuestion(stageRange(this.match.o.i, g.engine.skillsCount())[1]); }                    // 센 기술 도전 문제
+  question() { const m = this.match, [lo, hi] = stageRange(m.o.i, this.g.engine.baseCount()); return this.g.engine.leagueQuestion(lo, hi); }
+  hard() { const g = this.g; return g.engine.hardQuestion(stageRange(this.match.o.i, g.engine.baseCount())[1]); }                    // 센 기술 도전 문제
   answered(ok) { if (this.match) this.match[ok ? 'right' : 'wrong']++; }
 
   // 상대 포켓몬이 쓰러졌다 → 다음 포켓몬 또는 승리

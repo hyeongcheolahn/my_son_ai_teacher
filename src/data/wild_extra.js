@@ -190,8 +190,8 @@ export const RIVALS = fams(
     [197, '블래키', 'Umbreon', 'dark'], [199, '야도킹', 'Slowking', 'psychic'], [208, '강철톤', 'Steelix', 'steel'], [212, '핫삼', 'Scizor', 'steel'], [230, '킹드라', 'Kingdra', 'dragon'], [299, '코코파스', 'Nosepass', 'rock'],
     [303, '입치트', 'Mawile', 'fairy'], [337, '루나톤', 'Lunatone', 'psychic'], [338, '솔록', 'Solrock', 'psychic'], [356, '미라몽', 'Dusclops', 'ghost'], [387, '모부기', 'Turtwig', 'grass'], [392, '초염몽', 'Infernape', 'fire'],
     [405, '렌트라', 'Luxray', 'electric'], [407, '로즈레이드', 'Roserade', 'grass'], [408, '두개도스', 'Cranidos', 'rock'], [411, '바리톱스', 'Bastiodon', 'steel'], [419, '플로젤', 'Floatzel', 'water'], [429, '무우마직', 'Mismagius', 'ghost'],
-    [437, '동탁군', 'Bronzong', 'psychic'], [445, '한카리아스', 'Garchomp', 'dragon'], [448, '루카리오', 'Lucario', 'fighting'], [450, '하마돈', 'Hippowdon', 'ground'], [460, '눈설왕', 'Abomasnow', 'ice'], [561, '심보러', 'Sigilyph', 'psychic'],
-    [587, '에몽가', 'Emolga', 'electric'], [615, '프리지오', 'Cryogonal', 'ice'], [663, '파이어로', 'Talonflame', 'fire'], [666, '비비용', 'Vivillon', 'bug']].map((m) => [m]),
+    [437, '동탁군', 'Bronzong', 'psychic'], [445, '한카리아스', 'Garchomp', 'dragon'], [448, '루카리오', 'Lucario', 'fighting'], [450, '하마돈', 'Hippowdon', 'ground'], [460, '눈설왕', 'Abomasnow', 'ice'],
+    [663, '파이어로', 'Talonflame', 'fire'], [666, '비비용', 'Vivillon', 'bug']].map((m) => [m]),
 );
 
 export const EXTRA_WILD = {

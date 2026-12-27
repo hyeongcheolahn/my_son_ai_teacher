@@ -1,6 +1,6 @@
 // 자동 생성: 실제 포켓몬 지방 데이터 (이름·타입·진화·전설은 공개 정보).
 // 외형은 절차적 스타일라이즈드 3D로 근사. 공식 모델/이미지 미포함.
-// 과목=지방: math=관동, english=칼로스, hanja=성도, science=호연.
+// 과목=지방: math=관동, english=칼로스, hanja=성도, science=호연. (coding=하나는 unova.js)
 export const REGIONS = {
   "math": {
     "subject": "math",

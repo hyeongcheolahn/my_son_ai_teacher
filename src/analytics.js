@@ -1,15 +1,29 @@
 // 학습 분석(오프라인). 세이브 상태에서 취약점·강점·속도·추세를 계산한다.
 // NAS(LLM) 리포트에도 이 결과를 그대로 보낸다.
-import { makeEngine } from './stages.js';
+import { makeEngine } from './engine.js';
 import { hasLeague, leagueText, peek, regionOf } from './data/league.js';
 import { beaten } from './data/boss.js';
 
 // 이 기기의 날짜(YYYY-MM-DD). 세계 표준시로 세면 한국에서는 아침 9시에 날짜가 바뀐다.
 export function dayKey(t = Date.now()) { const d = new Date(t), p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
 
-const SUBJECT_LABEL = { math: '수학', korean: '한글', english: '영어', hanja: '한자', science: '과학', random: '랜덤' };
+export const SUBJECT_LABEL = { math: '수학', korean: '국어', english: '영어', hanja: '한자', science: '과학', coding: '코딩', random: '랜덤' };
 
-function engineFor(subject, st) { try { return makeEngine(subject, st); } catch { return null; } }
+function engineFor(subject, st) { try { return makeEngine(subject, JSON.parse(JSON.stringify(st))); } catch { return null; } }
+const rate = (l) => (l.length ? Math.round((l.filter((e) => e.correct).length / l.length) * 100) : 0);
+
+// 공부방 기록의 요약: 리포트와 AI 선생님의 도움말(ai.js)이 함께 쓴다. 아이 이름은 넣지 않는다
+//   능숙도 0~100(85쯤이면 우두머리 도전), 약한유형: 요즘 자주 틀리는 문제의 종류, 되짚을단원: 다시 볼 때가 된 것
+export function studyBrief(state, now = Date.now()) {
+  const r = state.study || {}, log = (state.log || []).filter((e) => e.t > now - 7 * 864e5), days = Array.from({ length: 7 }, (_, i) => dayKey(now - i * 864e5)), room = log.filter((e) => e.st), subs = Object.keys(state.subjects || {}).filter((s) => s !== 'random');
+  return {
+    최근7일: { 문제수: log.length, 정답률: rate(log), 공부한날: new Set(log.map((e) => dayKey(e.t))).size, 공부방에서푼문제: room.length, 공부방시간분: Math.round(days.reduce((n, k) => n + ((r.min || {})[k] || 0), 0)), 오늘의공부를다한날: days.filter((k) => (r.stamps || {})[k]).length, 배운수업: Object.values(r.lessons || {}).filter((x) => x && days.includes(x.d)).length },
+    과목: subs.map((s) => {
+      const e = engineFor(s, state.subjects[s]); if (!e) return null; const rows = e.report(), cur = rows.find((x) => x.current), last = e.st(cur ? rows.indexOf(cur) : 0).recent || [], mine = log.filter((x) => x.subject === s);
+      return { 과목: SUBJECT_LABEL[s] || s, 지금단원: cur.label, 학년: cur.grade, 능숙도: cur.m, ...(last.length >= 6 ? { 요즘맞힌비율: Math.round((last.reduce((a, b) => a + b, 0) / last.length) * 100) } : {}), ...(e.examWaiting() ? { 우두머리도전: '기다리는 중' } : {}), 통과한단원: `${rows.filter((x) => x.mastered).length}/${rows.length}`, 최근7일문제수: mine.length, 최근7일정답률: rate(mine), 약한유형: rows.flatMap((x) => x.weak.map(([k, p]) => ({ 단원: x.label, 유형: k, 열번가운데맞힘: Math.round(p * 10) }))).slice(0, 6), 되짚을단원: rows.filter((x) => x.due).map((x) => x.label).slice(0, 8) };
+    }).filter((x) => x && (x.최근7일문제수 || x.능숙도 || !x.통과한단원.startsWith('0/'))),
+  };
+}
 
 export function buildAnalysis(state) {
   const subjects = state.subjects || {};
@@ -44,6 +58,7 @@ export function buildAnalysis(state) {
     과목별: perSubject,
     취약단원: weak.slice(0, 5),
     잘하는단원: strong.slice(0, 5),
+    공부방: studyBrief(state),
     속도: { 정답평균초: avg(cl), 오답평균초: avg(wl) },
     추세: { 최근30정답률: acc(recent), 직전30정답률: acc(prev) },
     학습한날수: days.size,
@@ -69,6 +84,11 @@ export function buildReportText(a, name) {
   if (a.잘하는단원.length) { L.push('\n💪 잘하는 것:'); a.잘하는단원.forEach((w) => L.push(`  ✓ ${w.과목} · ${w.단원} (${w.정답률}%)`)); }
   if (a.취약단원.length) { L.push('\n📌 더 연습하면 좋은 것:'); a.취약단원.forEach((w) => L.push(`  • ${w.과목} · ${w.단원} (${w.정답률}%)`)); }
   else L.push('\n📌 아직 취약한 단원이 뚜렷이 없어요. 잘하고 있어요!');
+  const w = a.공부방.최근7일, kinds = a.공부방.과목.flatMap((s) => s.약한유형.map((x) => `${s.과목} · ${x.단원} · ${x.유형} (열 번에 ${x.열번가운데맞힘}번)`)), again = a.공부방.과목.filter((s) => s.되짚을단원.length).map((s) => `${s.과목} ${s.되짚을단원.length}개`);
+  if (w.문제수) L.push(`\n🗓️ 최근 7일: ${w.공부한날}일 동안 ${w.문제수}문제 (정답률 ${w.정답률}%)${w.공부방시간분 ? ` · 공부방 ${w.공부방시간분}분` : ''}${w.배운수업 ? ` · 배운 수업 ${w.배운수업}개` : ''}${w.오늘의공부를다한날 ? ` · 도장 ${w.오늘의공부를다한날}개` : ''}`);
+  if (a.공부방.과목.length) { L.push('\n🌳 지금 배우는 단원:'); a.공부방.과목.forEach((s) => L.push(`  • ${s.과목}: ${s.지금단원} (${s.학년}) · 능숙도 ${s.능숙도} · 통과 ${s.통과한단원}`)); }
+  if (kinds.length) { L.push('\n🎯 자주 틀리는 유형:'); kinds.slice(0, 6).forEach((x) => L.push(`  • ${x}`)); }
+  if (again.length) L.push(`\n🔁 되짚을 때가 된 단원: ${again.join(', ')}`);
   if (a.어려운문제도전.도전) L.push(`\n💥 어려운 문제 도전: ${a.어려운문제도전.도전}번 중 ${a.어려운문제도전.성공}번 성공`);
   if (a.오늘의미션.성공) L.push(`🎯 오늘의 미션: ${a.오늘의미션.성공}개 성공${a.오늘의미션.모두이룬날 ? ` (세 개를 모두 이룬 날 ${a.오늘의미션.모두이룬날}일)` : ''}`);
   if (a.보스배틀.이긴횟수) L.push(`👑 보스 배틀: ${a.보스배틀.이긴횟수}번 이김 (${a.보스배틀.이긴보스.join(', ')})`);

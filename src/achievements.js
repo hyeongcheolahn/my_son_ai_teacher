@@ -7,10 +7,13 @@ import { BOSSES, beaten } from './data/boss.js';
 import { BABIES, hatchedKinds } from './data/eggs.js';
 import { LEAGUE_COUNT, badgesTotal, bestBadges, championRegions } from './data/league.js';
 
-const REAL = ['math', 'english', 'hanja', 'science'];
+const REAL = ['math', 'english', 'hanja', 'science', 'coding'];
 
 export function caughtTotal(s) { return Object.values(s.dexCaught || {}).reduce((a, c) => a + c, 0); }
 export function dexSeenCount(s) { return Object.keys(s.dexSeen || {}).length; }
+// 공부방: 배운 수업, 도장, 통과한 단원(건너뛴 것은 세지 않는다)
+const room = (s) => s.study || {}, learned = (s) => Object.values(room(s).lessons || {}).filter((x) => x && x.n >= 1).length, stamped = (s) => Object.keys(room(s).stamps || {}).length;
+const unitsPassed = (s) => [...REAL, 'korean'].reduce((n, k) => n + Object.values((((s.subjects || {})[k] || {}).skills) || {}).filter((x) => x && x.mastered && x.attempts > 0).length, 0);
 export function stickerTotal(s) { return Object.values(s.stickers || {}).reduce((a, c) => a + c, 0); }
 
 // check(state, ctx) — ctx는 그 순간의 이벤트 플래그. 누적형은 state만 보면 된다.
@@ -41,8 +44,16 @@ export const ACHIEVEMENTS = [
   { id: 'boss_first', icon: '🐲', title: '보스를 이겼다!', desc: '세 마리가 힘을 합쳐 보스를 처음 이겼어요', check: (s) => beaten(s).length >= 1 },
   { id: 'boss_4', icon: '⚔️', title: '최강의 팀!', desc: '서로 다른 보스 4종 이기기', check: (s) => beaten(s).length >= 4 },
   { id: 'boss_all', icon: '🐉', title: '전설을 넘어서', desc: `보스 ${BOSSES.length}종 모두 이기기`, check: (s) => beaten(s).length >= BOSSES.length },
-  { id: 'exam_pass', icon: '📝', title: '시험 합격!', desc: '종합 시험을 통과했어요', check: (s, c) => !!c.examPassed },
-  { id: 'perfect_exam', icon: '💯', title: '만점왕!', desc: '시험에서 모두 맞혔어요', check: (s, c) => !!c.perfectExam },
+  { id: 'lesson_1', icon: '📖', title: '첫 수업!', desc: '공부방에서 새로운 것을 처음 배웠어요', check: (s) => learned(s) >= 1 },
+  { id: 'lesson_10', icon: '🏫', title: '배움이 쑥쑥', desc: '수업 10개 배우기', check: (s) => learned(s) >= 10 },
+  { id: 'lesson_30', icon: '🦉', title: '척척박사', desc: '수업 30개 배우기', check: (s) => learned(s) >= 30 },
+  { id: 'stamp_1', icon: '💮', title: '오늘의 공부 끝!', desc: '하루의 공부를 모두 마쳤어요', check: (s) => stamped(s) >= 1 },
+  { id: 'stamp_10', icon: '📅', title: '꾸준함의 힘', desc: '도장 10개 모으기', check: (s) => stamped(s) >= 10 },
+  { id: 'stamp_50', icon: '🏔️', title: '산을 옮기는 힘', desc: '도장 50개 모으기', check: (s) => stamped(s) >= 50 },
+  { id: 'exam_pass', icon: '🔥', title: '단원 통과!', desc: '우두머리를 이기고 단원을 통과했어요', check: (s, c) => !!c.examPassed },
+  { id: 'perfect_exam', icon: '💯', title: '만점왕!', desc: '우두머리 도전에서 한 문제도 틀리지 않았어요', check: (s, c) => !!c.perfectExam },
+  { id: 'unit_10', icon: '🗻', title: '단원 10개!', desc: '단원 10개 통과하기', check: (s) => unitsPassed(s) >= 10 },
+  { id: 'unit_30', icon: '🌋', title: '단원 30개!', desc: '단원 30개 통과하기', check: (s) => unitsPassed(s) >= 30 },
   { id: 'first_graduate', icon: '🏆', title: '첫 졸업!', desc: '전설을 잡고 졸업했어요', check: (s) => Object.keys(s.graduated || {}).length >= 1 },
   { id: 'all_graduate', icon: '🌈', title: '올 졸업!', desc: '모든 지방을 졸업했어요', check: (s) => REAL.every((k) => s.graduated && s.graduated[k]) },
   { id: 'league_first', icon: '🏅', title: '첫 체육관 배지!', desc: '체육관 관장을 처음 이겼어요', check: (s) => badgesTotal(s) >= 1 },
