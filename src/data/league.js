@@ -31,6 +31,11 @@ const DATA = {
     ['종길', 'normal', '밸런스배지', 'linoone vigoroth slaking'], ['은송', 'flying', '페더배지', 'pelipper/flying skarmory/flying altaria/flying'], ['풍&란', 'psychic', '마인드배지', 'xatu solrock lunatone'], ['윤진', 'water', '레인배지', 'luvdisc whiscash milotic'],
     ['혁진', 'dark', '', 'mightyena shiftry/dark absol'], ['회연', 'ghost', '', 'sableye/ghost banette dusclops'], ['미혜', 'ice', '', 'glalie sealeo walrein'], ['권수', 'dragon', '', 'altaria flygon salamence'],
     ['성호', '', '', 'skarmory armaldo aggron metagross']]],
+  coding: ['하나', [
+    ['덴트', 'grass', '트라이배지', 'lillipup pansage'], ['알로에', 'normal', '베이직배지', 'herdier watchog'], ['아티', 'bug', '비틀배지', 'whirlipede/bug dwebble/bug leavanny'], ['카밀레', 'electric', '볼트배지', 'emolga joltik zebstrika'],
+    ['야콘', 'ground', '퀘이크배지', 'krokorok palpitoad/ground excadrill'], ['풍란', 'flying', '제트배지', 'swoobat/flying unfezant swanna/flying'], ['담죽', 'ice', '아이시클배지', 'vanillish cryogonal beartic'], ['아이리스', 'dragon', '레전드배지', 'fraxure druddigon haxorus'],
+    ['망초', 'ghost', '', 'cofagrigus golurk chandelure'], ['블래리', 'dark', '', 'liepard krookodile/dark bisharp/dark'], ['카틀레야', 'psychic', '', 'musharna gothitelle reuniclus'], ['연무', 'fighting', '', 'throh conkeldurr mienshao'],
+    ['노간주', '', '', 'accelgor bouffalant druddigon volcarona']]],
 };
 
 export const hasLeague = (subject) => !!DATA[subject];
@@ -74,7 +79,7 @@ export function opponent(subject, i, round = 1) {
   const hits = team.reduce((a, d) => a + d.hits, 0);
   return { i, kind, name, type, badge, team, lv, color: type ? typeColor(type) : base.colors.accent, turns: turnsFor(hits, team.length, round) + (champ ? 3 : 0), title: champ ? '챔피언' : kind === 'elite' ? `사천왕 · ${typeLabel(type)}` : `${typeLabel(type)} 체육관 관장` };
 }
-const LEVEL0 = { math: 18, korean: 13, english: 10, hanja: 14, science: 18 };     // 첫 관장의 레벨. 졸업할 때쯤이면 앞쪽 체육관은 수월하고, 사천왕부터 비슷해진다
+const LEVEL0 = { math: 18, korean: 13, english: 10, hanja: 14, science: 18, coding: 16 };     // 첫 관장의 레벨. 졸업할 때쯤이면 앞쪽 체육관은 수월하고, 사천왕부터 비슷해진다
 export const HITS = 3;              // 상대 한 마리를 쓰러뜨리는 정답 수(상성이 보통일 때)
 // 대결 전체에서 쓸 수 있는 기회. 한 마리를 쓰러뜨리는 마지막 공격은 기회를 쓰지 않는다.
 const turnsFor = (hits, foes, round) => Math.max(hits, Math.round((hits - foes) * 1.6) + 4 - Math.min(2, round - 1));

@@ -23,6 +23,7 @@ const DEFAULT = () => ({
   achievements: {},            // { achId: 달성시각(ms) } — 업적(배지)
   stickers: {},                // { stickerId: 개수 } — 스티커 앨범
   // items / itemsFound / bagSeen(가방)은 여기 두지 않는다 → 없으면 '처음 받은 가방'으로 보고 시작 선물을 준다(data/items.js)
+  // study(공부방: 도전권·오늘의 공부·도장)도 여기 두지 않는다 → 없으면 study.js가 처음 도전권을 준다
   // egg / eggRest / hatched(포켓몬 알)도 여기 두지 않는다 → hatched가 없으면 '아직 알을 받은 적이 없다'(egg.js)
   streak: 0,                   // 연속 학습 일수
   lastPlayDay: null,           // 마지막으로 논 날(YYYY-MM-DD)
@@ -187,7 +188,8 @@ export function reset() {
   fresh.uidSeq = cur.uidSeq || 1;
   fresh.dexSeen = cur.dexSeen || {};       // 도감 기록 유지
   fresh.dexCaught = cur.dexCaught || {};
-  for (const k of ['items', 'itemsFound', 'bagSeen', 'dexShiny', 'shinyWait', 'egg', 'eggRest', 'hatched']) if (cur[k] != null) fresh[k] = cur[k];   // 가방, 색이 다른 포켓몬 기록, 포켓몬 알 유지
+  for (const k of ['items', 'itemsFound', 'bagSeen', 'dexShiny', 'shinyWait', 'egg', 'eggRest', 'hatched', 'pq']) if (cur[k] != null) fresh[k] = cur[k];   // 가방, 색이 다른 포켓몬 기록, 포켓몬 알, 포켓몬 퀴즈 기록 유지
+  if (cur.study && cur.study.set) fresh.study = { set: cur.study.set };      // 공부 설정(어른이 고른 것)은 유지, 도장과 수업 기록은 새로
   for (const [k, b] of Object.entries(cur.battle || {})) if (b && b.caught) fresh.battle[k] = { ...b, graduation: false };   // 볼에 들어갔는데 아직 데려오지 않은 포켓몬도 유지
   try { localStorage.setItem(saveKey(), JSON.stringify(fresh)); stamp(saveKey()); } catch {}
   const id = activeProfileId(); if (id) _link.saved(id, true);
@@ -214,15 +216,15 @@ function localU(key) { try { return +localStorage.getItem(key + '::u') || 0; } c
 function setLocalU(key, v) { try { localStorage.setItem(key + '::u', String(v || Date.now())); } catch {} }
 function stamp(key) { setLocalU(key, Math.max(Date.now(), localU(key) + 1)); }      // 저장한 시각. 저장할 때마다 반드시 커진다(cloud.js가 '그 뒤로 바뀌었는지'를 이것으로 안다)
 
-function api(method, pathname, bodyObj) {
+function api(method, pathname, bodyObj, wait = 8000) {
   const base = syncUrl(); if (!base) return Promise.reject('no-url');
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8000);
+  const timer = setTimeout(() => ctrl.abort(), wait);
   return fetch(base + pathname, {
     method, signal: ctrl.signal,
     headers: { 'content-type': 'application/json', 'x-app-token': syncToken() },
     body: bodyObj ? JSON.stringify(bodyObj) : undefined,
-  }).then((r) => { clearTimeout(timer); return r.ok ? r.json() : Promise.reject(r.status); });
+  }).then((r) => (r.ok ? r.json() : Promise.reject(r.status))).finally(() => clearTimeout(timer));
 }
 
 export function pushProfiles() {
@@ -267,10 +269,13 @@ export async function pullAll() {
 let _caps = {};
 export function caps() { return _caps; }
 export function testSync() { return api('GET', '/api/health').then((h) => { if (h) _caps = h; return h; }); }
-export function aiReport(name, analysis) { return api('POST', '/api/report', { name, analysis }); }
-export function aiExplain(payload) { return api('POST', '/api/explain', payload); }
+// AI가 생각하는 데는 한참 걸린다(서버가 기다리는 동안 빈칸을 보내 끊기지 않는다)
+export function aiReport(name, analysis) { return api('POST', '/api/report', { name, analysis }, 180e3); }
+export function aiExplain(payload) { return api('POST', '/api/explain', payload, 90e3); }
+export function aiPractice(payload) { return api('POST', '/api/practice', payload, 300e3); }
+export function aiCoach(payload) { return api('POST', '/api/coach', payload, 180e3); }
 // 주간 리포트 지금 보내기(서버가 Claude로 분석 후 설정된 웹훅으로 발송)
-export function weeklyRun() { return api('POST', '/api/weekly/run', {}); }
+export function weeklyRun() { return api('POST', '/api/weekly/run', {}, 400e3); }
 
 // 자연스러운 음성(mp3) 받아오기 → 재생용 Object URL 반환(없으면 null → 브라우저 음성으로 대체)
 export async function ttsAudioUrl(text) {

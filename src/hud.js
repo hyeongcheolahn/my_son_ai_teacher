@@ -17,8 +17,8 @@ export function share(total, taps, pops, fin) {
 export class BattleHud {
   constructor(scene) {
     this.scene = scene; this.app = $('app'); this.quiz = $('quiz'); this.top = $('topbar'); this.mode = '';
-    const again = () => this.layout(); window.addEventListener('resize', again);
-    if (window.ResizeObserver) { const ro = new ResizeObserver(again); for (const e of [this.quiz, this.top, $('catch-dock'), $('swap-dock'), $('ally-panel')]) ro.observe(e); }
+    const again = () => this.layout(); window.addEventListener('resize', again); $('q-top').addEventListener('scroll', again, { passive: true });
+    if (window.ResizeObserver) { const ro = new ResizeObserver(again); for (const e of [this.quiz, $('q-top'), this.top, $('catch-dock'), $('swap-dock'), $('ally-panel')]) ro.observe(e); }
     this.show('battle');
   }
 
@@ -34,6 +34,7 @@ export class BattleHud {
   dockH() { return Math.round($('catch-dock').offsetHeight + $('swap-dock').offsetHeight); }
   // 상단바·문제창 크기를 재서 CSS와 3D 카메라에 알려 준다(전투가 항상 빈 곳 한가운데에 오게).
   layout() {
+    const long = $('q-top'); if (long) long.classList.toggle('more', long.scrollHeight - long.clientHeight - long.scrollTop > 16);      // 아직 아래에 더 있다
     const H = this.app.clientHeight, top = Math.round(this.top.offsetHeight), q = Math.round(this.quiz.offsetHeight), d = this.dockH(); if (!H) return;
     this.app.style.setProperty('--top-h', top + 'px'); this.app.style.setProperty('--quiz-h', q + 'px'); this.app.style.setProperty('--dock-h', d + 'px'); this.app.style.setProperty('--ally-w', $('ally-panel').offsetWidth + 'px');
     const room = this.mode === 'quiz' ? H - q - top : 999; for (const [k, h] of [['tight', this.app.clientWidth < H ? 225 : 185], ['slim', 146], ['full', 62]]) this.app.classList.toggle(k, room < h);      // 시계·따라쓰기처럼 키 큰 문제: 체력바를 얇게 / 더 좁으면 단추들도 한 줄로 / 자리가 없으면 단추를 감춘다

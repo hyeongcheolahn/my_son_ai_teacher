@@ -2,7 +2,7 @@
 //  - 진화하거나 레벨이 오르면 단계(rank 1~3)가 올라 한 단계 센 기술을 배운다. 보통 공격은 그 단계, 필살기(마지막 일격)는 한 단계 위의 기술이다.
 //  - 다 자란 뒤에는 두 번째 기술(Lv.16 또는 메가진화) → 테라버스트 → Z기술(Lv.25) → 거다이맥스/다이맥스 기술(Lv.35)을 차례로 더 배운다.
 //  - 어떤 포켓몬이 표의 몇 번째 기술을 배우는지는 learn.js에 있다(실제로 배울 수 있는 기술만 고른 것).
-import { superForm } from '../creatures.js';
+import { josa, superForm } from '../creatures.js';
 import { LEARN } from './learn.js';
 
 // 타입마다 [1단계, 2단계, 3단계, 필살기, 두 번째 기술]. '이름:연출', *가 붙으면 필살기 안무(gfx/moves.js의 UL), 아니면 MV
@@ -78,7 +78,7 @@ export function nextMoves(o, d, next) {
   let s = { lv: o.lv, form: o.form, tera: o.tera };
   for (const [lv, f] of ahead(d)) {
     if ((f === 'mega' && s.form) || (f === 'gmax' && s.form === 'gmax') || (f === 'tera' && s.tera) || (!f && s.lv >= lv)) continue;
-    s = { ...s, lv: Math.max(s.lv, lv), ...(f === 'tera' ? { tera: true } : f ? { form: f } : {}) }; const g = gain(s, d); if (g) return { when: f ? DO[f] : `Lv.${lv}이 되면`, lv, ...g };
+    s = { ...s, lv: Math.max(s.lv, lv), ...(f === 'tera' ? { tera: true } : f ? { form: f } : {}) }; const g = gain(s, d); if (g) return { when: f ? DO[f] : `${josa(`Lv.${lv}`, '이', '가')} 되면`, lv, ...g };
   }
   return null;
 }

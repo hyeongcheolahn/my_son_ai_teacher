@@ -3,7 +3,7 @@ import { TYPE_COLORS } from '../creatures.js';
 
 const INK = '#171a2b';
 const mix = (hex, to, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k) + parseInt(to.slice(i, i + 2), 16) * k).toString(16).padStart(2, '0')).join('');
-const METAL = { math: ['#fff6d8', '#ffc93c', '#a8700a'], korean: ['#ffffff', '#c9d6ea', '#66789c'], english: ['#fff0e6', '#f0a878', '#94502a'], hanja: ['#fffbe0', '#e8d060', '#8a7418'], science: ['#eafff6', '#7fd8bc', '#2a7a64'] };
+const METAL = { math: ['#fff6d8', '#ffc93c', '#a8700a'], korean: ['#ffffff', '#c9d6ea', '#66789c'], english: ['#fff0e6', '#f0a878', '#94502a'], hanja: ['#fffbe0', '#e8d060', '#8a7418'], science: ['#eafff6', '#7fd8bc', '#2a7a64'], coding: ['#eef6ff', '#8cb8e8', '#33567f'] };
 const poly = (n, r, rot = -90, r2 = r) => Array.from({ length: r2 === r ? n : n * 2 }, (_, i) => { const a = ((rot + (i * 360) / (r2 === r ? n : n * 2)) * Math.PI) / 180, R = i % 2 && r2 !== r ? r2 : r; return `${(32 + Math.cos(a) * R).toFixed(1)} ${(32 + Math.sin(a) * R).toFixed(1)}`; });
 const P = (pts) => `M${pts.join('L')}Z`;
 const petals = (n, r, w) => Array.from({ length: n }, (_, i) => `<ellipse cx="32" cy="${32 - r}" rx="${w}" ry="${(r * 0.62).toFixed(1)}" transform="rotate(${(i * 360) / n} 32 32)"/>`).join('');

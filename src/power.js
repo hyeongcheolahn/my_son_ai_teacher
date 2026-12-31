@@ -19,7 +19,7 @@ export class Power {
   // 도전 문제를 풀고 있는지. 상대가 바뀌면(다른 과목으로 가는 등) 저절로 끝난다
   get on() { return !!this.foe && this.foe === this.g.enemy; }
   get book() { return this.g.league.match || this.g.enemy; }          // '썼다'고 적어 두는 곳
-  get can() { const g = this.g, f = g.enemy; return !!f && f.energy > 0 && !f.over && !g.inExam && !this.book.power && (g.state.totalCorrect || 0) >= START; }
+  get can() { const g = this.g, f = g.enemy; return !!f && f.energy > 0 && !f.over && !this.book.power && (g.state.totalCorrect || 0) >= START; }
 
   // 단추와 문제창의 띠를 지금 상태에 맞춘다(문제를 낼 때, 변신이나 교체를 하고 돌아왔을 때)
   refresh() {
@@ -37,7 +37,7 @@ export class Power {
   }
   start() {
     const g = this.g, f = g.enemy, key = this.book; g.locked = true; g.engine.markWrong(g.q);         // 풀던 문제를 맡겨 둔다
-    if (!this.kept || this.kept.key !== key) this.kept = { key, q: g.league.match ? g.league.hard() : g.engine.hardQuestion() };
+    if (!this.kept || this.kept.key !== key) this.kept = { key, q: g.league.match ? g.league.hard() : g.engine.hardQuestion(f.alpha && g.engine.levels ? f.alpha.i : undefined) };
     g.hud.show('battle'); g.scene.charge(); g.showMessage(`${josa(g.activeDef().name, '은', '는')} 힘을 모으고 있다!`, '#ffd23f', CHARGE);
     if (!g.state.powerTry && !sfx.isMuted()) g.speakTeach('어려운 문제에 도전! 맞히면 힘이 두 배가 돼!');
     const go = () => { if (g.enemy !== f || g.exit.hold(go)) return; this.foe = f; g.q = this.kept.q; g.ask(); };

@@ -36,9 +36,12 @@ export class Keep {
     };
   }
   // 다른 과목으로 떠난다: 적어 두고 자리를 비운다(늦게 끝나는 공격이 다음 배틀에 끼어들지 않는다)
-  leave() { if (this.g.enemy) this.played = true; this.calm(); this.write(); this.g.enemy = null; }
+  leave() { if (this.g.enemy) this.played = true; this.calm(); this.write(); this.clear(); }
   // 그 과목에서 싸우던 배틀을 버린다(부모가 단계를 바꾸면 새 단계의 상대부터). 이미 볼에 들어간 포켓몬은 남겨 두었다가 데려온다
-  drop(subject) { const g = this.g, b = this.all[subject]; if (g.enemy && g.enemy.at === subject) g.enemy = null; this.pending = null; if (b && b.caught) b.graduation = false; else delete this.all[subject]; }
+  drop(subject) { const g = this.g, b = this.all[subject]; if (g.enemy && g.enemy.at === subject) this.clear(); this.pending = null; if (b && b.caught) b.graduation = false; else delete this.all[subject]; }
+
+  // 자리를 비운다. 상대가 없으면 볼이나 바꿀 포켓몬을 고르던 줄도 닫는다
+  clear() { const g = this.g; g.enemy = null; g.bag.closeCatch(); g.swap.close(); if (g.hud.mode === 'catch' || g.hud.mode === 'swap') g.hud.show('battle'); }
 
   // ---- 읽기 -----------------------------------------------------------------
   // 그 과목에서 기다리는 상대의 이름. 없으면 ''
@@ -58,6 +61,7 @@ export class Keep {
     if (!def || def.id !== id || (foe.graduation && !g.graduating())) return null;
     if (foe.shiny) def = { ...def, shiny: true };
     if (foe.boss) { const b = g.boss.restore(foe.boss, uid); if (!b) return null; foe.boss = b.boss; uid = b.uid; def = { ...def, boss: true }; }
+    if (foe.alpha) { if (!(foe.alpha.i >= 0) || (!foe.caught && !g.alpha.can(foe.alpha.i))) return null; def = g.alpha.dress(def); }      // 다른 기기에서 이미 통과한 단원이면 새 배틀로
     if (!isQ(foe.q)) foe.q = null;
     return { foe: { ...foe, at, def }, match: m, uid, lead, hp: num(hp) ? hp : 100, rest: Array.isArray(rest) ? rest.filter(Array.isArray) : [], combo: num(combo) ? combo : 0 };
   }

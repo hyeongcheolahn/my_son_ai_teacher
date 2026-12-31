@@ -2,25 +2,30 @@
 // 외형은 절차적 스타일라이즈드 3D로 근사(공식 모델 미포함).
 import { REGIONS } from './data/regions.js';
 import { EXTRA_WILD, RIVALS } from './data/wild_extra.js';
+import { UNOVA } from './data/unova.js';
 import { EGG_DEFS } from './data/eggs.js';
 
 export const SUBJECTS = [
-  { key: 'math', label: '수학 (+도형·시계)', region: '관동', emoji: '➕' },
-  { key: 'korean', label: '한글 (글자·낱말)', region: '한글마을', emoji: '📖' },
-  { key: 'english', label: '영어', region: '칼로스', emoji: '🔤' },
-  { key: 'hanja', label: '한자', region: '성도', emoji: '漢' },
-  { key: 'science', label: '과학', region: '호연', emoji: '🔬' },
-  { key: 'random', label: '랜덤', region: '믹스', emoji: '🎲' },
+  { key: 'math', short: '수학', label: '수학 (+도형·시계)', region: '관동', emoji: '➕', hue: '#257de0' },
+  { key: 'korean', short: '국어', label: '국어 (한글·글 읽기)', region: '한글마을', emoji: '📖', hue: '#c9356f' },
+  { key: 'english', short: '영어', label: '영어', region: '칼로스', emoji: '🔤', hue: '#6a4ce2' },
+  { key: 'hanja', short: '한자', label: '한자', region: '성도', emoji: '漢', hue: '#a8500d' },
+  { key: 'science', short: '과학', label: '과학', region: '호연', emoji: '🔬', hue: '#00805f' },
+  { key: 'coding', short: '코딩', label: '코딩', region: '하나', emoji: '💻', hue: '#0f6f94' },
+  { key: 'random', short: '랜덤', label: '랜덤', region: '믹스', emoji: '🎲', hue: '#5b6785' },
 ];
 
 // 받침에 맞는 조사를 붙인다: josa('피카츄', '이', '가') → 피카츄가, josa('리자몽', '으로', '로') → 리자몽으로
+// 괄호나 기호로 끝나면 그 앞 글자의 소리에 맞춘다: josa('곱셈 (구구단)', '은', '는') → 곱셈 (구구단)은
+const DIGIT = { 0: 21, 1: 8, 3: 16, 6: 1, 7: 8, 8: 8 };      // 영·일·삼·육·칠·팔은 받침이 있다
 export function josa(word, withFinal, without) {
-  const c = word.charCodeAt(word.length - 1) - 0xac00, f = c >= 0 && c < 11172 ? c % 28 : 0;
+  const t = word.replace(/[^가-힣a-z0-9]+$/i, ''), z = t.slice(-1), c = t.charCodeAt(t.length - 1) - 0xac00, f = c >= 0 && c < 11172 ? c % 28 : DIGIT[z] || 0;
   return word + (f && !(f === 8 && without === '로') ? withFinal : without);
 }
 
-// 실제 지방(수학~과학) 키. 랜덤 모드 제외.
-export const REAL_SUBJECTS = ['math', 'english', 'hanja', 'science'];
+// 자기 지방이 있는 과목. 랜덤 모드 제외.
+export const REAL_SUBJECTS = ['math', 'english', 'hanja', 'science', 'coding'];
+REGIONS.coding = UNOVA;
 
 // 추가 출현(야생) 포켓몬을 지방별 야생 목록에 합친다(다양화). 중복 id는 제외.
 for (const s of REAL_SUBJECTS) {
@@ -37,41 +42,9 @@ export function creatureSubject(subject) { return CREATURE_ALIAS[subject] || sub
 
 // 랜덤 모드 야생: 아무 지방의 야생 포켓몬을 뽑는다.
 // type: 오늘의 미션에서 찾는 타입(그 타입이 사는 지방에서만 고른다)
-export function pickAnyWildDef(rng = Math.random, type = null) {
+export function pickAnyWildDef(rng = Math.random, type = null, rates) {
   const has = type ? REAL_SUBJECTS.filter((k) => REGIONS[k].wild.some((w) => !w.legendary && w.type === type)) : [], subs = has.length ? has : REAL_SUBJECTS, s = subs[Math.floor(rng() * subs.length)];
-  return pickWildDef(s, rng, type);
-}
-
-function _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-
-// 중간중간 나오는 포켓몬 상식 퀴즈. {q, answer, choices, image(id)}
-export function makePokemonQuiz(rng = Math.random) {
-  const sub = REAL_SUBJECTS[Math.floor(rng() * REAL_SUBJECTS.length)];
-  const wild = REGIONS[sub].wild;
-  const pick = () => toDef(wild[Math.floor(rng() * wild.length)], sub);
-  const d = pick();
-  const modes = ['type', 'name'];
-  if (d.evolvesToId) modes.push('evolve');
-  const mode = modes[Math.floor(rng() * modes.length)];
-
-  if (mode === 'type') {
-    const ans = typeLabel(d.type);
-    const all = Object.values(TYPE_META).map((v) => v.label);
-    const set = new Set([ans]);
-    let g = 0; while (set.size < 4 && g++ < 50) set.add(all[Math.floor(rng() * all.length)]);
-    return { q: `${d.name}의 타입은 무엇일까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
-  }
-  if (mode === 'evolve') {
-    const ev = getCreatureDef(sub, d.evolvesToId);
-    const ans = ev.name;
-    const set = new Set([ans]);
-    let g = 0; while (set.size < 4 && g++ < 50) set.add(pick().name);
-    return { q: `${josa(d.name, '은', '는')} 무엇으로 진화할까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
-  }
-  const ans = d.name;
-  const set = new Set([ans]);
-  let g = 0; while (set.size < 4 && g++ < 50) set.add(pick().name);
-  return { q: '이 포켓몬의 이름은 무엇일까요?', answer: ans, choices: _shuffle([...set]), image: d.id };
+  return pickWildDef(s, rng, type, rates);
 }
 
 // 18타입 색상(파티클·뱃지) + 한국어 라벨
@@ -223,14 +196,13 @@ export function legendaryDef(subject) {
   return toDef(REGIONS[subject].legendary, subject, { legendary: true });
 }
 
-// 야생 등장: 기본형(1단계) 위주로(잡아서 진화시키는 재미). 전설은 드물게(4%).
-export function pickWildDef(subject, rng = Math.random, type = null) {
+// 야생 등장: 처음에는 기본형 위주, 공부를 잘할수록 진화한 센 포켓몬도 나온다. rates: [1·2·3단계가 나올 비율, 전설이 나올 확률]
+export function pickWildDef(subject, rng = Math.random, type = null, rates = [0.78, 0.16, 0.06, 0.04]) {
   const wild = REGIONS[subject].wild;
   const legends = wild.filter((w) => w.legendary);
-  if (legends.length && rng() < 0.04) return toDef(legends[Math.floor(rng() * legends.length)], subject);
+  if (legends.length && rng() < rates[3]) return toDef(legends[Math.floor(rng() * legends.length)], subject);
   const every = wild.filter((w) => !w.legendary), want = type ? every.filter((w) => w.type === type) : [], normal = want.length ? want : every;
-  const base = normal.filter((w) => (w.stage || 1) === 1);
-  const pool = rng() < 0.75 && base.length ? base : normal;
+  const x = rng(), st = x < rates[0] ? 1 : x < rates[0] + rates[1] ? 2 : 3, same = normal.filter((w) => (w.stage || 1) === st), pool = same.length ? same : normal;
   return toDef(pool[Math.floor(rng() * pool.length)], subject);
 }
 
