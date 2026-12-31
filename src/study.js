@@ -103,6 +103,7 @@ export class Study {
       ${gates.map(([x, i]) => { const a = g.alpha.defOf(x, i); return `<button class="sr-gate" data-s="${x}" data-i="${i}"><img src="${artUrl(artOf(a))}" alt="" class="dark"><span><b>🔥 우두머리가 기다려!</b><small>${short(x)} · ${esc(this.engine(x).levels[i].label)}</small></span><u>도전 ▶</u></button>`; }).join('')}
       <div class="sr-tips"></div>
       <button class="sr-fight${free || r.tickets ? '' : ' no'}">${foe ? `<img src="${foe}" alt="">` : '<i>⚔️</i>'}<span><b>${who ? `${esc(who)}${C.josa(who, '과', '와').slice(who.length)} 이어서 싸우기` : '포켓몬 만나러 가기'}</b><small>${who ? '싸우던 배틀이 기다려요' : !this.on ? `${SUB[cur].region}지방` : r.tickets ? `🎫 도전권 1장 · ${SUB[cur].region}지방` : '도전권이 없어요. 공부하면 받아요!'}</small></span></button>
+      <button class="sr-quiz${this.on && !r.quiz ? ' no' : ''}"><i>🎓</i><span><b>포켓몬 퀴즈</b><small>${!this.on ? '다섯 문제를 풀어 봐요' : r.quiz ? `다섯 문제 · 지금 ${r.quiz}판 풀 수 있어요` : '공부를 하나 마치면 열려요'}</small></span></button>
       <button class="sr-region">🗺️ 다른 지방으로 가기</button>
       <section class="sr-card sr-week"><h2>이번 주 도장</h2><div>${days.map((d) => `<span class="${d.ok ? 'ok' : ''}${d.now ? ' now' : ''}${d.later ? ' later' : ''}"><i>${d.ok ? `<img src="${itemArt('poke')}" alt="도장">` : ''}</i><small>${d.w}</small></span>`).join('')}</div></section>
       <h2 class="sr-h">무엇이든 배워 보자</h2><div class="sr-subs">${COURSE_SUBJECTS.map((x) => this.subCard(x)).join('')}</div></div>
@@ -110,7 +111,7 @@ export class Study {
     r.met = 1; this.save(); this.tell(text, !!say || first || this.greeted !== key); this.greeted = key;
     this.advise(); AI.coach(s, (x) => this.engine(x)).then((ok) => { if (ok) this.advise(); });
     this.tap('.sr-back', () => g.exit.open()); this.tap('.sr-plan .sr-task', (b) => { const p = plan[+b.dataset.k]; this.go(p); }, true); this.tap('.sr-start', () => this.go(left[0]));
-    this.tap('.sr-gate', (b) => this.gate(b.dataset.s, +b.dataset.i), true); this.tap('.sr-fight', () => this.fight()); this.tap('.sr-region', () => { if (!this.on || r.tickets || C.SUBJECTS.some((x) => this.waiting(x.key))) g.openSubjectSelect(); else this.noTicket(); });
+    this.tap('.sr-gate', (b) => this.gate(b.dataset.s, +b.dataset.i), true); this.tap('.sr-fight', () => this.fight()); this.tap('.sr-quiz', () => this.quiz()); this.tap('.sr-region', () => { if (!this.on || r.tickets || C.SUBJECTS.some((x) => this.waiting(x.key))) g.openSubjectSelect(); else this.noTicket(); });
     this.tap('.sr-sub', (b) => this.map(b.dataset.s), true); this.tap('.sr-nav button', (b) => { const id = b.dataset.go; if (id === 'wrong') this.wrongs(); else $(id).click(); }, true);
   }
   // 도움말: 지금 하면 좋은 공부 하나(advice.js가 기록을 보고 고른다. NAS가 있으면 하루에 한 번 AI 선생님이 골라 준다)
@@ -125,6 +126,12 @@ export class Study {
   subCard(x) { const has = !!this.state.subjects[x], e = this.engine(x), l = e.here, n = e.levels.filter((y) => e.known(y.i)).length; return `<button class="sr-sub" data-s="${x}" style="--hue:${hue(x)}">${ring(has ? e.progress() : 0, `<i class="s-${x}">${SUB[x].emoji}</i>`)}<b>${short(x)}</b><small>${has && n ? `⭐ ${n}개 통과` : has ? esc(l.label) : '새로 시작!'}</small></button>`; }
   foeArt(s) { const b = this.state.battle && this.state.battle[s]; if (!b || !b.id) return ''; const d = C.getCreatureDef(b.from, b.id) || C.findDefAnywhere(b.id); return d ? artUrl(artOf(b.shiny ? { ...d, shiny: true } : d)) : ''; }
   noTicket() { this.lift(); const t = '도전권을 다 썼어! *공부를 하나 마치면* 도전권을 받을 수 있어.'; this.home(t); }
+
+  // 포켓몬 퀴즈 한 판(다섯 문제, pquiz.js). 공부 먼저가 켜져 있으면 도전권을 받을 만한 공부를 하나 마칠 때마다 한 판씩 열린다
+  quiz() {
+    const r = this.room; if (this.on && !r.quiz) { this.home('포켓몬 퀴즈는 *공부를 하나 마치면* 열려! 무엇부터 해 볼까?'); return; }
+    this.g.pquiz.round({ start: () => { const s = this.room; if (this.on) s.quiz = Math.max(0, s.quiz - 1); this.save(); }, done: () => this.home() });
+  }
 
   // ---- 배틀로 -------------------------------------------------------------
   fight() {
@@ -261,14 +268,14 @@ export class Study {
   // ---- 끝낸 뒤 ---------------------------------------------------------------
   // x: { k, s, i, u, right, total, was, gate, tk 도전권, xp, stars, miss, note }
   finish(x) {
-    const g = this.g, r = this.room, s = this.state, got = this.on ? P.gain(s, x.tk || 0) : 0, all = P.tick(s, x.k, x.s, x.u, x.i != null && x.s ? COURSE[x.s][x.i].id : null), extra = all === 'all' && this.on ? P.gain(s, P.TICKET.plan) : 0, me = g.activeOwned(), lv = me ? me.lv : 1, e = x.s ? this.engine(x.s) : null, ratio = x.total ? x.right / x.total : 1; if (all === 'all') this.stampGift(); g.gainXp(x.xp || 0); this.save(); sfx.levelup();
+    const g = this.g, r = this.room, s = this.state, got = this.on ? P.gain(s, x.tk || 0) : 0, quiz = this.on && x.tk && r.quiz < P.QUIZ.max ? 1 : 0, all = P.tick(s, x.k, x.s, x.u, x.i != null && x.s ? COURSE[x.s][x.i].id : null), extra = all === 'all' && this.on ? P.gain(s, P.TICKET.plan) : 0, me = g.activeOwned(), lv = me ? me.lv : 1, e = x.s ? this.engine(x.s) : null, ratio = x.total ? x.right / x.total : 1; r.quiz += quiz; if (all === 'all') this.stampGift(); g.gainXp(x.xp || 0); this.save(); sfx.levelup();
     const l = e && x.i != null ? e.levels[x.i] : null, st = l && e.st(x.i), stars = x.stars || (ratio >= 0.85 ? 3 : ratio >= 0.6 ? 2 : 1), plan = this.plan(), left = plan.filter((p) => !p.ok), n = left[0] && all ? this.taskOf(left[0]) : null, weak = st && x.k === 'practice' ? M.weak(st, 2).slice(0, 2) : [], up = me && me.lv > lv;
     const head = x.k === 'learn' ? '다 배웠어!' : x.k === 'review' ? '되짚기 끝!' : x.k === 'wrong' ? '오답 정리 끝!' : ratio >= 0.85 ? '와, 정말 잘했어!' : ratio >= 0.6 ? '잘했어!' : '끝까지 해냈어!';
     const text = x.gate ? `나무가 다 자랐어! 이제 *${l.label}*의 *우두머리*에게 도전할 수 있어!` : all === 'all' ? '오늘의 공부를 *모두* 끝냈어! 도장을 찍어 줄게. 정말 자랑스러워!' : x.k === 'learn' ? '이제 배운 것을 연습해 보면 진짜 내 것이 돼!' : x.k === 'wrong' ? (x.right === x.total ? '틀렸던 문제를 모두 맞혔어! 이제 확실히 알겠지?' : '남은 문제는 다음에 또 풀어 보자!') : ratio < 0.5 ? '조금 어려웠지? *배우기*를 한 번 더 보고 오면 훨씬 쉬워질 거야.' : weak.length ? `*${weak[0][0]}*${C.josa(weak[0][0], '을', '를').slice(weak[0][0].length)} 조금만 더 연습하면 완벽해!` : (x.miss || []).length ? `*${x.miss[0]}*${C.josa(x.miss[0], '은', '는').slice(x.miss[0].length)} 내일 한 번 더 보자. 나머지는 잘 기억하고 있어!` : '차근차근 잘하고 있어. 이대로 계속 가 보자!';
     const main = x.gate ? ['🔥 우두머리에게 도전!', () => this.gate(x.s, x.i)] : n ? [`다음: ${n.title} ▶`, () => this.go(left[0])] : x.k === 'learn' ? ['✏️ 연습하기 ▶', () => this.practice(x.s, x.i)] : ratio < 0.5 && l && l.lessons.length ? ['📖 다시 배우기 ▶', () => this.learn(x.s, l.lessons[0])] : (all === 'all' || !left.length) && (r.tickets || !this.on) ? ['⚔️ 포켓몬 만나러 가기', () => this.fight()] : left.length ? ['오늘의 공부 이어 하기 ▶', () => this.home()] : l ? ['✏️ 한 번 더 연습 ▶', () => this.practice(x.s, x.i)] : ['좋아! ▶', () => this.home()];
     this.page('end', `<div class="sr-in sr-end" style="--hue:${hue(x.s)}"><div class="sr-stars">${[1, 2, 3].map((k) => `<i class="${k <= stars ? 'on' : ''}" style="--d:${k * 0.18}s">⭐</i>`).join('')}</div><h1>${head}</h1>${x.total ? `<p class="sr-score">${x.k === 'learn' ? '확인 문제' : '문제'} ${x.total}개 중 <b>${x.right}개</b>를 한 번에 맞혔어요</p>` : ''}
       ${st && x.was ? `<div class="sr-grow">${ring(M.bar(st), `<i>${M.GROW[M.grow(st)][0]}</i>`, 'mid')}<div><b>${esc(l.label)}</b><small>${M.grow(st) > x.was.grow ? `${M.GROW[x.was.grow][0]} → ${M.GROW[M.grow(st)][0]} ` : ''}${M.GROW[M.grow(st)][1]}</small></div></div>` : ''}
-      <div class="sr-got">${got ? `<span>🎫<b>+${got}</b><small>도전권</small></span>` : ''}${extra ? `<span>🎫<b>+${extra}</b><small>오늘의 공부 완성</small></span>` : ''}${x.xp ? `<span>✨<b>+${x.xp}</b><small>${up ? `Lv.${me.lv}이 됐어요!` : '경험치'}</small></span>` : ''}${all === 'all' ? `<span class="stamp"><img src="${itemArt('poke')}" alt=""><small>오늘의 도장</small></span>` : ''}${this.gave ? `<span>${this.gave[0]}<b>×${this.gave[2]}</b><small>${this.gave[1]}</small></span>` : ''}</div>
+      <div class="sr-got">${got ? `<span>🎫<b>+${got}</b><small>도전권</small></span>` : ''}${extra ? `<span>🎫<b>+${extra}</b><small>오늘의 공부 완성</small></span>` : ''}${quiz ? '<span>🎓<b>+1</b><small>포켓몬 퀴즈</small></span>' : ''}${x.xp ? `<span>✨<b>+${x.xp}</b><small>${up ? `${C.josa(`Lv.${me.lv}`, '이', '가')} 됐어요!` : '경험치'}</small></span>` : ''}${all === 'all' ? `<span class="stamp"><img src="${itemArt('poke')}" alt=""><small>오늘의 도장</small></span>` : ''}${this.gave ? `<span>${this.gave[0]}<b>×${this.gave[2]}</b><small>${this.gave[1]}</small></span>` : ''}</div>
       ${this.bubble(text)}<button class="big sr-main">${main[0]}</button><div class="sr-two">${l && !x.gate ? '<button class="sr-unit">📖 이 단원 보기</button>' : ''}<button class="sr-home">🏠 공부방으로</button></div></div>`);
     this.gave = null; this.tell(text); this.tap('.sr-main', main[1]); this.tap('.sr-unit', () => this.unit(x.s, x.i)); this.tap('.sr-home', () => this.home()); g._award({ ...(all === 'all' ? { planDone: true } : {}) });
   }

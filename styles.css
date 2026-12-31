@@ -806,11 +806,6 @@ body {
 .clock-canvas { width: 200px; height: 200px; max-width: 60vw; max-height: 60vw; background: #fff; border-radius: 50%; }
 .clock-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 420px; }
 
-/* 포켓몬 박사 퀴즈 */
-.pquiz-img { width: 150px; height: 150px; object-fit: contain; image-rendering: auto; margin: 0 auto 8px; display: block; filter: drop-shadow(0 4px 10px rgba(0,0,0,.4)); }
-.pquiz-q { font-size: 20px; font-weight: 800; margin-bottom: 14px; }
-#pquiz-modal .review-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-
 /* 읽어주기(소리) 버튼 */
 .speak-btn { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
   width: 1.4em; height: 1.4em; margin-left: 8px; border: none; border-radius: 50%; cursor: pointer;

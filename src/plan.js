@@ -1,13 +1,13 @@
 // 공부방의 계산: 도전권, 오늘의 공부 짜기, 도장, 진단 시험. 화면은 study.js가 한다.
-//   state.study = { tickets, day, plan: [{ k: 'review'|'learn'|'practice'|'fix'|'gate', s: 과목, u: 수업, f: 도움말(advice.js) }], stamps: { 날: 1 }, min: { 날: 분 }, lessons: { 수업: { n: 끝낸 횟수, s: 별, d: 마지막 날, p: 읽던 쪽 } }, place: { 과목: { d, to } }, set: { on, amount, main, subs, voice } }
+//   state.study = { tickets, day, plan: [{ k: 'review'|'learn'|'practice'|'fix'|'gate', s: 과목, u: 수업, f: 도움말(advice.js) }], stamps: { 날: 1 }, min: { 날: 분 }, lessons: { 수업: { n: 끝낸 횟수, s: 별, d: 마지막 날, p: 읽던 쪽 } }, place: { 과목: { d, to } }, quiz: 풀 수 있는 포켓몬 퀴즈 판 수, set: { on, amount, main, subs, voice } }
 import { COURSE, COURSE_SUBJECTS, lessonOf, levelOf } from './course.js';
-import { dayNo, FIRST_TICKETS } from './mastery.js';
+import { dayNo, FIRST_QUIZ, FIRST_TICKETS } from './mastery.js';
 import { tipsOf } from './advice.js';
 
-export const TICKET = { start: FIRST_TICKETS, max: 9, plan: 2 };
+export const TICKET = { start: FIRST_TICKETS, max: 9, plan: 2 }, QUIZ = { start: FIRST_QUIZ, max: 3 };      // 포켓몬 퀴즈는 공부를 하나 마칠 때마다 한 판씩 열린다
 export const AMOUNT = { 3: '적게', 4: '보통', 6: '많이' };
 export function room(state) {
-  const s = state.study && typeof state.study === 'object' ? state.study : (state.study = {}); if (!Number.isFinite(s.tickets)) s.tickets = TICKET.start; for (const k of ['stamps', 'min', 'lessons', 'place']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+  const s = state.study && typeof state.study === 'object' ? state.study : (state.study = {}); if (!Number.isFinite(s.tickets)) s.tickets = TICKET.start; if (!Number.isFinite(s.quiz)) s.quiz = QUIZ.start; for (const k of ['stamps', 'min', 'lessons', 'place']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
   s.set = { on: 1, amount: 4, main: null, subs: null, voice: 1, ...(s.set || {}) }; return s;
 }
 const tried = (state, s) => { const x = state.subjects && state.subjects[s]; return x && x.skills ? Object.values(x.skills).reduce((n, k) => n + (k.attempts || 0), 0) : 0; };

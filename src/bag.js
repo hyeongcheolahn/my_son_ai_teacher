@@ -179,7 +179,7 @@ export class Bag {
     const up = []; for (let i = 2; !up.length || up[up.length - 1] < FIND.correctMax; i++) up.push(correctChance(i));
     const row = (t, v) => `<div><span>${t}</span><b>${v}</b></div>`, o = rarityOdds();
     $('find-odds').innerHTML = row('✏️ 문제를 맞히면', FIND.correct + '%') + row('🔥 연속으로 맞힐수록', up.join(' → ') + '%') + row('🏆 배틀에서 이기면', FIND.win + '%') + row('💫 내 포켓몬이 쓰러졌던 배틀은', FIND.winFaint + '%')
-      + row('🔥 우두머리를 이겨 단원을 통과하면', '100%') + row('🕹️ 미니게임에 성공하면', FIND.minigame + '%') + row('🎓 박사 퀴즈를 맞히면', FIND.quiz + '%')
+      + row('🔥 우두머리를 이겨 단원을 통과하면', '100%') + row('🕹️ 미니게임에 성공하면', FIND.minigame + '%') + row('🎓 포켓몬 퀴즈를 한 번에 맞히면(다섯 문제 한 판은 넷 이상)', FIND.quiz + '%')
       + `<p>아이템을 100번 찾으면 이만큼 나와요</p><div class="odds-bar">${RANK.map((r) => `<i style="flex:${Math.max(6, o[r])};background:${rarityColor(r)}">${o[r]}</i>`).join('')}</div><div class="odds-key">${RANK.map((r) => `<span style="--rc:${rarityColor(r)}">${rarityLabel(r)} ${o[r]}%</span>`).join('')}</div>`
       + '<p>전설의 포켓몬을 이기거나 우두머리를 한 문제도 안 틀리고 이기면<br>매우 귀함과 전설이 2배 잘 나와요!</p>';
   }

@@ -47,38 +47,6 @@ export function pickAnyWildDef(rng = Math.random, type = null, rates) {
   return pickWildDef(s, rng, type, rates);
 }
 
-function _shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
-
-// 중간중간 나오는 포켓몬 상식 퀴즈. {q, answer, choices, image(id)}
-export function makePokemonQuiz(rng = Math.random) {
-  const sub = REAL_SUBJECTS[Math.floor(rng() * REAL_SUBJECTS.length)];
-  const wild = REGIONS[sub].wild;
-  const pick = () => toDef(wild[Math.floor(rng() * wild.length)], sub);
-  const d = pick();
-  const modes = ['type', 'name'];
-  if (d.evolvesToId) modes.push('evolve');
-  const mode = modes[Math.floor(rng() * modes.length)];
-
-  if (mode === 'type') {
-    const ans = typeLabel(d.type);
-    const all = Object.values(TYPE_META).map((v) => v.label);
-    const set = new Set([ans]);
-    let g = 0; while (set.size < 4 && g++ < 50) set.add(all[Math.floor(rng() * all.length)]);
-    return { q: `${d.name}의 타입은 무엇일까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
-  }
-  if (mode === 'evolve') {
-    const ev = getCreatureDef(sub, d.evolvesToId);
-    const ans = ev.name;
-    const set = new Set([ans]);
-    let g = 0; while (set.size < 4 && g++ < 50) set.add(pick().name);
-    return { q: `${josa(d.name, '은', '는')} 무엇으로 진화할까요?`, answer: ans, choices: _shuffle([...set]), image: d.id };
-  }
-  const ans = d.name;
-  const set = new Set([ans]);
-  let g = 0; while (set.size < 4 && g++ < 50) set.add(pick().name);
-  return { q: '이 포켓몬의 이름은 무엇일까요?', answer: ans, choices: _shuffle([...set]), image: d.id };
-}
-
 // 18타입 색상(파티클·뱃지) + 한국어 라벨
 export const TYPE_META = {
   normal: { color: '#c7b8a1', label: '노말' },

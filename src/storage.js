@@ -188,7 +188,7 @@ export function reset() {
   fresh.uidSeq = cur.uidSeq || 1;
   fresh.dexSeen = cur.dexSeen || {};       // 도감 기록 유지
   fresh.dexCaught = cur.dexCaught || {};
-  for (const k of ['items', 'itemsFound', 'bagSeen', 'dexShiny', 'shinyWait', 'egg', 'eggRest', 'hatched']) if (cur[k] != null) fresh[k] = cur[k];   // 가방, 색이 다른 포켓몬 기록, 포켓몬 알 유지
+  for (const k of ['items', 'itemsFound', 'bagSeen', 'dexShiny', 'shinyWait', 'egg', 'eggRest', 'hatched', 'pq']) if (cur[k] != null) fresh[k] = cur[k];   // 가방, 색이 다른 포켓몬 기록, 포켓몬 알, 포켓몬 퀴즈 기록 유지
   if (cur.study && cur.study.set) fresh.study = { set: cur.study.set };      // 공부 설정(어른이 고른 것)은 유지, 도장과 수업 기록은 새로
   for (const [k, b] of Object.entries(cur.battle || {})) if (b && b.caught) fresh.battle[k] = { ...b, graduation: false };   // 볼에 들어갔는데 아직 데려오지 않은 포켓몬도 유지
   try { localStorage.setItem(saveKey(), JSON.stringify(fresh)); stamp(saveKey()); } catch {}

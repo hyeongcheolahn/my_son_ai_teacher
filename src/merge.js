@@ -3,7 +3,7 @@
 //   mine   이 기기의 기록 / theirs  NAS의 기록
 // 원칙: 한쪽만 바뀐 칸은 바뀐 쪽을 쓰고, 둘 다 바뀐 칸은 두 기기에서 한 일을 모두 남긴다(맞힌 문제 +3과 +5 → +8).
 //       base를 모르면 더할 수 없다(같은 것을 두 번 셀 수 있다) → 큰 쪽을 남긴다. 포켓몬은 어떤 경우에도 사라지지 않는다.
-import { bar, FIRST_TICKETS, ready } from './mastery.js';
+import { bar, FIRST_QUIZ, FIRST_TICKETS, ready } from './mastery.js';
 const own = (o, k) => (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
 const arr = (l) => (Array.isArray(l) ? l : []);
@@ -83,7 +83,7 @@ export function merge(base, mine, theirs, opt = {}) {
   // 공부방(study.js): 도전권은 더하고, 도장·수업은 모두 남기고, 오늘의 공부는 같은 차림이면 해낸 것을 합친다
   const room = (b, a, t) => {
     if (!a || !t) return a || t; const plan = (o) => [own(o, 'day'), own(o, 'plan')], did = (o) => arr(o.plan).filter((x) => x.ok).length, id = (x) => [x.k, x.s, x.u, JSON.stringify(x.f)].join('|');
-    const R = { tickets: (x, y, z) => add(x ?? FIRST_TICKETS, y, z), stamps: (x, y, z) => each(known ? x : {}, y, z, yes), min: counts, lessons: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => ({ ...over(q, r), n: add(own(p, 'n'), q.n, r.n), s: Math.max(num(q.s), num(r.s)) })), place: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => pick(q, r)) };
+    const R = { tickets: (x, y, z) => add(x ?? FIRST_TICKETS, y, z), quiz: (x, y, z) => add(x ?? FIRST_QUIZ, y, z), stamps: (x, y, z) => each(known ? x : {}, y, z, yes), min: counts, lessons: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => ({ ...over(q, r), n: add(own(p, 'n'), q.n, r.n), s: Math.max(num(q.s), num(r.s)) })), place: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => pick(q, r)) };
     const x = {}; for (const k of keysOf(t, a)) { const [p, q, r] = [own(b, k), own(a, k), own(t, k)], v = q === undefined || r === undefined ? (known && p !== undefined ? three(p, q, r, () => q ?? r) : q ?? r) : three(known ? p : NaN, q, r, () => (own(R, k) ? R[k](p, q, r) : pick(q, r))); if (v !== undefined) x[k] = v; }
     const [day, list] = three(known ? plan(b) : NaN, plan(a), plan(t), () => { if (a.day !== t.day) return plan(later(a, t, 'day')); const la = arr(a.plan), lt = arr(t.plan); return la.length === lt.length && la.every((y, i) => id(y) === id(lt[i])) ? [a.day, la.map((y, i) => (y.ok || lt[i].ok ? { ...y, ok: 1 } : y))] : plan(did(a) === did(t) ? pick(a, t) : did(a) > did(t) ? a : t); });
     if (day !== undefined) x.day = day; else delete x.day; if (list !== undefined) x.plan = list; else delete x.plan; return x;
@@ -120,6 +120,7 @@ export function merge(base, mine, theirs, opt = {}) {
     log, review, owned, uidSeq: same(most), subjects: map(study), league: map(league), battle: map((b, a, t) => pick(a, t)), mission: same(mission), egg: same(egg), study: same(room),
     boss: same((b, a, t) => (a && t ? { ...over(a, t), n: add(own(b, 'n'), a.n, t.n), wins: counts(own(b, 'wins'), obj(a.wins), obj(t.wins)) } : a || t)),
     achievements: map((b, a, t) => Math.min(a, t)), items: same((b, a, t) => (known && b === undefined && a && t ? each({}, a, t, most) : counts(b, a, t))),      // base에 가방이 아직 없었으면 두 기기가 시작 선물을 따로 받은 것이다
+    pq: same((b, a, t) => (a && t ? { ...over(a, t), n: counts(own(b, 'n'), obj(a.n), obj(t.n)), r: counts(own(b, 'r'), obj(a.r), obj(t.r)) } : a || t)),      // 포켓몬 퀴즈: 나온 횟수와 맞힌 횟수는 더하고, 실력은 나중에 논 쪽
     achSeen: same(most), bagSeen: same((b, a, t) => (a === undefined && t === undefined ? undefined : most(b, a, t))), careDay: same((b, a, t) => (String(a || '') > String(t || '') ? a : t)),
   };
   for (const k of ['dexSeen', 'dexShiny', 'graduated', 'lessonsSeen']) RULES[k] = map(yes);

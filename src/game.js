@@ -20,6 +20,7 @@ import { heartsOf } from './data/care.js';
 import { Boss } from './boss.js';
 import { Alpha } from './alpha.js';
 import { Study } from './study.js';
+import { PokeQuiz } from './pquiz.js';
 import * as AI from './ai.js';
 import { drawClock, longChoices, qText, textSize } from './qcard.js';
 import { pics, rich, wordW } from './viz.js';
@@ -46,7 +47,6 @@ const $ = (id) => document.getElementById(id);
 const CLOCK_TEXTS = new Set(['시계는 지금 몇 시일까요?', '시계는 지금 몇 시 몇 분일까요?', '빨간 초바늘은 몇 초를 가리킬까요?']);
 
 const escapeText = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
-const escapeAttr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // 정보창에 적는 이름(색이 다른 포켓몬은 ✨)
 const tagOf = (def, lv) => `${def.shiny ? '✨' : ''}${def.name} Lv.${lv}`;
@@ -90,6 +90,7 @@ export class Game {
     this.boss = new Boss(this);       // 보스 배틀: 내 포켓몬 셋이 커다란 전설과 싸운다
     this.alpha = new Alpha(this);     // 우두머리 도전: 단원을 다 익히면 그 단원을 지키는 포켓몬과 겨룬다
     this.study = new Study(this);     // 공부방: 오늘의 공부, 과목 지도, 연습, 도전권
+    this.pquiz = new PokeQuiz(this);  // 포켓몬 퀴즈: 배틀 사이의 한 문제와 공부방의 다섯 문제
     this.bindUI();
     this.applyProfile();
     this.updateReviewBadge();
@@ -509,7 +510,7 @@ export class Game {
     else if (this.mission.wants(def)) this.showMessage(`🎯 찾던 ${C.typeLabel(def.type)} 타입! ${C.josa(def.name, '이다', '다')}!`, '#7dffae', 1100);
     else this.showMessage(`앗! 야생 ${def.name} 등장!`, '#ffd23f', 1100);
 
-    storage.save(this.state);
+    storage.save(this.state); this.pquiz.warm();
     const foe = this.enemy;
     setTimeout(() => { if (this.enemy === foe) this.nextQuestion(); }, isLegendary || shiny ? 2500 : 1150);
   }
@@ -987,42 +988,9 @@ export class Game {
     this.maybeEvolveThen(() => this.maybeMiniGame(() => this.maybePokemonQuiz(() => this.study.between(() => this.wild()))));      // 한 번 더 싸울지, 공부하러 갈지
   }
 
-  // ---- 포켓몬 상식 퀴즈(중간중간 등장) -----------------------------------
-  maybePokemonQuiz(cb) {
-    if (Math.random() < 0.2) this.startPokemonQuiz(cb);
-    else cb();
-  }
-
-  startPokemonQuiz(cb) {
-    const quiz = C.makePokemonQuiz();
-    this._pquizCb = cb;
-    sfx.tap();
-    const body = $('pquiz-body');
-    body.innerHTML = `
-      <img class="pquiz-img" src="${artUrl(quiz.image)}" alt="포켓몬" />
-      <div class="pquiz-q">${escapeText(quiz.q)}</div>
-      <div class="review-choices">
-        ${quiz.choices.map((c) => `<button class="choice text" data-c="${escapeAttr(c)}">${escapeText(c)}</button>`).join('')}
-      </div>`;
-    body.querySelectorAll('.choice').forEach((btn) => {
-      btn.onclick = () => this.answerPokemonQuiz(quiz, btn.dataset.c, btn, body);
-    });
-    $('pquiz-modal').classList.remove('hidden');
-  }
-
-  answerPokemonQuiz(quiz, value, btn, body) {
-    const buttons = [...body.querySelectorAll('.choice')];
-    buttons.forEach((b) => (b.disabled = true));
-    const correct = String(value) === String(quiz.answer);
-    if (correct) { btn.classList.add('correct'); sfx.correct(); }
-    else { btn.classList.add('wrong'); buttons.find((b) => String(b.dataset.c) === String(quiz.answer))?.classList.add('correct'); sfx.wrong(); }
-    setTimeout(() => {
-      $('pquiz-modal').classList.add('hidden');
-      if (correct) { this.showMessage('🎓 포켓몬 박사: 정답! 경험치 보너스 +3', '#ffd23f', 1600); this.gainXp(3); this.bag.roll(FIND.quiz, { side: 'center' }); }
-      const cb = this._pquizCb; this._pquizCb = null;
-      if (cb) cb();
-    }, correct ? 950 : 1500);
-  }
+  // ---- 포켓몬 퀴즈(중간중간 등장) ------------------------------------------
+  maybePokemonQuiz(cb) { this.pquiz.maybe(cb); }
+  startPokemonQuiz(cb) { this.pquiz.one(cb); }
 
   // ---- 진화 -------------------------------------------------------------
   maybeEvolveThen(cb) {
