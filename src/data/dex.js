@@ -42,6 +42,7 @@ const FACES_RIGHT = new Set([
   'hitmonlee', 'crobat', 'umbreon', 'nosepass', 'mawile', 'cranidos', // 포켓몬 리그
   'cleffa', 'wigglytuff', 'blissey', 'munchlax', // 알에서 태어나는 가족
   'servine', 'tepig', 'panpour', 'blitzle', 'excadrill', 'timburr', 'throh', 'whirlipede', 'krokorok', 'gothorita', 'jellicent', 'elgyem', 'accelgor', 'pawniard', 'bisharp', 'mandibuzz', 'virizion', 'reshiram', // 하나지방
+  'zarude', // 환상의 포켓몬
   10034, 10196, 10197, 10065, // 메가 리자몽·거다이맥스 리자몽·거다이맥스 거북왕·메가 나무킹
 ]);
 

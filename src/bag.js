@@ -14,6 +14,12 @@ import * as storage from './storage.js';
 const $ = (id) => document.getElementById(id);
 const RANK = ['common', 'rare', 'epic', 'legend'];
 const pct = (v) => Math.round(v * 100);
+const CANDY = new Set(['expcandy', 'rarecandy']);          // 돌보기 창의 '키우기'에서 먹인다(care.js). 배틀 중이 아니어도 된다
+// 공부 선물 [아이템, 개수]. day: 오늘의 공부를 다 했을 때, week: 한 주에 도장 다섯 개를 모았을 때
+const PRESENT = {
+  day: [['great', 2], ['great', 2], ['razz', 2], ['quick', 2], ['timer', 2], ['ultra', 1], ['maxpotion', 1], ['revive', 1], ['xattack', 1], ['pinap', 1]],
+  week: [['ultra', 3], ['great', 5], ['maxpotion', 2], ['revive', 2], ['quick', 3], ['timer', 3]],
+};
 
 export class Bag {
   constructor(game) {
@@ -58,6 +64,7 @@ export class Bag {
     if (x.kind === 'ball') return '야생 포켓몬이 기절 직전일 때 골라서 던져요';
     if (id === 'revive') return '내 포켓몬이 쓰러질 때 저절로 써져요';
     if (!this.has(id)) return '지금은 하나도 없어요';
+    if (CANDY.has(id)) return '';
     if (!f || (g.locked && !this.catching)) return '문제를 풀 차례에 쓸 수 있어요';
     if (f.trainer && x.kind === 'berry') return '야생 포켓몬에게만 줄 수 있어요';
     if (x.hp) return g.allyHP >= 100 ? '체력이 이미 가득해요' : '';
@@ -69,15 +76,14 @@ export class Bag {
   }
 
   use(id) {
-    const g = this.g, f = g.enemy, x = itemById(id); if (!x || this.why(id) || !takeItem(this.state, id)) return false;
+    const g = this.g, f = g.enemy, x = itemById(id); if (!x || this.why(id)) return false;
+    if (CANDY.has(id)) { sfx.tap(); $('party-modal').classList.add('hidden'); g.care.open(null, null, { tab: 'grow' }); return true; } if (!takeItem(this.state, id)) return false;
     const foe = josa(f.def.name, '이', '가'), say = (t, c, d = 1500) => g.showMessage(t, c, d); $('party-modal').classList.add('hidden'); sfx.tap();
     if (x.hp) this.heal(x.hp, x.hp >= 60);                                          // 체력바가 차오르고 +숫자가 뜬다(메시지는 체력바를 가려서 띄우지 않는다)
     else if (id === 'razz') { f.razz = true; g.scene.useItem('love'); say(`${foe} 라즈열매를 먹었다! 더 잘 잡혀요!`, '#ff9ab8', 1700); }
     else if (id === 'nanab') { f.turnsLeft += CALM; f.maxTurns += CALM; g.setEnemyTurns(); g.scene.useItem('calm'); say(`${foe} 얌전해졌다! 남은 기회 +${CALM}`, '#d9b8ff', 1700); }
     else if (id === 'pinap') { f.pinap = true; g.scene.useItem('lucky'); say('파인열매! 이기면 아이템을 하나 더 찾아요!', '#ffe14d', 1700); }
     else if (id === 'xattack') { f.boost = BOOST; g.scene.useItem('power'); say('플러스파워! 이번 배틀 공격이 세졌다!', '#ffb14a', 1700); }
-    else if (id === 'expcandy') { g.scene.useItem('candy'); say(`경험사탕! 경험치 +${x.xp}`, '#ffd23f'); g.gainXp(x.xp); }
-    else if (id === 'rarecandy') { const o = g.activeOwned(), was = g.skill.kit(o); g.scene.useItem('candy'); o.lv++; g.onLevelUp(o, was, 1300); g.setAllyXp(); }
     if (x.kind === 'berry') g.mission.hit('berry');
     storage.save(this.state); this.refresh(); if (this.catching) this.drawDock();
     return true;
@@ -171,7 +177,7 @@ export class Bag {
     const x = itemById(this.sel), known = !!this.state.itemsFound[x.id], why = known ? this.why(x.id) : '아직 찾지 못한 아이템이에요', auto = x.kind === 'ball' || x.id === 'revive';
     $('bag-grid').querySelectorAll('.item-cell').forEach((b) => b.classList.toggle('on', b.dataset.id === x.id));
     const el = $('bag-detail'); el.style.setProperty('--rc', rarityColor(x.rarity));
-    el.innerHTML = `<div class="it-pic${known ? '' : ' secret'}">${itemImg(x.id)}</div><div class="it-tx"><b>${known ? x.name : '???'}</b><em>${rarityLabel(x.rarity)} · 나올 확률 ${x.p}%</em><p>${known ? x.desc : why}</p>${known && why ? `<small>${why}</small>` : ''}</div>${known && !auto ? `<button class="use-btn"${why ? ' disabled' : ''}>쓰기</button>` : ''}`;
+    el.innerHTML = `<div class="it-pic${known ? '' : ' secret'}">${itemImg(x.id)}</div><div class="it-tx"><b>${known ? x.name : '???'}</b><em>${rarityLabel(x.rarity)} · 나올 확률 ${x.p}%</em><p>${known ? x.desc : why}</p>${known && why ? `<small>${why}</small>` : ''}</div>${known && !auto ? `<button class="use-btn"${why ? ' disabled' : ''}>${CANDY.has(x.id) ? '먹이기' : '쓰기'}</button>` : ''}`;
     const b = el.querySelector('.use-btn'); if (b) b.onclick = () => this.use(x.id);
   }
   // 확률 설명(실제 뽑기와 같은 숫자)
@@ -184,8 +190,8 @@ export class Bag {
       + '<p>전설의 포켓몬을 이기거나 우두머리를 한 문제도 안 틀리고 이기면<br>매우 귀함과 전설이 2배 잘 나와요!</p>';
   }
 
-  // 공부방 선물(이번 주 도장 다섯 개): 귀한 것 가운데 하나를 가방에 넣는다 → [그림, 이름, 개수]
-  present() { const l = [['ultra', 3], ['great', 5], ['maxpotion', 2], ['revive', 2], ['quick', 3], ['timer', 3]], [id, n] = l[Math.floor(Math.random() * l.length)]; addItem(this.state, id, n); return [itemImg(id), itemById(id).name, n]; }
+  // 공부 선물 하나를 가방에 넣는다 → [아이템, 개수]. kind: day | week
+  present(kind) { const l = PRESENT[kind], x = l[Math.floor(Math.random() * l.length)]; addItem(this.state, x[0], x[1]); this.badge(); return x; }
   // 가방이 처음 생겼을 때 한 번: 시작 선물 소개(bagSeen이 아직 없으면 소개 전)
   gift(done) {
     if (this.state.bagSeen != null) { done(); return; } this.state.bagSeen = 0; storage.save(this.state);

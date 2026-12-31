@@ -58,10 +58,15 @@ export class Skill {
 
   // ---- 다음에 배울 기술 -------------------------------------------------------------
   next(o) { const d = o && this.base(o); return d ? nextMoves(o, d, d.evolvesToId ? C.evolveDef(o.subject, o.speciesId) : null) : null; }
+  // 다음에 배울 기술 한 줄(HTML). 모두 배웠으면 ''
+  soon(o) {
+    const n = this.next(o), one = (ic, x) => (x ? `<span>${ic} <b>${x.name}</b></span> ` : ''); if (!n) return '';
+    return `${n.to ? (o.lv >= n.lv ? `<em>${C.josa(n.to.name, '으로', '로')} 진화하면</em>` : `Lv.${n.lv}에 ${C.josa(n.to.name, '으로', '로')} 진화하면`) : /^Lv/.test(n.when) ? n.when : o.lv >= n.lv ? `<em>${n.when}</em>` : `Lv.${n.lv}에 ${n.when}`} ${one('⚔️', n.atk)}${one('🔥', n.fin)}`;
+  }
   // 가방의 포켓몬 탭 맨 위: 대표 포켓몬의 기술과 다음에 배울 기술
   panel(o) {
-    const g = this.g, d = g.displayDef(o), k = this.kit(o), n = this.next(o), m = (x) => `<b>${x.name}</b>`, one = (ic, x) => (x ? `<span>${ic} ${m(x)}</span> ` : ''); if (!d) return '';
-    const lock = n ? `<p class="mon-lock">🔒 ${n.to ? (o.lv >= n.lv ? `<em>${C.josa(n.to.name, '으로', '로')} 진화하면</em>` : `Lv.${n.lv}에 ${C.josa(n.to.name, '으로', '로')} 진화하면`) : /^Lv/.test(n.when) ? n.when : o.lv >= n.lv ? `<em>${n.when}</em>` : `Lv.${n.lv}에 ${n.when}`} ${one('⚔️', n.atk)}${one('🔥', n.fin)}</p>` : '<p class="mon-lock">🌟 배울 수 있는 기술을 모두 배웠어요!</p>';
+    const g = this.g, d = g.displayDef(o), k = this.kit(o), n = this.soon(o), m = (x) => `<b>${x.name}</b>`; if (!d) return '';
+    const lock = n ? `<p class="mon-lock">🔒 ${n}</p>` : '<p class="mon-lock">🌟 배울 수 있는 기술을 모두 배웠어요!</p>';
     return `<img src="${artUrl(artOf(d))}" alt="" /><div><h3>${d.name} <small>Lv.${o.lv}</small></h3><p>⚔️ 공격 ${k.atk.map(m).join(' · ')}</p><p>🔥 필살기 ${k.fin.map(m).join(' · ')}</p>${lock}</div>`;
   }
 }

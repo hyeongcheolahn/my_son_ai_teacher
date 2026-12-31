@@ -142,7 +142,7 @@ export class Boss {
   }
   // 앞에 선 포켓몬은 늘 하던 대로, 곁의 포켓몬은 레벨이 오르면 알림 카드로
   grow(o) {
-    const g = this.g; if (o.uid === this.state.activeUid) { g.gainXp(XP); return; } const was = g.skill.kit(o), lv = o.lv; o.xp = (o.xp || 0) + XP; while (o.xp >= g.xpNeeded(o.lv)) { o.xp -= g.xpNeeded(o.lv); o.lv++; } if (o.lv === lv) return;
+    const g = this.g; if (o.uid === this.state.activeUid) { g.gainXp(XP); return; } const was = g.skill.kit(o); if (!g.grow(o, XP)) return;
     const d = g.displayDef(o); g._enqueueToast({ icon: pic(d), title: '⬆️ 레벨 업!', name: `${d.name} Lv.${o.lv}`, color: '#ffd23f' }); g.skill.learned(o, was);
   }
   // 기회를 다 썼거나 셋이 모두 지쳤다: 보스가 떠난다. 잃는 것은 없고, 다음에는 조금 지친 채로 다시 나타난다

@@ -1,14 +1,35 @@
-// 공부방의 계산: 도전권, 오늘의 공부 짜기, 도장, 진단 시험. 화면은 study.js가 한다.
-//   state.study = { tickets, day, plan: [{ k: 'review'|'learn'|'practice'|'fix'|'gate', s: 과목, u: 수업, f: 도움말(advice.js) }], stamps: { 날: 1 }, min: { 날: 분 }, lessons: { 수업: { n: 끝낸 횟수, s: 별, d: 마지막 날, p: 읽던 쪽 } }, place: { 과목: { d, to } }, quiz: 풀 수 있는 포켓몬 퀴즈 판 수, set: { on, amount, main, subs, voice } }
+// 공부방의 계산: 하루 배틀, 공부 보상, 오늘의 공부 짜기, 도장, 환상의 포켓몬이 찾아오는 날, 진단 시험. 화면은 study.js가 한다.
+//   state.study = { day, plan: [{ k: 'review'|'learn'|'practice'|'fix'|'gate', s: 과목, u: 수업, f: 도움말(advice.js) }], stamps: { 날: 1 }, min: { 날: 분 }, lessons: { 수업: { n: 끝낸 횟수, s: 별, d: 마지막 날, p: 읽던 쪽 } }, place: { 과목: { d, to } }, quiz: 풀 수 있는 포켓몬 퀴즈 판 수, set: { on, amount, max, main, subs, voice },
+//     open: { 날: 공부해서 연 배틀 수 }, used: { 날: 그날 한 배틀 수 }, boss: { 단원: 우두머리의 레벨(alpha.js) }, box: 아직 안 연 선물 상자 [[아이템, 개수]], rare: { w, id, shiny, on, miss } 환상의 포켓몬(invite), tickets: 예전 앱의 도전권(settle이 배틀과 사탕으로 바꾼다) }
 import { COURSE, COURSE_SUBJECTS, lessonOf, levelOf } from './course.js';
 import { dayNo, FIRST_QUIZ, FIRST_TICKETS } from './mastery.js';
+import { nextRare, RARE_DEFS } from './data/rare.js';
+import { dayKey } from './analytics.js';
 import { tipsOf } from './advice.js';
 
-export const TICKET = { start: FIRST_TICKETS, max: 9, plan: 2 }, QUIZ = { start: FIRST_QUIZ, max: 3 };      // 포켓몬 퀴즈는 공부를 하나 마칠 때마다 한 판씩 열린다
+export const QUIZ = { start: FIRST_QUIZ, max: 3 };      // 포켓몬 퀴즈는 공부를 하나 마칠 때마다 한 판씩 열린다
 export const AMOUNT = { 3: '적게', 4: '보통', 6: '많이' };
+export const FIGHTS = [[3, '3번'], [5, '5번'], [8, '8번'], [0, '제한 없음']], STAMPS = 5;      // 하루 배틀 수(어른이 고른다), 환상의 포켓몬이 찾아오는 한 주의 도장 수
 export function room(state) {
-  const s = state.study && typeof state.study === 'object' ? state.study : (state.study = {}); if (!Number.isFinite(s.tickets)) s.tickets = TICKET.start; if (!Number.isFinite(s.quiz)) s.quiz = QUIZ.start; for (const k of ['stamps', 'min', 'lessons', 'place']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
-  s.set = { on: 1, amount: 4, main: null, subs: null, voice: 1, ...(s.set || {}) }; return s;
+  const s = state.study && typeof state.study === 'object' ? state.study : (state.study = {}); if (!Number.isFinite(s.tickets)) s.tickets = FIRST_TICKETS; if (!Number.isFinite(s.quiz)) s.quiz = QUIZ.start; for (const k of ['stamps', 'min', 'lessons', 'place', 'open', 'used', 'boss']) if (!s[k] || typeof s[k] !== 'object') s[k] = {};
+  s.set = { on: 1, amount: 4, max: 5, main: null, subs: null, voice: 1, ...(s.set || {}) }; return s;
+}
+
+// ---- 하루 배틀 ------------------------------------------------------------------
+// 하루에 할 배틀 수는 정해져 있다(set.max). '공부하고 싸우기'가 켜져 있으면 공부를 하나 마칠 때마다 하나씩 열리고, 오늘의 공부를 다 하면 모두 열린다(마지막 하나는 다 해야 열린다)
+//   { max 오늘의 배틀 수, open 열린 배틀, used 한 배틀, left 지금 할 수 있는 배틀 }. 제한이 없으면 max가 Infinity
+export function fights(state, key = dayKey()) { const r = room(state), max = r.set.max || Infinity, used = r.used[key] || 0, open = Math.max(used, !r.set.on || r.stamps[key] ? max : Math.min(max - 1, r.open[key] || 0)); return { max, open, used, left: open - used }; }
+// 새 배틀 하나를 시작한다. 할 수 있는 배틀이 없으면 false
+export function fight(state, key = dayKey()) { const r = room(state); if (!fights(state, key).left) return false; r.used[key] = (r.used[key] || 0) + 1; const all = Object.keys(r.used).sort(); while (all.length > 8) delete r.used[all.shift()]; return true; }
+// 어른이 단원을 바꿔서 싸우던 배틀이 없어졌다 → 한 번을 돌려준다
+export function refund(state, key = dayKey()) { const r = room(state); if (r.used[key]) r.used[key]--; }
+// 공부 하나를 제대로 마쳤다
+export function unlock(state, key = dayKey()) { const r = room(state); r.open[key] = (r.open[key] || 0) + 1; }
+// 날이 바뀌면 남은 배틀은 경험사탕이 된다. 예전 앱에서 모은 도전권은 오늘의 배틀과 경험사탕으로 → { left, old } 사탕으로 바꿀 개수(가방에 넣는 것은 부른 쪽에서)
+export function settle(state, key = dayKey()) {
+  const r = room(state), max = r.set.max || Infinity, out = { left: 0, old: 0 };
+  for (const d of Object.keys(r.open)) if (d < key) { if (r.set.on) out.left += Math.max(0, (r.stamps[d] && r.set.max ? max : Math.min(max - 1, r.open[d] || 0)) - (r.used[d] || 0)); delete r.open[d]; }
+  if (r.set.on && r.tickets > 0) { const n = Math.min(r.tickets, Math.max(0, max - 1 - (r.open[key] || 0)), 9); r.open[key] = (r.open[key] || 0) + n; out.old = r.tickets - n; r.tickets = 0; } return out;
 }
 const tried = (state, s) => { const x = state.subjects && state.subjects[s]; return x && x.skills ? Object.values(x.skills).reduce((n, k) => n + (k.attempts || 0), 0) : 0; };
 // 매일 하는 과목 하나와 돌아가며 하는 과목들. 어른이 고르지 않았으면 많이 한 과목부터, 셋이 안 되면 수학·코딩·한글로 채운다
@@ -39,11 +60,25 @@ export function replan(state, engine, s) { const r = room(state); if (!Array.isA
 export function tick(state, k, s, u, id) {
   const r = room(state), left = (r.plan || []).filter((x) => !x.ok && x.s === s), p = left.find((x) => x.k === 'fix' && x.f.id === id && (x.f.k === 'again' ? k === 'learn' : k === 'practice')) || left.find((x) => x.k === k && (!x.u || x.u === u)); if (!p) return null; p.ok = 1; if (r.plan.every((x) => x.ok) && !r.stamps[r.day]) { r.stamps[r.day] = 1; return 'all'; } return 'one';
 }
-// 수업을 마쳤을 때의 도전권: 처음 2장, 다른 날 다시 들으면 1장
-export const lessonTickets = (L, key) => (!L || !L.n ? 2 : L.d !== key ? 1 : 0);
-// 문제를 푼 뒤의 도전권: 아무거나 누르면(반도 못 맞히면) 받지 못한다. 8문제 중 7개 넘게 맞히면 2장
-export const solveTickets = (right, total) => (right < total * 0.5 ? 0 : right >= total * 0.85 && total >= 7 ? 2 : 1);
-export const gain = (state, n) => { const r = room(state), was = r.tickets; r.tickets = Math.max(was, Math.min(TICKET.max, was + n)); return r.tickets - was; };      // 두 기기의 기록을 합쳐 열 장이 넘었어도 빼앗지 않는다
+// 공부하고 받는 경험사탕. 수업: 처음 2개, 다른 날 다시 들으면 1개
+export const lessonCandy = (L, key) => (!L || !L.n ? 2 : L.d !== key ? 1 : 0);
+// 문제: 아무거나 누르면(반도 못 맞히면) 받지 못한다. 8문제 중 7개 넘게 맞히면 2개
+export const solveCandy = (right, total) => (right < total * 0.5 ? 0 : right >= total * 0.85 && total >= 7 ? 2 : 1);
+
+// ---- 한 주의 도장과 환상의 포켓몬 -----------------------------------------------------
+// 그 주의 월요일부터 일요일까지
+export function weekOf(key = dayKey()) { const d = new Date(`${key}T12:00:00`), wd = (d.getDay() + 6) % 7; return Array.from({ length: 7 }, (_, i) => dayKey(d.getTime() + (i - wd) * 864e5)); }
+export const weekStamps = (state, key = dayKey()) => { const r = room(state); return weekOf(key).filter((d) => r.stamps[d]).length; };
+// 지금 만날 환상의 포켓몬 { id, shiny, on: 찾아와서 기다린다, miss: 놓친 횟수 }. 없으면 null
+export const rareNow = (state) => { const x = room(state).rare; return x && RARE_DEFS.has(x.id) ? x : null; };
+// 오늘의 공부를 다 했을 때 부른다. 이번 주 도장이 다섯 개가 됐으면 찾아온다('new'). 놓친 포켓몬은 다음에 오늘의 공부를 다 한 날 다시 온다('again')
+export function invite(state, key = dayKey()) {
+  const r = room(state), week = weekOf(key)[0], now = rareNow(state); if (now) { if (now.on) return null; now.on = 1; return 'again'; }
+  if (weekStamps(state, key) < STAMPS || (r.rare && r.rare.w === week)) return null; r.rare = { w: week, ...nextRare(state), on: 1, miss: 0 }; return 'new';
+}
+// 만난 결과를 적는다. 만나는 순간에는 놓친 것으로 치고(도중에 그만둬도 다음에 다시 온다), 데려오면 지운다
+export function met(state) { const x = rareNow(state); if (x && x.on) { x.on = 0; x.miss = (x.miss || 0) + 1; } }
+export function caughtRare(state, id) { const r = room(state); if (r.rare && r.rare.id === id) r.rare = { w: r.rare.w }; }
 
 // 진단: 아는 단계가 몇 개인지(K)를 확률로 짐작한다. 반반으로 갈리는 단계를 물어 답할 때마다 고치고, 자리가 좁혀지면 끝낸다. 결과는 조금 낮게 잡는다(어려운 곳에서 시작하면 힘들다)
 //   아는 단계면 열에 아홉, 모르는 단계면 찍어서 넷에 하나를 맞힌다고 본다. '모르겠어요'는 모르는 단계일 때 훨씬 많다

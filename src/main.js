@@ -7,7 +7,7 @@ import * as cloud from './cloud.js';
 import * as storage from './storage.js';
 
 // 브라우저가 쥐고 있던 옛 index.html에 새 파일들이 섞이면 화면이 깨질 수 있다 → 번호가 다르면 한 번만 새로 받아 다시 연다(index.html의 data-v와 함께 올린다)
-const V = '31'; let again = false;
+const V = '32'; let again = false;
 try { if (document.documentElement.dataset.v !== V && sessionStorage.getItem('page') !== V) { sessionStorage.setItem('page', V); again = true; } } catch { /* 저장소를 못 쓰면 그대로 연다 */ }
 if (again) fetch(location.pathname, { cache: 'reload' }).catch(() => {}).then(() => location.reload());
 

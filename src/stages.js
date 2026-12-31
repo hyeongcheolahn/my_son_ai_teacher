@@ -60,7 +60,8 @@ function overview(g, note) {
     <section class="pv-card"><h3>이렇게 도와주세요</h3>${parent ? `<p class="pv-ai"><b>🤖 AI 선생님</b>${esc(parent)}</p>` : ''}${list.length ? `<ul class="pv-tips">${list.map((t) => { const x = tipText(t, SUBJECT_LABEL[t.s] || '', t.s ? eng(t.s) : null); return `<li><i>${x.ic}</i><span><b>${esc(x.title)}</b><small>${t.s ? `${SUBJECT_LABEL[t.s]} · ` : ''}${esc(t.why || x.why)}</small></span></li>`; }).join('')}</ul>` : `<p class="st-note">${parent ? '' : '지금은 특별히 막힌 곳이 없어요. 오늘의 공부를 차례대로 하면 돼요.'}</p>`}
       ${weak.length ? `<h4>자주 틀리는 유형</h4><div class="pv-weak">${weak.map((w) => `<span>${SUBJECT_LABEL[w.x]} · ${esc(w.l.label)}</span><b>${esc(w.k)}</b><em>10번에 ${Math.round(w.p * 10)}번</em>`).join('')}</div>` : ''}</section>
     <section class="pv-card"><h3>공부 설정</h3>
-      <label>공부하고 싸우기<small>공부를 마칠 때마다 도전권을 받고, 도전권 한 장으로 배틀을 한 번 해요</small></label>${seg('on', [[1, '켜짐'], [0, '꺼짐']], r.set.on ? 1 : 0)}
+      <label>하루 배틀 수<small>하루에 싸울 수 있는 횟수예요. 다 하면 다음 날 다시 할 수 있어요</small></label>${seg('max', P.FIGHTS, r.set.max)}
+      <label>공부하고 싸우기<small>공부를 하나 마칠 때마다 배틀이 한 번 열리고, 오늘의 공부를 다 하면 모두 열려요. 끄면 공부하지 않아도 싸울 수 있어요</small></label>${seg('on', [[1, '켜짐'], [0, '꺼짐']], r.set.on ? 1 : 0)}
       <label>하루 공부 양</label>${seg('amount', Object.entries(P.AMOUNT).map(([k, t]) => [k, `${t} (${k}개)`]), r.set.amount)}
       <label>매일 하는 과목</label>${seg('main', COURSE_SUBJECTS.map((x) => [x, SUBJECT_LABEL[x]]), main)}
       <label>돌아가며 하는 과목<small>여러 개를 고를 수 있어요</small></label>${seg('subs', COURSE_SUBJECTS.filter((x) => x !== main).map((x) => [x, SUBJECT_LABEL[x]]), turn)}
@@ -105,7 +106,7 @@ function openPick(g, subject, idx, r, row, name) {
       <div class="st-btns"><button class="st-go">이 단원부터 하기</button><button class="st-more">🔄 다른 문제 보기</button></div><small>맞힌 기록과 포켓몬, 가방은 그대로예요.</small>`;
     el.querySelector('.st-more').onclick = () => { sfx.tap(); draw(); };
     el.querySelector('.st-go').onclick = () => {
-      const s = g.state, busy = !!g.keep.who(subject); sfx.levelup(); setStage(s, subject, idx); g.keep.drop(subject); if (busy && P.room(s).set.on) P.gain(s, 1); if (subject !== 'random') P.replan(s, (x) => g.study.engine(x), subject); storage.save(s);      // 예전 단원의 상대와 문제는 버린다(쓴 도전권은 돌려준다)
+      const s = g.state, busy = !!g.keep.who(subject); sfx.levelup(); setStage(s, subject, idx); g.keep.drop(subject); if (busy) P.refund(s); if (subject !== 'random') P.replan(s, (x) => g.study.engine(x), subject); storage.save(s);      // 예전 단원의 상대와 문제는 버린다(쓴 배틀은 돌려준다)
       if (subject === s.currentSubject && !g.study.isOpen) { g.enterSubject(subject); g.showMessage(`🎚️ ‘${r.label}’부터 시작!`, '#7fe3e0', 2000); return; }
       if (subject === s.currentSubject && g.engine) { g.engine = makeEngine(subject, s.subjects[subject], g.kidName()); g.refreshTop(); } g.study.refresh(); renderStages(g, subject, `✅ ${eun(SUBJECT_LABEL[subject])} 이제 <b>‘${esc(r.label)}’</b>부터 시작해요.`); $('parent-modal').querySelector('.modal-box').scrollTop = 0;
     };

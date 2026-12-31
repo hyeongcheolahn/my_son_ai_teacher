@@ -8,6 +8,7 @@ import { addItem, itemById } from './data/items.js';
 import { itemImg } from './data/itemart.js';
 import { BOX, BOX_LUCK, KINDS, LURE, LURE_WEAK, START, boxUrl, goodMission, homesOf, newMissions, textOf, wildOf } from './data/missions.js';
 import { dayKey } from './analytics.js';
+import { fights } from './plan.js';
 import { rarityColor, rarityLabel } from './stickers.js';
 import { sfx } from './audio.js';
 import * as storage from './storage.js';
@@ -34,7 +35,7 @@ export class Mission {
   // 오늘 미션이 아직 없으면 만든다
   fresh() {
     const s = this.state, today = dayKey(), m = this.now, d = this.g.activeDef(); if ((s.totalCorrect || 0) < START || this.ready || (m && m.day === today)) return false;
-    s.mission = { day: today, list: newMissions(s, (d && d.type) || 'normal') }; storage.save(s); this.news = null; this.chip(); return true;
+    s.mission = { day: today, list: newMissions(s, (d && d.type) || 'normal', fights(s).max) }; storage.save(s); this.news = null; this.chip(); return true;
   }
   // 게임을 시작할 때. busy: 이어 할 배틀이 있다(상자는 그 배틀이 끝난 다음에)
   gift(done, busy) {

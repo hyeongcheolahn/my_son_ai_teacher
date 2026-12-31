@@ -3,7 +3,7 @@
 // 맞히면 문제의 어려움만큼까지 오르고(쉬운 문제만 맞혀서는 70점을 넘지 못한다), 틀리면 내려간다. 틀린 문제를 다시 맞힌 것은 조금만 쳐준다.
 export const READY = 85, RIGHTS = 12, HARD = 3, SLOW = 40;       // 넘어갈 때: 85점 + 단번에 12문제 + 어려운 문제 3개. 느리게 가는 아이는 40문제를 단번에 맞히고 70점이면 된다
 export const NEED_PER_LEVEL = 18;                              // 예전 진도 칸(18칸). 능숙도에 맞춰 함께 채운다
-export const FIRST_TICKETS = 2;                              // 공부방을 처음 열 때 받는 도전권(plan.js). 두 기기의 기록을 합칠 때도 여기서부터 센다(merge.js)
+export const FIRST_TICKETS = 2;                              // 공부방을 처음 열 때 받는 배틀(예전 앱의 도전권. plan.js의 settle이 그날의 배틀로 바꾼다). 두 기기의 기록을 합칠 때도 여기서부터 센다(merge.js)
 export const FIRST_QUIZ = 1;                                 // 처음부터 풀 수 있는 포켓몬 퀴즈 판 수
 const RATE = 0.16, AIM = [0, 70, 90, 105], FLOOR = [0, 0, 15, 35], WINDOW = 12, KINDS = 14;
 const GAPS = [1, 3, 7, 16, 35, 70];                            // 되짚는 간격(날)
