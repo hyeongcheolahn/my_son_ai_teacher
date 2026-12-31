@@ -48,8 +48,9 @@
 
   <div id="iostip" class="card orphan" style="display:none">
     <p class="note" style="opacity:1"><b>📱 아이폰 사파리 사용 중</b><br>
-    사파리는 한동안 안 쓴 사이트의 저장 데이터를 지울 수 있어요. 게임은 사파리 공유 버튼(⬆️) →
-    <b>'홈 화면에 추가'</b> 후 <b>홈 화면 아이콘</b>으로 열어 주세요. 그리고 아래 백업을 가끔 받아 두세요.</p>
+    사파리는 한동안 안 쓴 사이트의 저장 데이터를 지울 수 있어요. 아래 백업을 가끔 받아 두세요.<br>
+    <b>홈 화면 아이콘</b>으로 열면 더 안전하지만, 아이콘은 사파리와 저장 공간이 따로예요. 옮기려면 여기서 백업을 받고,
+    사파리 공유 버튼(⬆️) → <b>'홈 화면에 추가'</b>로 만든 아이콘으로 연 다음 <b>백업 파일 불러오기</b>를 해 주세요.</p>
   </div>
 
   <h2>1단계 · 백업하기 / 불러오기</h2>
@@ -76,7 +77,7 @@
 const PROFILES_KEY = 'pocket-math-profiles-v1';
 const SAVE_PREFIX  = 'pocket-math-save-v2::';
 const LEGACY_SAVE  = 'pocket-math-save-v2';
-const SUB = { math:'수학', korean:'한글', english:'영어', hanja:'한자', science:'과학', random:'랜덤' };
+const SUB = { math:'수학', korean:'국어', english:'영어', hanja:'한자', science:'과학', coding:'코딩', random:'랜덤' };
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
