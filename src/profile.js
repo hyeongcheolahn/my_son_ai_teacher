@@ -108,7 +108,7 @@ export function chooseProfile(link = '') {
             </div>
           </div>
           ${cloudBox()}
-          <a class="link" href="recover.html" style="display:inline-block">🛟 백업·복구 도구</a>
+          <a class="link" href="recover.html" style="display:inline-block">💾 백업 파일 만들기 · 불러오기</a>
         </div>`;
       wire();
       overlay.querySelectorAll('.pf-card[data-id]').forEach((el) => {
