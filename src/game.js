@@ -21,6 +21,7 @@ import { Boss } from './boss.js';
 import { Alpha } from './alpha.js';
 import { Study } from './study.js';
 import { caughtRare, met, rareNow } from './plan.js';
+import { dayOf } from './table.js';
 import { PokeQuiz } from './pquiz.js';
 import * as AI from './ai.js';
 import { drawClock, longChoices, qText, textSize } from './qcard.js';
@@ -209,14 +210,14 @@ export class Game {
     $('start-screen').classList.add('hidden');
     // 닫기 ✕는 돌아갈 곳(배틀이나 공부방)이 있을 때만
     const x = $('subject-x'); if (x) x.classList.toggle('hidden', !this.engine && !this.study.isOpen);
-    const grid = $('subject-grid');
+    const grid = $('subject-grid'), today = dayOf(this.state, dayKey());      // 시간표에서 오늘 할 과목이면 '오늘' 표시
     grid.innerHTML = '';
     for (const s of C.SUBJECTS) {
       const grad = this.state.graduated[s.key], wait = this.keep.who(s.key);
       const cell = document.createElement('button');
       cell.className = 'subject-cell' + (wait && s.key === this.state.currentSubject ? ' last' : '');
       cell.innerHTML = `<div class="s-emoji s-${s.key}">${s.emoji}</div>
-        <div class="s-label">${s.short}</div>
+        <div class="s-label">${s.short}${today.includes(s.key) ? '<em>오늘</em>' : ''}</div>
         <div class="s-region">${s.region}지방${grad ? ' 👑' : ''}</div>${grad ? `<div class="s-league">${leagueText(this.state, s.key)}</div>` : ''}${wait ? `<div class="s-wait">⚔️ ${wait}</div>` : ''}`;
       cell.onclick = () => { sfx.tap(); this.enterSubject(s.key); };
       grid.appendChild(cell);

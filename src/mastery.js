@@ -5,6 +5,7 @@ export const READY = 85, RIGHTS = 12, HARD = 3, SLOW = 40;       // 넘어갈 �
 export const NEED_PER_LEVEL = 18;                              // 예전 진도 칸(18칸). 능숙도에 맞춰 함께 채운다
 export const FIRST_TICKETS = 2;                              // 공부방을 처음 열 때 받는 배틀(예전 앱의 도전권. plan.js의 settle이 그날의 배틀로 바꾼다). 두 기기의 기록을 합칠 때도 여기서부터 센다(merge.js)
 export const FIRST_QUIZ = 1;                                 // 처음부터 풀 수 있는 포켓몬 퀴즈 판 수
+export const FIRST_SET = { on: 1, amount: 4, max: 5, main: null, subs: null, voice: 1 };      // 공부 설정의 처음 값(plan.js의 room, 두 기기의 설정을 합칠 때)
 const RATE = 0.16, AIM = [0, 70, 90, 105], FLOOR = [0, 0, 15, 35], WINDOW = 12, KINDS = 14;
 const GAPS = [1, 3, 7, 16, 35, 70];                            // 되짚는 간격(날)
 

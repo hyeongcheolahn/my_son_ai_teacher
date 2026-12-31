@@ -1,10 +1,11 @@
 // 공부방(📚): 게임을 열면 가장 먼저 나오는 곳. 오늘의 공부 → 과목 지도 → 단원(배우기·연습·우두머리·건너뛰기) → 결과.
 //  - 공부를 하나 마칠 때마다 배틀(⚔️)이 한 번 열리고 경험사탕(🍬)을 받는다. 사탕을 먹여 키운 포켓몬으로 우두머리에게 도전한다. 하루에 할 배틀 수는 정해져 있다.
-//  - 오늘의 공부를 다 하면 도장과 선물 상자, 한 주에 도장 다섯 개면 환상의 포켓몬이 찾아온다. 싸우다가도 열 수 있고, 그동안 배틀은 뒤에서 기다린다(hold).
+//  - 요일마다 할 과목이 정해져 있다(시간표, table.js). 오늘의 공부를 다 하면 도장과 선물 상자, 한 주의 도장을 다 모으면 환상의 포켓몬이 찾아온다. 싸우다가도 열 수 있고, 그동안 배틀은 뒤에서 기다린다(hold).
 //  - 계산(무엇을 할지, 무엇을 줄지)은 plan.js, 문제 고르기와 능숙도는 engine.js·mastery.js, 문제 한 장은 qcard.js, 수업은 lesson.js가 맡는다. 여기는 화면과 차례다.
 import * as C from './creatures.js';
 import * as M from './mastery.js';
 import * as P from './plan.js';
+import * as T from './table.js';
 import * as AI from './ai.js';
 import { look, tipText } from './advice.js';
 import { COURSE, COURSE_SUBJECTS, lessonOf, levelOf, newGrade } from './course.js';
@@ -26,9 +27,12 @@ import { speak } from './tts.js';
 import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id), esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const SUB = Object.fromEntries(C.SUBJECTS.map((s) => [s.key, s])), short = (s) => (SUB[s] ? SUB[s].short : s), hue = (s) => (SUB[s] && SUB[s].hue) || '#257de0', WEEK = ['월', '화', '수', '목', '금', '토', '일'];
+const SUB = Object.fromEntries(C.SUBJECTS.map((s) => [s.key, s])), short = (s) => (SUB[s] ? SUB[s].short : s), hue = (s) => (SUB[s] && SUB[s].hue) || '#257de0', nameOf = (s) => (s === T.RV ? '복습' : short(s));
 const PRAISE = ['맞았어! 멋지다!', '정답! 최고야!', '좋아, 바로 그거야!', '와, 대단한데?', '딱 맞혔어!'], EARLY = new Set(['예비초', '1학년', '첫걸음', '8급']), ALOUD = new Set(['math', 'science', 'coding']);      // 읽기가 서툰 때의 단원은 문제도 읽어 준다. 글 읽기가 공부가 아닌 과목은 보기까지
 const TASK = { review: ['🔁', '되짚기'], learn: ['📖', '새로 배우기'], practice: ['✏️', '익히기'], gate: ['🔥', '우두머리 도전'] };
+// 요일 이름, 과목들('수학과 영어', '수학, 국어, 영어'), 무슨 날인지('수학과 영어 하는 날', '복습하는 날', '쉬는 날')
+const dayName = (d) => `${T.WEEK[T.wd(d)]}요일`, joined = (l) => (l.length === 2 ? `${C.josa(nameOf(l[0]), '과', '와')} ${nameOf(l[1])}` : l.map(nameOf).join(', ')), dayIs = (l) => (!l.length ? '*쉬는 날*' : l.join() === T.RV ? '*복습하는 날*' : `*${joined(l)}* 하는 날`), with을 = (l) => `*${joined(l)}*${C.josa(nameOf(l[l.length - 1]), '을', '를').slice(nameOf(l[l.length - 1]).length)}`;
+const work = (l) => { const a = l.filter((x) => x !== T.RV); return a.length === l.length ? `${with을(l)} 공부` : `${a.length ? `*${a.map(nameOf).join(', ')}* 공부와 ` : ''}*복습*을 `; };      // 뒤에 '했어', '할 거야'를 붙인다
 const SKIP = { n: 8, need: 7, ahead: 3 }, AUTO = 1150, READ = 2600;      // 맞힌 뒤 저절로 넘어가는 시간: 칭찬만 / 까닭도 읽을 때(단추를 누르면 바로)
 const NUM = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'], num = (n) => NUM[n] || n, CANDY = itemImg('expcandy'), WON = 2;      // WON: 우두머리를 이기면 받는 경험사탕
 const bulb = (t) => (/^\p{Extended_Pictographic}/u.test(t) ? t : `💡 ${t}`);
@@ -93,48 +97,73 @@ export class Study {
   // ---- 첫 화면 --------------------------------------------------------------
   // 오늘의 공부 한 줄: 아이콘, 이름, 작은 글
   taskOf(p) {
-    if (p.k === 'fix') { const t = tipText({ ...p.f, s: p.s }, short(p.s), this.engine(p.s)); return { ic: t.ic, i: levelOf(p.s, p.f.id).i, title: t.title, small: t.small }; }
+    if (p.k === 'wrong') return { ic: '📝', i: 0, title: '틀린 문제 다시 풀기', small: `오답 · 모아 둔 문제 ${(this.state.review || []).length}개` }; if (p.k === 'fix') { const t = tipText({ ...p.f, s: p.s }, short(p.s), this.engine(p.s)); return { ic: t.ic, i: levelOf(p.s, p.f.id).i, title: t.title, small: t.small }; }
     const e = this.engine(p.s), i = p.k === 'gate' ? e.gates()[0] ?? e.state.current : e.state.current, l = e.levels[i], [ic, word] = TASK[p.k], L = p.u && lessonOf(p.u);
     return { ic, i, title: p.k === 'learn' ? L.title : p.k === 'review' ? '배운 것 되짚어 보기' : l.label, small: `${short(p.s)} · ${word}` };
   }
   plan() { return P.today(this.state, (s) => this.engine(s), dayKey()); }
+  // 오늘 쉬는지: 쉬는 날이고, 그래도 하겠다고 한 공부가 없다
+  resting(plan) { const key = dayKey(); return T.isRest(this.state, key) && !this.room.stamps[key] && !plan.some((p) => !p.ok); }
+  // 오늘 하는 과목들(쉬는 날인데 공부하겠다고 했으면 그 과목들)
+  subjects(plan = this.plan()) { const l = T.dayOf(this.state, dayKey()); return l.includes(T.RV) || !plan.length || this.resting(plan) ? l : T.tidy(plan.map((p) => p.s)); }
+  tomorrow() { return T.dayOf(this.state, T.shift(dayKey(), 1)); }
+  // 이번 주 한 줄: 날마다 무슨 과목을 하는지. 다 한 날에는 도장
+  strip(plan) {
+    const s = this.state, key = dayKey(), pic = (l, off) => l.slice(0, 6).map((x) => `<u class="${x === 'hanja' ? 'hj' : ''}${off.includes(x) ? ' no' : ''}" style="--hue:${x === T.RV ? '#e08a1e' : hue(x)}">${x === T.RV ? '🔁' : SUB[x].emoji}</u>`).join('');
+    return `<div class="sr-wk">${T.weekOf(key).map((d, i) => { const x = T.look(s, d, key), now = d === key, l = now ? this.subjects(plan) : x.list.map((y) => y[0]), rest = !l.length && !x.ok && (now ? this.resting(plan) : x.rest); return `<button data-d="${d}" class="${now ? 'now' : d > key ? 'later' : 'past'}${x.ok ? ' ok' : ''}" aria-label="${dayName(d)} ${l.map(nameOf).join(', ') || (rest ? '쉬는 날' : '')}${x.ok ? ' 도장 받음' : ''}"><small>${T.WEEK[i]}</small><i class="n${Math.min(6, l.length)}">${x.ok ? `<img src="${itemArt('poke')}" alt="">` : rest ? '<b>🌴</b>' : pic(l, d < key ? x.list.filter((y) => !y[1]).map((y) => y[0]) : [])}</i></button>`; }).join('')}</div><p class="sr-wk-say hidden"></p>`;
+  }
+  // 이번 주 줄에서 하루를 눌렀다: 그날 무엇을 했는지, 무엇을 할지 말해 준다
+  about(d, plan) {
+    const s = this.state, key = dayKey(), x = T.look(s, d, key), w = `*${dayName(d)}*`, l = d === key ? this.subjects(plan) : x.list.map((y) => y[0]), did = x.list.filter((y) => y[1]).map((y) => y[0]), not = x.list.filter((y) => !y[1]).map((y) => y[0]);
+    if (d > key) return l.length && l.join() !== T.RV ? `${w}에는 ${work(l)}할 거야!` : `${w}은 ${dayIs(l)}이야. ${l.length ? '배운 것을 다시 보자!' : '푹 쉬자!'}`;
+    if (d === key) return x.ok ? '오늘의 공부는 벌써 *다 했어!* 최고야!' : `오늘은 ${w}, ${dayIs(l)}이야!`;
+    if (x.ok) return `${w}에는 ${did.length ? work(did) : '하루 공부를 다 '}하고 *도장*을 받았어!`;
+    if (did.length) return `${w}에는 ${work(did)}했어!${not.length ? ` *${joined(not)}*${C.josa(nameOf(not[not.length - 1]), '은', '는').slice(nameOf(not[not.length - 1]).length)} 시간 날 때 해 보자.` : ''}`; return x.rest ? `${w}은 *쉬는 날*이었어.` : not.length ? `${w}에는 ${with을(not)} 못 했어. 괜찮아, 시간 날 때 해 보자!` : `${w}에는 아직 시간표가 없었어.`;
+  }
   // 처음 만났을 때, 하던 중, 다 했을 때의 말
   hello(plan) {
-    const s = this.state, left = plan.filter((p) => !p.ok), nm = this.g.kidName(), r = this.room, n = left[0] && this.taskOf(left[0]); if (!r.met) return `안녕, ${nm}! 여기는 우리 *공부방*이야. 같이 배우고, 익히고, 그 힘으로 강한 포켓몬에게 도전하자!`;
+    const s = this.state, left = plan.filter((p) => !p.ok), nm = this.g.kidName(), r = this.room, n = left[0] && this.taskOf(left[0]), day = `오늘은 *${dayName(dayKey())}*, ${dayIs(this.subjects(plan))}`, next = this.tomorrow(); if (!r.met) return `안녕, ${nm}! 여기는 우리 *공부방*이야. 같이 배우고, 익히고, 그 힘으로 강한 포켓몬에게 도전하자!`;
     if (r.met < 2) return `공부를 하나 마칠 때마다 ${this.on ? '*배틀이 한 번* 열리고 ' : ''}*경험사탕*${this.on ? '도 받아' : '을 받아'}! 사탕을 먹이면 포켓몬이 쑥쑥 자라.`;
-    if (!left.length) return `오늘 공부를 모두 끝냈어! *최고야!* ${P.fights(s).left ? '이제 포켓몬을 만나러 가자!' : '*내일* 또 만나자!'}`;
-    const say = { learn: `오늘은 *${n.title}*${C.josa(n.title, '을', '를').slice(n.title.length)} 배워 보자!`, practice: `*${n.title}*${C.josa(n.title, '을', '를').slice(n.title.length)} 연습할 차례야!`, review: '전에 배운 것, 아직 기억나? 한번 *되짚어 보자!*', gate: `*우두머리*가 기다리고 있어! 배운 힘을 보여 주자!`, fix: { base: `요즘 조금 어려웠지? *${n.title}*부터 하면 훨씬 쉬워져!`, again: '요즘 조금 어려웠지? *수업*을 한 번 더 들어 보자!', drill: '자꾸 헷갈리는 문제가 있었지? *그것만 모아서* 풀어 보자!' }[(left[0].f || {}).k] }[left[0].k]; return left.length < plan.length ? `잘하고 있어! 이번엔… ${say}` : s.streak > 2 ? `${s.streak}일째 만나는구나! ${say}` : `반가워, ${nm}! ${say}`;
+    if (r.met < 3) return `*시간표*가 생겼어! 요일마다 배우는 과목이 달라. ${day}이야!`;
+    if (this.resting(plan)) return `${day}이야! 푹 쉬면서 포켓몬이랑 놀자.`;
+    if (!left.length) return `오늘 공부를 모두 끝냈어! *최고야!* ${P.fights(s).left ? '이제 포켓몬을 만나러 가자!' : next.length ? `내일은 ${dayIs(next)}이야. 또 만나자!` : '내일은 *쉬는 날*이야. 푹 쉬자!'}`;
+    const say = { learn: `*${n.title}*${C.josa(n.title, '을', '를').slice(n.title.length)} 배워 보자!`, practice: `*${n.title}*${C.josa(n.title, '을', '를').slice(n.title.length)} 연습할 차례야!`, review: '전에 배운 것, 아직 기억나? 한번 *되짚어 보자!*', wrong: '전에 틀린 문제를 *다시* 풀어 보자! 이제는 맞힐 수 있을걸?', gate: `*우두머리*가 기다리고 있어! 배운 힘을 보여 주자!`, fix: { base: `요즘 조금 어려웠지? *${n.title}*부터 하면 훨씬 쉬워져!`, again: '요즘 조금 어려웠지? *수업*을 한 번 더 들어 보자!', drill: '자꾸 헷갈리는 문제가 있었지? *그것만 모아서* 풀어 보자!' }[(left[0].f || {}).k] }[left[0].k]; return left.length < plan.length ? `잘하고 있어! 이번엔… ${say}` : `${s.streak > 2 && s.streak % 5 === 0 ? `벌써 *${s.streak}일째* 만나는구나! ` : ''}${day}이야! ${say}`;
   }
-  // 날이 바뀌면 남은 배틀을, 예전 앱에서 모은 도전권을 경험사탕으로 바꿔 둔다 → 알려 줄 말. 이번 주 도장이 이미 다섯 개인데 아직 아무도 안 왔으면 환상의 포켓몬도 부른다(예전 앱, 다른 기기)
+  // 내일 무엇을 하는지 한 줄
+  soon() { const l = this.tomorrow(); return `<p class="sr-next">내일은 ${!l.length ? '<b>🌴 쉬는 날</b>' : l.map((x) => `<b>${x === T.RV ? '🔁 복습' : `${x === 'hanja' ? '<i>漢</i>' : SUB[x].emoji} ${short(x)}`}</b>`).join(' · ')}</p>`; }
+  // 날이 바뀌면 남은 배틀을, 예전 앱에서 모은 도전권을 경험사탕으로 바꿔 둔다 → 알려 줄 말. 이번 주 도장을 이미 다 모았는데 아직 아무도 안 왔으면 환상의 포켓몬도 부른다(예전 앱, 다른 기기)
   settle() { const s = this.state, { left, old } = P.settle(s), n = left + old; if (!P.rareNow(s)) P.invite(s); if (!n) return ''; addItem(s, 'expcandy', n); this.g.bag.badge(); return `${left ? '지난번에 남은 배틀' : '모아 둔 도전권'}은 *경험사탕 ${num(n)} 개*로 바꿔 뒀어!`; }
   home(say = '') {
     const g = this.g, s = this.state, r = this.room, cur = s.currentSubject || 'math', first = !r.met, old = this.settle(); g.ensureStarter(cur); if (!g.activeOwned()) s.activeUid = s.owned[0].uid;
     for (const x of COURSE_SUBJECTS) if (s.subjects[x]) g.alpha.level(x, this.engine(x).state.current);      // 지금 배우는 단원의 우두머리가 얼마나 센지 적어 둔다 → 그때부터 키운 만큼 유리해진다
     const plan = this.plan(), left = plan.filter((p) => !p.ok), text = [say || this.hello(plan), old].filter(Boolean).join(' '), who = this.waiting(cur), foe = this.foeArt(cur), f = P.fights(s), now = plan.findIndex((p) => !p.ok), key = dayKey(), candy = countOf(s, 'expcandy');
-    const week = P.weekOf(key), days = WEEK.map((w, i) => ({ w, ok: !!r.stamps[week[i]], now: week[i] === key, later: week[i] > key })), rare = P.rareNow(s), rd = rare && rare.on ? C.getCreatureDef('rare', rare.id) : null, wish = nextRare(s, () => 0), gates = COURSE_SUBJECTS.flatMap((x) => (s.subjects[x] ? this.engine(x).gates().map((i) => [x, i]) : []));
+    const rest = this.resting(plan), lost = left.length || rest ? [] : T.missed(s, key).slice(0, 2).map((x) => ({ ...x, p: P.nextOf(s, (y) => this.engine(y), x.s) })), today = this.subjects(plan).filter((x) => x !== T.RV), away = today.length && !today.includes(cur) ? today[0] : '', rare = P.rareNow(s), rd = rare && rare.on ? C.getCreatureDef('rare', rare.id) : null, wish = nextRare(s, () => 0), gates = COURSE_SUBJECTS.flatMap((x) => (s.subjects[x] ? this.engine(x).gates().map((i) => [x, i]) : []));
     this.page('home', `${this.top(`${esc(g.kidName())}의 공부방`)}<div class="sr-in">${this.bubble(text)}
       ${(r.box || []).length ? `<button class="sr-call gift"><img src="${boxUrl(false)}" alt=""><span><b>선물 상자를 열어 봐!</b><small>공부를 다 해서 받았어요</small></span><u>열기 ▶</u></button>` : ''}
       ${rd ? `<button class="sr-call rare"><img src="${artUrl(artOf({ ...rd, shiny: rare.shiny }))}" alt="" class="${rare.miss ? '' : 'dark'}"><span><b>✨ ${rare.miss ? `${C.josa(rd.name, '이', '가')} 또 왔어!` : '환상의 포켓몬이 찾아왔어!'}</b><small>${rare.miss ? '이번에는 더 잘 잡혀요' : '누굴까요? 어서 만나러 가요'}</small></span><u>만나기 ▶</u></button>` : ''}
-      <section class="sr-card sr-today"><h2>오늘의 공부 <small>${plan.length - left.length} / ${plan.length}</small></h2><div class="sr-plan">${plan.map((p, k) => { const t = this.taskOf(p); return `<button class="sr-task${p.ok ? ' ok' : k === now ? ' now' : ''}" data-k="${k}" style="--hue:${hue(p.s)}"><i>${p.ok ? '✅' : t.ic}</i><span><b>${esc(t.title)}</b><small>${t.small}</small></span><u>${p.ok ? '' : '▶'}</u></button>`; }).join('')}</div>
-        ${left.length ? `<button class="big sr-start">${left.length < plan.length ? '이어서 공부하기' : '오늘의 공부 시작'} ▶</button>` : '<p class="sr-done">🎉 오늘의 공부 끝!</p>'}</section>
+      <section class="sr-card sr-today">${this.strip(plan)}${rest ? `<div class="sr-rest"><i>🌴</i><b>오늘은 쉬는 날</b><small>푹 쉬면서 포켓몬이랑 놀아요</small></div><button class="sr-extra">📚 그래도 공부할래!</button>` : `<h2>오늘의 공부 <small>${plan.length - left.length} / ${plan.length}</small></h2><div class="sr-plan">${plan.map((p, k) => { const t = this.taskOf(p); return `<button class="sr-task${p.ok ? ' ok' : k === now ? ' now' : ''}" data-k="${k}" style="--hue:${hue(p.s)}"><i>${p.ok ? '✅' : t.ic}</i><span><b>${esc(t.title)}</b><small>${t.small}</small></span><u>${p.ok ? '' : '▶'}</u></button>`; }).join('')}</div>
+        ${left.length ? `<button class="big sr-start">${left.length < plan.length ? '이어서 공부하기' : '오늘의 공부 시작'} ▶</button>` : '<p class="sr-done">🎉 오늘의 공부 끝!</p>'}`}${left.length ? '' : this.soon()}</section>
+      ${lost.length ? `<section class="sr-card sr-lost"><h2>🧩 못 한 공부도 해 볼까?</h2>${lost.map((x) => { const t = this.taskOf(x.p); return `<button class="sr-task" data-s="${x.s}" style="--hue:${hue(x.s)}"><i>${t.ic}</i><span><b>${esc(t.title)}</b><small>${short(x.s)} · ${dayName(x.d)}에 못 했어요</small></span><u>▶</u></button>`; }).join('')}</section>` : ''}
       ${gates.map(([x, i]) => { const a = g.alpha.defOf(x, i); return `<button class="sr-gate" data-s="${x}" data-i="${i}"><img src="${artUrl(artOf(a))}" alt="" class="dark"><span><b>🔥 우두머리가 기다려!</b><small>${short(x)} · ${esc(this.engine(x).levels[i].label)}</small></span><u>도전 ▶</u></button>`; }).join('')}
       <div class="sr-tips"></div>
       <button class="sr-fight${who || f.left ? '' : ' no'}">${foe ? `<img src="${foe}" alt="">` : '<i>⚔️</i>'}<span><b>${who ? `${esc(who)}${C.josa(who, '과', '와').slice(who.length)} 이어서 싸우기` : '포켓몬 만나러 가기'}</b><small>${who ? '싸우던 배틀이 기다려요' : f.left ? `${Number.isFinite(f.left) ? `지금 ${f.left}번 싸울 수 있어요 · ` : ''}${SUB[cur].region}지방` : f.used >= f.max ? '오늘의 배틀 끝! 내일 또 만나요' : '공부를 하나 마치면 열려요!'}</small>${this.pips(f)}</span></button>
       <div class="sr-pair"><button class="sr-candy${candy ? '' : ' no'}">${CANDY}<span><b>사탕 주기</b><small>${candy ? `경험사탕 ${candy}개` : '공부하면 받아요'}</small></span></button><button class="sr-quiz${this.on && !r.quiz ? ' no' : ''}"><i>🎓</i><span><b>포켓몬 퀴즈</b><small>${!this.on ? '다섯 문제' : r.quiz ? `${r.quiz}판 풀 수 있어요` : '공부하면 열려요'}</small></span></button></div>
-      <button class="sr-region">🗺️ 다른 지방으로 가기</button>
-      <section class="sr-card sr-week"><h2>이번 주 도장</h2><div>${days.map((d) => `<span class="${d.ok ? 'ok' : ''}${d.now ? ' now' : ''}${d.later ? ' later' : ''}"><i>${d.ok ? `<img src="${itemArt('poke')}" alt="도장">` : ''}</i><small>${d.w}</small></span>`).join('')}</div><button class="sr-wish"><img src="${artUrl(rare ? rare.id : wish.id)}" alt="" class="${rare && rare.miss ? '' : 'dark'}"><span>${this.wish()}</span><u>›</u></button></section>
+      <button class="sr-region">🗺️ 다른 지방으로 가기${away ? `<small>오늘 과목은 ${SUB[away].region}지방(${short(away)})</small>` : ''}</button>
+      <section class="sr-card sr-week"><h2>이번 주 도장 <small>${P.weekStamps(s, key)} / ${T.goal(s, key)}</small></h2><button class="sr-wish"><img src="${artUrl(rare ? rare.id : wish.id)}" alt="" class="${rare && rare.miss ? '' : 'dark'}"><span>${this.wish()}</span><u>›</u></button></section>
       <h2 class="sr-h">무엇이든 배워 보자</h2><div class="sr-subs">${COURSE_SUBJECTS.map((x) => this.subCard(x)).join('')}</div></div>
       <nav class="sr-nav">${[['party-btn', '🎒', '가방'], ['dex-btn', '📕', '도감'], ['collection-btn', '🏅', '업적'], ['wrong', '📝', `오답${(s.review || []).length ? `<em>${s.review.length}</em>` : ''}`], ['parent-btn', '👨‍👩‍👦', '부모님']].map(([id, ic, w]) => `<button data-go="${id}"><i>${ic}</i>${w}</button>`).join('')}</nav>`);
-    r.met = Math.max(r.met || 0, say || first ? 1 : 2); this.save(); this.tell(text, !!say || first || this.greeted !== key); this.greeted = key;
+    r.met = Math.max(r.met || 0, say || first ? 1 : Math.min(3, r.met + 1)); this.lost = lost.length; this.save(); this.tell(text, !!say || first || this.greeted !== key); this.greeted = key;
     this.advise(); AI.coach(s, (x) => this.engine(x)).then((ok) => { if (ok) this.advise(); });
-    this.tap('.sr-back', () => g.exit.open()); this.tap('.sr-plan .sr-task', (b) => { const p = plan[+b.dataset.k]; this.go(p); }, true); this.tap('.sr-start', () => this.go(left[0]));
+    this.tap('.sr-back', () => g.exit.open()); this.tap('.sr-plan .sr-task', (b) => { const p = plan[+b.dataset.k]; this.go(p); }, true); this.tap('.sr-start', () => this.go(left[0])); this.tap('.sr-lost .sr-task', (b) => this.go(lost.find((x) => x.s === b.dataset.s).p), true);
+    this.tap('.sr-extra', () => { P.extra(s, (x) => this.engine(x)); this.home('좋아! 쉬는 날에도 배우고 싶다니 정말 *멋져!* 하고 싶은 만큼만 하자.'); });
+    this.tap('.sr-wk button', (b) => { const t = this.about(b.dataset.d, plan), p = this.root.querySelector('.sr-wk-say'); this.root.querySelectorAll('.sr-wk button').forEach((x) => x.classList.toggle('on', x === b)); p.innerHTML = talk(t); p.classList.remove('hidden'); p.scrollIntoView({ block: 'nearest' }); hush(); g.speakTeach(speakable(t)); }, true);
     this.tap('.sr-gate', (b) => this.gate(b.dataset.s, +b.dataset.i), true); this.tap('.sr-fight', () => this.fight()); this.tap('.sr-quiz', () => this.quiz()); this.tap('.sr-region', () => { if (P.fights(s).left || C.SUBJECTS.some((x) => this.waiting(x.key))) g.openSubjectSelect(); else this.noFight(); });
     this.tap('.sr-call.gift', () => this.box()); this.tap('.sr-call.rare', () => this.meet()); this.tap('.sr-wish', () => this.rares()); this.tap('.sr-candy', () => this.feed());
     this.tap('.sr-sub', (b) => this.map(b.dataset.s), true); this.tap('.sr-nav button', (b) => { const id = b.dataset.go; if (id === 'wrong') this.wrongs(); else $(id).click(); }, true);
   }
   // 도움말: 지금 하면 좋은 공부 하나(advice.js가 기록을 보고 고른다. NAS가 있으면 하루에 한 번 AI 선생님이 골라 준다)
   advise() {
-    const box = this.isOpen && this.root.querySelector('.sr-tips'); if (!box) return; const { list, kid } = AI.tips(this.state, (x) => this.engine(x)), t = list[0]; if (!t && !kid) { box.replaceChildren(); return; }
+    const box = this.isOpen && this.root.querySelector('.sr-tips'); if (!box) return; const { list, kid } = AI.tips(this.state, (x) => this.engine(x)), t = this.lost ? null : list[0]; if (!t && !kid) { box.replaceChildren(); return; }
     const x = t && tipText(t, t.s ? short(t.s) : '', t.s ? this.engine(t.s) : null); box.innerHTML = `<section class="sr-card sr-tip"><h2>${kid ? '🤖 AI 선생님의 한마디' : '🧭 이것도 해 보면 좋아'}</h2>${kid ? `<p>${esc(kid)}</p>` : ''}${x ? `<button class="sr-task"${t.s ? ` style="--hue:${hue(t.s)}"` : ''}><i>${x.ic}</i><span><b>${esc(x.title)}</b><small>${esc(x.small)}</small></span><u>▶</u></button>` : ''}</section>`; const b = box.querySelector('button'); if (b) b.onclick = () => { sfx.tap(); this.tip(t); };
   }
   // 도움말대로 한다
@@ -144,7 +173,7 @@ export class Study {
   subCard(x) { const has = !!this.state.subjects[x], e = this.engine(x), l = e.here, n = e.levels.filter((y) => e.known(y.i)).length; return `<button class="sr-sub" data-s="${x}" style="--hue:${hue(x)}">${ring(has ? e.progress() : 0, `<i class="s-${x}">${SUB[x].emoji}</i>`)}<b>${short(x)}</b><small>${has && n ? `⭐ ${n}개 통과` : has ? esc(l.label) : '새로 시작!'}</small></button>`; }
   foeArt(s) { const b = this.state.battle && this.state.battle[s]; if (!b || !b.id) return ''; const d = C.getCreatureDef(b.from, b.id) || C.findDefAnywhere(b.id); return d ? artUrl(artOf(b.shiny ? { ...d, shiny: true } : d)) : ''; }
   // 할 수 있는 배틀이 없다: 오늘 것을 다 했거나, 공부하면 더 열린다
-  rest() { const f = P.fights(this.state); return f.used >= f.max ? '오늘의 배틀은 여기까지! 정말 잘 싸웠어. *내일* 또 만나자!' : '열린 배틀을 다 했어! *공부를 하나* 마치면 배틀이 또 열려.'; }
+  rest() { const f = P.fights(this.state); return f.used >= f.max ? '오늘의 배틀은 여기까지! 정말 잘 싸웠어. *내일* 또 만나자!' : T.isRest(this.state, dayKey()) ? '쉬는 날의 배틀을 다 했어! 더 싸우고 싶으면 *공부를 하나* 해 보자.' : '열린 배틀을 다 했어! *공부를 하나* 마치면 배틀이 또 열려.'; }
   noFight() { this.lift(); this.home(this.rest()); }
 
   // 포켓몬 퀴즈 한 판(다섯 문제, pquiz.js). 공부 먼저가 켜져 있으면 사탕을 받을 만한 공부를 하나 마칠 때마다 한 판씩 열린다
@@ -179,10 +208,10 @@ export class Study {
   feed(uid = null, after = null) { hush(); this.g.care.open(uid, null, { tab: 'grow', back: after || (() => { this.refresh(); const b = this.root.querySelector('.sr-feed b'); if (b) b.textContent = countOf(this.state, 'expcandy'); }) }); }
 
   // ---- 선물 상자와 환상의 포켓몬 ------------------------------------------------
-  // 오늘의 공부를 다 했다: 사탕과 아이템과 스티커. 한 주의 다섯 번째 도장이면 아이템이 하나 더 있고, 환상의 포켓몬도 찾아온다
+  // 오늘의 공부를 다 했다: 사탕과 아이템과 스티커. 한 주의 도장을 다 모았으면 아이템이 하나 더 있고, 환상의 포켓몬도 찾아온다
   // 받은 것은 곧바로 가방에 넣고 room.box에는 보여 줄 것만 적는다 → 상자를 열기 전에 꺼도 잃지 않는다
   treat() {
-    const g = this.g, s = this.state, r = this.room, got = [['expcandy', 2], g.bag.present('day')]; addItem(s, 'expcandy', 2); if (P.weekStamps(s) === P.STAMPS) got.push(g.bag.present('week')); got.push(['*', g._grantSticker(1.5, true).id]);
+    const g = this.g, s = this.state, r = this.room, got = [['expcandy', 2], g.bag.present('day')]; addItem(s, 'expcandy', 2); if (P.weekDone(s)) got.push(g.bag.present('week')); got.push(['*', g._grantSticker(1.5, true).id]);
     r.box = [...(r.box || []), ...got].slice(-12); P.invite(s);
   }
   box() {
@@ -190,7 +219,7 @@ export class Study {
     const text = '오늘의 공부를 *모두* 해낸 선물이야! 상자를 눌러 봐.'; this.page('end gift', `<div class="sr-in sr-end"><h1>🎉 오늘의 공부 완성!</h1><button class="sr-open" aria-label="선물 상자 열기"><img src="${boxUrl(false)}" alt=""></button>${this.bubble(text)}</div>`); this.tell(text);
     this.tap('.sr-open', () => {
       delete r.box; this.save(); sfx.fanfare(); const s = this.state, rare = P.rareNow(s), come = !!rare && !!rare.on, gate = COURSE_SUBJECTS.flatMap((x) => (s.subjects[x] ? this.engine(x).gates().map((i) => [x, i]) : []))[0], n = countOf(s, 'expcandy');
-      const say = come ? `선물이 가득해! 그리고 *환상의 포켓몬*${rare.miss ? '이 다시 왔어!' : '이 찾아왔어!'}` : '와, 선물이 가득해! 내일도 오늘의 공부를 다 하면 또 받을 수 있어.', main = come ? ['✨ 환상의 포켓몬 만나러 가기', () => this.meet()] : gate ? ['🔥 우두머리에게 도전!', () => this.gate(...gate)] : P.fights(s).left ? ['⚔️ 포켓몬 만나러 가기', () => this.fight()] : ['좋아! ▶', () => this.home()];
+      const say = come ? `선물이 가득해! 그리고 *환상의 포켓몬*${rare.miss ? '이 다시 왔어!' : '이 찾아왔어!'}` : `와, 선물이 가득해! ${this.tomorrow().length ? `내일은 ${dayIs(this.tomorrow())}이야. 내일도 다 하면 또 받을 수 있어.` : '내일은 *쉬는 날*이야. 푹 쉬고 또 만나자!'}`, main = come ? ['✨ 환상의 포켓몬 만나러 가기', () => this.meet()] : gate ? ['🔥 우두머리에게 도전!', () => this.gate(...gate)] : P.fights(s).left ? ['⚔️ 포켓몬 만나러 가기', () => this.fight()] : ['좋아! ▶', () => this.home()];
       this.page('end gift', `<div class="sr-in sr-end"><h1>🎁 선물이다!</h1><div class="sr-open on"><img src="${boxUrl(true)}" alt=""></div><div class="sr-got">${[...all].map(([id, k]) => { const st = id[0] === '*' && stickerById(id.slice(1)); return st ? `<span class="stk"><i>${st.emoji}</i><small>${esc(st.name)}<br>${rarityLabel(st.rarity)} 스티커</small></span>` : id[0] === '*' ? '' : `<span>${itemImg(id)}<b>×${k}</b><small>${itemById(id).name}</small></span>`; }).join('')}</div>${this.bubble(say)}<button class="big sr-main">${main[0]}</button><div class="sr-two">${n ? `<button class="sr-feed">${CANDY} 사탕 주기 <b>${n}</b></button>` : ''}<button class="sr-home">🏠 공부방으로</button></div></div>`);
       this.tell(say); this.tap('.sr-main', main[1]); this.tap('.sr-feed', () => this.feed()); this.tap('.sr-home', () => this.home());
     });
@@ -199,13 +228,13 @@ export class Study {
   meet() { const g = this.g, cur = this.state.currentSubject || 'math'; if (this.first(cur, '환상의 포켓몬을 만나러 가자.')) return; this.shut(); if (g.engine) g.meetRare(); else g.enterSubject(cur, () => g.meetRare()); }
   // 이번 주 도장 아래의 한 줄: 환상의 포켓몬이 언제 찾아오는지
   wish() {
-    const s = this.state, r = this.room, key = dayKey(), week = P.weekOf(key), rare = P.rareNow(s), need = P.STAMPS - P.weekStamps(s, key), days = week.filter((k) => k >= key && !r.stamps[k]).length, later = `다음 주에 도장 <b>${P.STAMPS}개</b>를 모으면 환상의 포켓몬이 찾아와요`;
+    const s = this.state, r = this.room, key = dayKey(), week = T.weekOf(key), rare = P.rareNow(s), need = T.goal(s, key) - P.weekStamps(s, key), days = week.filter((k) => k >= key && !r.stamps[k]).length, later = `다음 주에 도장 <b>${T.goal(s, T.shift(key, 7))}개</b>를 모으면 환상의 포켓몬이 찾아와요`;
     if (rare) return rare.on ? '환상의 포켓몬이 <b>기다리고 있어요!</b>' : `다음에 오늘의 공부를 다 하면 <b>${C.josa(C.getCreatureDef('rare', rare.id).name, '이', '가')}</b> 또 찾아와요!`;
     return (r.rare && r.rare.w === week[0]) || days < need || !days ? later : need > 0 ? `도장 <b>${need}개</b>만 더 모으면 환상의 포켓몬이 찾아와요!` : '오늘의 공부를 다 하면 환상의 포켓몬이 <b>찾아와요!</b>';
   }
   // 지금까지 만난 환상의 포켓몬
   rares() {
-    const s = this.state, n = rareKinds(s), glow = s.dexShiny || {}, text = n ? `환상의 포켓몬 *${num(n)} 마리*와 친구가 됐어! 다음에는 누가 찾아올까?` : '한 주에 도장을 *다섯 개* 모으면 환상의 포켓몬이 한 마리씩 찾아와!';
+    const s = this.state, n = rareKinds(s), glow = s.dexShiny || {}, text = n ? `환상의 포켓몬 *${num(n)} 마리*와 친구가 됐어! 다음에는 누가 찾아올까?` : `한 주에 도장을 *${num(T.goal(s, dayKey()))} 개* 모으면 환상의 포켓몬이 한 마리씩 찾아와!`;
     this.page('rares', `${this.top('✨ 환상의 포켓몬', true)}<div class="sr-in">${this.bubble(text)}<p class="sr-sum">친구가 된 포켓몬 <b>${n}</b> / ${RARES.length}</p><div class="sr-units">${RARES.map((e) => { const has = !!(s.dexCaught || {})[e.id]; return `<div class="sr-rm${has ? ' on' : ''}"><img src="${artUrl(glow[e.id] ? `${e.id}*` : e.id)}" loading="lazy" alt="${has ? e.ko : ''}" class="${has ? '' : 'dark'}"><b>${has ? `${glow[e.id] ? '✨ ' : ''}${e.ko}` : '?'}</b></div>`; }).join('')}</div></div>`);
     this.tell(text, false); this.tap('.sr-back', () => this.home());
   }
@@ -243,7 +272,7 @@ export class Study {
   // ---- 공부 하나씩 -----------------------------------------------------------
   // 오늘의 공부 한 칸을 시작한다. 이미 끝낸 칸은 그 단원으로
   go(p) {
-    const e = this.engine(p.s), t = this.taskOf(p); if (p.ok) { if (p.k === 'learn') this.unit(p.s, this.ofLesson(p.u).i); else this.unit(p.s, e.state.current); return; }
+    if (p.k === 'wrong') { this.wrongs(); return; } const e = this.engine(p.s), t = this.taskOf(p); if (p.ok) { if (p.k === 'learn') this.unit(p.s, this.ofLesson(p.u).i); else this.unit(p.s, e.state.current); return; }
     if (p.k === 'fix') this.tip({ ...p.f, s: p.s }); else if (p.k === 'learn') this.learn(p.s, p.u); else if (p.k === 'review') this.review(p.s); else if (p.k === 'gate' && e.gates().length) this.gate(p.s, t.i); else this.practice(p.s, e.state.current, p.k);
   }
   ofLesson(key) { const s = key.split(':')[0]; return COURSE[s].find((l) => l.lessons.includes(key)) || COURSE[s][0]; }
@@ -282,7 +311,8 @@ export class Study {
   // 오답 다시 풀기: 맞히면 목록에서 빠진다
   wrongs() {
     const s = this.state, list = [...(s.review || [])].slice(0, 10); if (!list.length) { const t = '틀린 문제가 하나도 없어! 정말 잘하고 있어.'; this.home(t); return; }
-    this.play({ s: null, items: list.map((q) => ({ q: { ...q, wrong: 1 } })), title: '오답 다시 풀기', solved: (q) => { s.review = (s.review || []).filter((x) => x.key !== q.key); this.g.mission.hit('review'); this.g.updateReviewBadge(); }, end: (x) => this.finish({ k: 'wrong', s: null, ...x, candy: x.right >= 3 ? 1 : 0 }) });
+    const plan = this.plan().some((p) => p.k === 'wrong' && !p.ok);      // 다 맞히면 오답이 없어지므로 먼저 본다
+    this.play({ s: null, items: list.map((q) => ({ q: { ...q, wrong: 1 } })), title: '오답 다시 풀기', solved: (q) => { s.review = (s.review || []).filter((x) => x.key !== q.key); this.g.mission.hit('review'); this.g.updateReviewBadge(); }, end: (x) => this.finish({ k: 'wrong', s: null, ...x, plan, candy: x.right >= Math.min(3, x.total) ? 1 : 0 }) });
   }
 
   // ---- 문제 풀기 ------------------------------------------------------------
@@ -332,9 +362,9 @@ export class Study {
   }
 
   // ---- 끝낸 뒤 ---------------------------------------------------------------
-  // x: { k, s, i, u, right, total, was, gate, candy 경험사탕, stars, miss, note }. 사탕을 받을 만한 공부면 배틀도 한 번 열린다(오답 다시 풀기는 빼고)
+  // x: { k, s, i, u, right, total, was, gate, candy 경험사탕, stars, miss, note }. 사탕을 받을 만한 공부면 배틀도 한 번 열린다(오답 다시 풀기는 오늘의 공부에 있을 때만: plan)
   finish(x) {
-    const g = this.g, r = this.room, s = this.state, real = x.candy && x.k !== 'wrong', quiz = this.on && real && r.quiz < P.QUIZ.max ? 1 : 0, all = this.earn(x.candy || 0, real, () => P.tick(s, x.k, x.s, x.u, x.i != null && x.s ? COURSE[x.s][x.i].id : null)), e = x.s ? this.engine(x.s) : null, ratio = x.total ? x.right / x.total : 1; r.quiz += quiz; this.save(); sfx.levelup();
+    const g = this.g, r = this.room, s = this.state, real = x.candy && (x.k !== 'wrong' || x.plan), quiz = this.on && real && r.quiz < P.QUIZ.max ? 1 : 0, all = this.earn(x.candy || 0, real, () => P.tick(s, x.k, x.s, x.u, x.i != null && x.s ? COURSE[x.s][x.i].id : null)), e = x.s ? this.engine(x.s) : null, ratio = x.total ? x.right / x.total : 1; r.quiz += quiz; this.save(); sfx.levelup();
     const l = e && x.i != null ? e.levels[x.i] : null, st = l && e.st(x.i), stars = x.stars || (ratio >= 0.85 ? 3 : ratio >= 0.6 ? 2 : 1), plan = this.plan(), left = plan.filter((p) => !p.ok), n = left[0] && all ? this.taskOf(left[0]) : null, weak = st && x.k === 'practice' ? M.weak(st, 2).slice(0, 2) : [], have = countOf(s, 'expcandy');
     const head = x.k === 'learn' ? '다 배웠어!' : x.k === 'review' ? '되짚기 끝!' : x.k === 'wrong' ? '오답 정리 끝!' : ratio >= 0.85 ? '와, 정말 잘했어!' : ratio >= 0.6 ? '잘했어!' : '끝까지 해냈어!';
     const text = x.gate ? `나무가 다 자랐어! 이제 *${l.label}*의 *우두머리*에게 도전할 수 있어!` : all === 'all' ? '오늘의 공부를 *모두* 끝냈어! 도장을 찍어 줄게. 정말 자랑스러워!' : x.k === 'learn' ? '이제 배운 것을 연습해 보면 진짜 내 것이 돼!' : x.k === 'wrong' ? (x.right === x.total ? '틀렸던 문제를 모두 맞혔어! 이제 확실히 알겠지?' : '남은 문제는 다음에 또 풀어 보자!') : ratio < 0.5 ? '조금 어려웠지? *배우기*를 한 번 더 보고 오면 훨씬 쉬워질 거야.' : weak.length ? `*${weak[0][0]}*${C.josa(weak[0][0], '을', '를').slice(weak[0][0].length)} 조금만 더 연습하면 완벽해!` : (x.miss || []).length ? `*${x.miss[0]}*${C.josa(x.miss[0], '은', '는').slice(x.miss[0].length)} 내일 한 번 더 보자. 나머지는 잘 기억하고 있어!` : '차근차근 잘하고 있어. 이대로 계속 가 보자!';
@@ -370,7 +400,7 @@ export class Study {
       const to = t.result, cur = e.state.current, l = e.levels[Math.max(to, cur)], up = to > cur; this.room.place[s] = { d: dayKey(), to }; this.save(); sfx.fanfare();
       const say = up ? `알아냈어! *${l.label}*부터 배우면 딱 좋겠어. 앞의 단원은 이미 잘 알고 있네!` : cur === 0 || to >= cur - 1 ? `알아냈어! *${e.here.label}*부터 하면 딱 좋겠어.` : `*${e.here.label}*${C.josa(e.here.label, '을', '를').slice(e.here.label.length)} 하면서, 앞에서 배운 것도 같이 되짚어 보자!`;
       this.page('end', `<div class="sr-in sr-end" style="--hue:${hue(s)}"><h1>🔍 알아냈어!</h1><p class="sr-score">${x.total}문제 중 <b>${x.right}개</b>를 맞혔어요</p><div class="sr-here"><small>${l.grade}</small><b>${esc(l.label)}</b></div>${this.bubble(say)}<button class="big sr-main">${up ? '여기서 시작하기 ▶' : '공부하러 가기 ▶'}</button><div class="sr-two">${up ? '<button class="sr-stay">지금 하던 곳에서 계속</button>' : ''}<button class="sr-home">🏠 공부방으로</button></div></div>`);
-      this.tell(say); this.tap('.sr-main', () => { if (up) { e.jump(to); this.room.plan = null; this.g.keep.drop(s); this.save(); this.g.refreshTop(); } this.unit(s, e.state.current); }); this.tap('.sr-stay', () => this.unit(s, e.state.current)); this.tap('.sr-home', () => this.home());
+      this.tell(say); this.tap('.sr-main', () => { if (up) { e.jump(to); P.replan(this.state, (x) => this.engine(x), s); this.g.keep.drop(s); this.save(); this.g.refreshTop(); } this.unit(s, e.state.current); }); this.tap('.sr-stay', () => this.unit(s, e.state.current)); this.tap('.sr-home', () => this.home());
     } }));
   }
   // 새 학년에 처음 들어서면 축하한다 → [화면에 넣을 칸, 덧붙일 말]
@@ -393,7 +423,7 @@ export class Study {
   // 배틀이 하나 끝났다: 한 번 더 싸울지 공부할지 고른다. 할 수 있는 배틀이 없으면 공부방으로
   between(fight) {
     const g = this.g, box = $('next-modal'), s = this.state, grad = g.graduating(), { left: can } = P.fights(s); if (!can && !grad) { this.open(this.rest()); return; } const lesson = !this.on && s.currentSubject !== 'random' ? P.newLesson(s, g.engine.here) : null; if (!this.on && (!lesson || this.offered === lesson)) { fight(); return; } this.offered = lesson;
-    const left = this.plan().filter((p) => !p.ok).length; $('next-body').innerHTML = `<button class="nx fight"><i>${grad ? '👑' : '⚔️'}</i><span><b>${grad ? '졸업 시험에 도전!' : '한 번 더 싸우기'}</b><small>${grad ? '전설의 포켓몬이 기다려요' : Number.isFinite(can) ? `지금 ${can}번 더 할 수 있어요` : '다음 포켓몬을 만나요'}</small></span></button><button class="nx study"><i>📚</i><span><b>공부방으로</b><small>${lesson ? `새로 배울 것이 있어요: ${esc(lessonOf(lesson).title)}` : left ? `오늘의 공부가 ${left}개 남았어요` : '오늘의 공부를 다 했어요!'}</small></span></button>`;
+    const plan = this.plan(), left = plan.filter((p) => !p.ok).length; $('next-body').innerHTML = `<button class="nx fight"><i>${grad ? '👑' : '⚔️'}</i><span><b>${grad ? '졸업 시험에 도전!' : '한 번 더 싸우기'}</b><small>${grad ? '전설의 포켓몬이 기다려요' : Number.isFinite(can) ? `지금 ${can}번 더 할 수 있어요` : '다음 포켓몬을 만나요'}</small></span></button><button class="nx study"><i>📚</i><span><b>공부방으로</b><small>${lesson ? `새로 배울 것이 있어요: ${esc(lessonOf(lesson).title)}` : left ? `오늘의 공부가 ${left}개 남았어요` : this.resting(plan) ? '오늘은 쉬는 날이에요' : '오늘의 공부를 다 했어요!'}</small></span></button>`;
     const end = (fn) => () => { sfx.tap(); box.classList.add('hidden'); fn(); }; box.querySelector('.fight').onclick = end(fight); box.querySelector('.study').onclick = end(() => this.open()); box.classList.remove('hidden');
   }
 }

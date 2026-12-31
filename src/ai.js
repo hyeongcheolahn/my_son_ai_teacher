@@ -50,7 +50,7 @@ export async function coach(state, engine) {
 }
 // 오늘 보여 줄 도움말: AI가 고른 것이 있으면 그것부터, 없으면 이 기기가 고른 것. 오늘 이미 한 것과 오늘의 공부에 든 것은 뺀다
 export function tips(state, engine, n = 1) {
-  const r = P.room(state), key = dayKey(), c = r.coach && r.coach.d === key ? r.coach : null, done = r.tips && r.tips.d === key ? r.tips.k || [] : [], inPlan = (t) => (r.plan || []).some((p) => (p.k === 'fix' && tipKey({ ...p.f, s: p.s }) === tipKey(t)) || (p.k === 'review' && t.k === 'review')), mine = advice(state, engine).filter((t) => t.w >= 50), keys = new Set(mine.map(tipKey));
+  const r = P.room(state), key = dayKey(), c = r.coach && r.coach.d === key ? r.coach : null, done = r.tips && r.tips.d === key ? r.tips.k || [] : [], inPlan = (t) => (r.plan || []).some((p) => (p.k === 'fix' && tipKey({ ...p.f, s: p.s }) === tipKey(t)) || (['review', 'wrong'].includes(p.k) && t.k === p.k)), mine = advice(state, engine).filter((t) => t.w >= 50), keys = new Set(mine.map(tipKey));
   const picked = c ? c.next.filter((t) => keys.has(tipKey(t))) : [], out = [...picked, ...mine.filter((t) => !picked.some((x) => tipKey(x) === tipKey(t)))].filter((t) => !done.includes(tipKey(t)) && !inPlan(t)); return { list: out.slice(0, n), kid: c && c.kid, parent: c && c.parent };
 }
 export function did(state, t) { const r = P.room(state), key = dayKey(); if (!r.tips || r.tips.d !== key) r.tips = { d: key, k: [] }; if (!r.tips.k.includes(tipKey(t))) r.tips.k.push(tipKey(t)); }
