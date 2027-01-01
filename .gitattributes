@@ -1,0 +1,4 @@
+# 소리와 남이 만든 부품은 줄바꿈을 바꾸지 않고 그대로 둔다
+voice/**/*.bin binary
+src/vendor/*.js -text
+src/vendor/*.mjs -text
