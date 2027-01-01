@@ -9,7 +9,6 @@ import { countOf, itemById, takeItem } from './data/items.js';
 import { itemArt, itemImg } from './data/itemart.js';
 import { fresh } from './data/moves.js';
 import { TOP_LV } from './merge.js';
-import { speakable } from './teach.js';
 import { dayKey } from './analytics.js';
 import { sfx } from './audio.js';
 import * as storage from './storage.js';
@@ -122,7 +121,7 @@ export class Care {
   // 자랐다! 반짝이고, 소식을 말풍선에 차례로 띄우고(more: 이어서 알릴 것) 읽어 준다
   cheer(text, more = []) {
     const r = $('care-yard').getBoundingClientRect(), uid = this.uid, rest = more.filter(Boolean); this.draw(); this.pose('joy'); this.say(text); rest.forEach((t, i) => setTimeout(() => { if (this.isOpen && this.uid === uid && !this.busy && this.tab === 'grow') this.say(t); }, 2400 * (i + 1))); sfx.fanfare(); for (let i = 0; i < 14; i++) setTimeout(() => { if (this.isOpen) this.puff(r.left + r.width * (0.2 + Math.random() * 0.6), r.top + r.height * (0.3 + Math.random() * 0.45), any(['✨', '⭐', '🎉', '🌟'])); }, i * 60);
-    if (this.g.study.voice()) setTimeout(() => { if (this.isOpen) this.g.speakTeach(speakable([text, ...rest].join(' '))); }, 700);
+    if (this.g.study.voice()) setTimeout(() => { if (this.isOpen) this.g.speakTeach([text, ...rest].join(' '), [text.replace(/(축하해요! ).+ 진화했어요!/, '$1포켓몬이 진화했어요!'), ...rest].join(' ')); }, 700);
   }
 
   // ---- 쓰다듬기 ----------------------------------------------------------------

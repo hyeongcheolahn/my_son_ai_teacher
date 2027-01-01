@@ -66,7 +66,7 @@ export class Boss {
       <div class="lg-strong bs-tip">${chip(d.type)} 타입에는 ${strong.map(chip).join('')} 타입이 강해요!</div>
       <h3>함께 싸울 셋 <small>눌러서 바꿔요</small></h3><div id="boss-row" class="lg-mine"></div>
       <div class="bs-rec">👑 이긴 보스 <b>${won.length}</b> / ${BOSSES.length}<span>${BOSSES.map((b) => pic(b, won.includes(b) ? '' : 'no')).join('')}</span></div>`;
-    const say = () => g.speakTeach(`${again ? `${name} 다시 나타났어! 이번엔 이길 수 있어!` : `커다란 ${name} 나타났어! 포켓몬 세 마리가 힘을 합쳐 싸우자!`} ${typeLabel(d.type)} 타입에는 ${strong.map(typeLabel).join(', ')} 타입이 강해.${s.bossTry ? '' : ' 정답을 맞히면 별이 모이고, 별 세 개가 모이면 합동 공격이 나가!'}`);
+    const say = () => g.speakTeach(`${again ? `${name} 다시 나타났어! 이번엔 이길 수 있어!` : `커다란 ${name} 나타났어! 포켓몬 세 마리가 힘을 합쳐 싸우자!`} ${typeLabel(d.type)} 타입에는 ${strong.map(typeLabel).join(', ')} 타입이 강해.${s.bossTry ? '' : ' 정답을 맞히면 별이 모이고, 별 세 개가 모이면 합동 공격이 나가!'}`, `${again ? '보스가 다시 나타났어! 이번엔 이길 수 있어!' : '커다란 보스가 나타났어! 포켓몬 세 마리가 힘을 합쳐 싸우자!'} ${typeLabel(d.type)} 타입에는 ${strong.map(typeLabel).join(', ')} 타입이 강해.${s.bossTry ? '' : ' 정답을 맞히면 별이 모이고, 별 세 개가 모이면 합동 공격이 나가!'}`);
     $('boss-say').onclick = () => { sfx.tap(); say(); }; this.row();
     box.classList.remove('hidden'); box.querySelector('.modal-box').scrollTop = 0; g.scene.say('roar'); if (!sfx.isMuted()) setTimeout(() => { if (this.then) say(); }, 1100);
   }

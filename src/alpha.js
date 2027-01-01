@@ -10,6 +10,7 @@ import { room } from './plan.js';
 import { artOf, artUrl } from './data/dex.js';
 import { ballLook } from './data/balls.js';
 import { sfx } from './audio.js';
+import { hush } from './voice.js';
 import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id), HP = 600;
@@ -47,7 +48,7 @@ export class Alpha {
     $('alpha-modal').classList.remove('hidden'); sfx.cutin(); if (!sfx.isMuted()) setTimeout(() => { if (this.then) this.say(); }, 700);
   }
   say() { this.g.speakTeach(this.text); }
-  stop() { const then = this.then; this.then = null; const m = $('alpha-modal'); if (m) m.classList.add('hidden'); try { window.speechSynthesis.cancel(); } catch { /* 소리가 없는 기기 */ } return then; }
+  stop() { const then = this.then; this.then = null; const m = $('alpha-modal'); if (m) m.classList.add('hidden'); hush(); return then; }
 
   // ---- 배틀 -----------------------------------------------------------------
   // 무대에 세울 모습: 크고 붉은 기운

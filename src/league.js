@@ -166,7 +166,7 @@ export class League {
     const g = this.g, s = this.subject, r = record(this.state, s), champ = o.kind === 'champ', gym = o.kind === 'gym', nx = r.n < STEPS ? opponent(s, r.n, r.round) : null, hall = r.hall[r.hall.length - 1];
     const title = !first ? `${josa(o.name, '을', '를')} 또 이겼다!` : champ ? `${regionOf(s)} 챔피언이 됐다!` : gym ? `${josa(o.badge, '을', '를')} 얻었다!` : `사천왕 ${josa(o.name, '을', '를')} 이겼다!`;
     const more = !first ? '' : champ ? '명예의 전당에 이름을 올렸어요!' : r.n === GYMS ? '배지 8개를 모두 모았어요! 이제 사천왕이에요!' : r.n === GYMS + ELITE ? '사천왕을 모두 이겼어요! 이제 챔피언이에요!' : gym ? `모은 배지 ${r.n} / ${GYMS}` : `사천왕 ${r.n - GYMS} / ${ELITE}`;
-    if (!sfx.isMuted()) g.speakTeach(`축하해! ${title} ${more}`);
+    if (!sfx.isMuted()) g.speakTeach(`축하해! ${title} ${!first || champ || r.n === GYMS || r.n === GYMS + ELITE ? more : gym ? `배지를 ${r.n}개 모았어요!` : `사천왕을 ${r.n - GYMS}명 이겼어요!`}`);
     this.show(`<div class="lg-prize"><i></i>${badgeImg(s, o)}</div><h2>${esc(title)}</h2>${more ? `<p class="lg-more-txt">${more}</p>` : ''}
       ${first && champ && hall ? `<div class="lg-fame big">${hall.team.map(fame).join('')}</div>` : ''}
       <p class="modal-sub">맞힌 문제 ${m.right}개${m.wrong ? ` · 틀린 문제 ${m.wrong}개` : ' · 하나도 안 틀렸어요!'}</p>

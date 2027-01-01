@@ -3,14 +3,14 @@
 import { josa } from './creatures.js';
 import { artOf, artUrl, facesRight } from './data/dex.js';
 import { dayKey } from './analytics.js';
-import { sfx, stopUrl } from './audio.js';
+import { sfx } from './audio.js';
+import { hush } from './voice.js';
 import { exitLine } from './account.js';
 import { live } from './cloud.js';
 import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id);
 const FLY = 8000;                    // 공격 하나가 끝나고도 남는 시간(ms)
-const hush = () => { try { window.speechSynthesis.cancel(); } catch {} stopUrl(); };
 
 // 아이폰/아이패드에서 '홈 화면 앱'이 아니라 브라우저 창으로 쓰는 중인지. 둘은 저장 공간이 따로다.
 export function isIOSBrowserTab() {

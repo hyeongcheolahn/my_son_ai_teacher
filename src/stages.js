@@ -6,6 +6,7 @@ import { COURSE, COURSE_SUBJECTS, lessonOf } from './course.js';
 import * as M from './mastery.js';
 import * as P from './plan.js';
 import * as AI from './ai.js';
+import { voiceCard } from './voiceview.js';
 import { renderTable } from './tableview.js';
 import { tipText } from './advice.js';
 import { SUBJECT_LABEL, dayKey } from './analytics.js';
@@ -64,8 +65,8 @@ function overview(g, note) {
       <label>하루 배틀 수<small>하루에 싸울 수 있는 횟수예요. 다 하면 다음 날 다시 할 수 있어요</small></label>${seg('max', P.FIGHTS, r.set.max)}
       <label>공부하고 싸우기<small>공부를 하나 마칠 때마다 배틀이 한 번 열리고, 오늘의 공부를 다 하면 모두 열려요. 끄면 공부하지 않아도 싸울 수 있어요</small></label>${seg('on', [[1, '켜짐'], [0, '꺼짐']], r.set.on ? 1 : 0)}
       <label>과목과 공부 양<small>요일이나 날짜마다 할 과목, 쉬는 날, 하루 공부 양을 정해요</small></label><button class="pv-go">🗓️ 시간표 정하기 ›</button>
-      <label>글 읽어 주기</label>${seg('voice', [[1, '저절로'], [0, '🔊를 누를 때만']], r.set.voice ? 1 : 0)}
-      ${AI.ready() ? `<label>AI 선생님의 하루 도움말<small>하루에 한 번 기록을 보고 골라 줘요. Claude 요금이 조금 들어요</small></label>${seg('ai', [[1, '켜짐'], [0, '꺼짐']], r.set.ai === 0 ? 0 : 1)}` : ''}</section>`;
+      ${AI.ready() ? `<label>AI 선생님의 하루 도움말<small>하루에 한 번 기록을 보고 골라 줘요. Claude 요금이 조금 들어요</small></label>${seg('ai', [[1, '켜짐'], [0, '꺼짐']], r.set.ai === 0 ? 0 : 1)}` : ''}</section>
+    <section class="pv-card"><h3>읽어 주는 목소리</h3><label>글 읽어 주기</label>${seg('voice', [[1, '저절로'], [0, '🔊를 누를 때만']], r.set.voice ? 1 : 0)}<div class="pv-voice"></div></section>`;
 }
 function setOne(g, id, v) {
   const s = g.state; P.room(s).set[id] = +v; storage.save(s); g.study.refresh();
@@ -79,7 +80,7 @@ export function renderStages(g, subject, note = '') {
   if (subject === 'table') { renderTable(g, wrap.lastElementChild); return; }
   if (!subject) {
     const days = week(s); on('.pv-bars button', (b) => { wrap.querySelectorAll('.pv-bars button').forEach((x) => x.classList.toggle('on', x === b)); wrap.querySelector('.pv-line').innerHTML = dayLine(days[+b.dataset.i]); });
-    on('.pv-seg button', (b) => { const box = $('parent-modal').querySelector('.modal-box'), y = box.scrollTop; setOne(g, b.parentNode.dataset.set, b.dataset.v); renderStages(g, ''); box.scrollTop = y; }); return;
+    on('.pv-seg button', (b) => { const box = $('parent-modal').querySelector('.modal-box'), y = box.scrollTop; setOne(g, b.parentNode.dataset.set, b.dataset.v); renderStages(g, ''); box.scrollTop = y; }); voiceCard(wrap.querySelector('.pv-voice'), g); return;
   }
   const rows = stageRows(s, subject), name = g.kidName(); on('.st-pick', (b) => openPick(g, subject, +b.dataset.i, rows[+b.dataset.i], b.closest('.skill-row'), name));
 }

@@ -31,11 +31,12 @@ import { TIRED } from './data/boss.js';
 import { POWER, Power } from './power.js';
 import { artOf, artStyle, artUrl, restyleImages, setArtStyle, spareUrl } from './data/dex.js';
 import { SHINY_CATCH, SHINY_TURNS, rollShiny } from './data/shiny.js';
-import { sfx, playUrl, stopUrl } from './audio.js';
+import { sfx } from './audio.js';
 import { requestMotionPermission } from './motion.js';
 import { bankOptions } from './bankq.js';
 import { unitOptions } from './unitkit.js';
-import { speak, speakSupported, speakFriendly } from './tts.js';
+import { phoneWake } from './tts.js';
+import * as voice from './voice.js';
 import { buildAnalysis, buildReportText, dayKey } from './analytics.js';
 import { explainQuestion, hintQuestion, speakable } from './teach.js';
 import { ACHIEVEMENTS, checkAchievements, achievementProgress } from './achievements.js';
@@ -134,7 +135,7 @@ export class Game {
     const on = (id, handler) => { const el = $(id); if (el) el.onclick = handler; };
     on('start-btn', () => {
       sfx.unlock(); requestMotionPermission();
-      try { if (speakSupported()) window.speechSynthesis.speak(new SpeechSynthesisUtterance(' ')); } catch {} // iOS 음성 잠금 해제
+      phoneWake(); voice.open();      // 읽어 주는 목소리 깨우기
       this.study.open();
     });
     on('catch-btn', () => this.throwBall());
@@ -546,15 +547,16 @@ export class Game {
     const sp = this.questionSpeak(q);
     qEl.innerHTML = qText(q) + (sp ? ' <button class="speak-btn" title="읽어주기">🔊</button>' : '');
     if (sp) {
-      qEl.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); speak(sp.text, sp.lang); };
-      if (sp.auto) setTimeout(() => { if (!this.exit.isOpen) speak(sp.text, sp.lang); }, 280);
+      qEl.querySelector('.speak-btn').onclick = (e) => { e.stopPropagation(); this.heard = performance.now(); voice.say(sp.text, sp.lang); };
+      if (sp.auto) setTimeout(() => { if (!this.exit.isOpen) voice.say(sp.text, sp.lang); }, 280);
+      else voice.warm([[sp.text, sp.lang]], !!this.heard && performance.now() - this.heard < 6e5);      // 🔊를 누르면 바로 들리게(요즘 눌러서 듣는 아이면 만들어 두기까지)
     }
   }
 
   // 무엇을 읽어줄지 결정: 영어 단어가 있으면 그 단어(영어 발음), 따라쓰기는 글자, 그 외엔 문제 전체
   questionSpeak(q) {
-    if (!speakSupported()) return null;
-    if (q.say) return q.say;
+    if (!voice.canSpeak()) return null;
+    if (q.say) return q.say.lang === 'en-US' ? q.say : { ...q.say, text: speakable(q.say.text) };
     if (q.kind === 'trace') return { text: q.glyph, lang: /[A-Za-z]/.test(q.glyph) ? 'en-US' : 'ko-KR', auto: true };
     const m = String(q.text).match(/'([A-Za-z][A-Za-z .'-]*)'/);
     if (m) return { text: m[1], lang: 'en-US', auto: true };
@@ -573,7 +575,7 @@ export class Game {
     this.ask();
     storage.saveLocal(this.state);      // 여기까지 저장(keep.js) → 지금 닫아도 이 문제부터 이어진다
   }
-  ears() { bankOptions.listen = unitOptions.listen = speakSupported() && !sfx.isMuted(); }      // 듣기 문제는 들을 수 있을 때만
+  ears() { bankOptions.listen = unitOptions.listen = voice.canSpeak() && !sfx.isMuted(); }      // 듣기 문제는 들을 수 있을 때만
   // this.q를 문제창에 낸다(보통 문제는 nextQuestion, 센 기술 도전 문제는 power.js에서)
   ask() {
     this.hud.show('quiz');
@@ -673,19 +675,8 @@ export class Game {
     this._openTeach(title, body, btn, onDone, q, this.lastWrong, ex.speak, !reveal);
   }
 
-  // 읽어주기: NAS에 자연스러운 음성(ElevenLabs)이 있으면 그걸로, 없으면 브라우저 음성으로.
-  speakTeach(text) {
-    if (!text) return;
-    try { window.speechSynthesis.cancel(); } catch {}
-    stopUrl();
-    if (storage.syncOn() && storage.caps().tts !== false) {
-      storage.ttsAudioUrl(text)
-        .then((url) => { if (url) playUrl(url); else speakFriendly(text); })
-        .catch(() => speakFriendly(text));
-    } else {
-      speakFriendly(text);
-    }
-  }
+  // 읽어 주기. alt: 아이 이름을 뺀 같은 말(미리 만들어 둔 목소리에는 이름이 없다)
+  speakTeach(text, alt = '') { if (text) voice.say(speakable(text), 'ko-KR', alt && speakable(alt)); }
 
   // 🤖 AI 선생님: NAS의 Claude가 이 문제를 아이 눈높이로 더 자세히 설명
   askAiTutor(q, studentAnswer, hint) {
@@ -726,7 +717,7 @@ export class Game {
       }
     }
     btn.textContent = btnLabel;
-    btn.onclick = () => { sfx.tap(); try { window.speechSynthesis.cancel(); } catch {} stopUrl(); modal.classList.add('hidden'); if (onDone) onDone(); };
+    btn.onclick = () => { sfx.tap(); voice.hush(); modal.classList.add('hidden'); if (onDone) onDone(); };
     modal.classList.remove('hidden');
     if (this._teachSpeak && !sfx.isMuted()) setTimeout(() => this.speakTeach(this._teachSpeak), 240);
   }

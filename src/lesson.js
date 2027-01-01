@@ -11,7 +11,7 @@ const PRAISE = ['맞아! 잘했어!', '바로 그거야!', '와, 정말 잘하�
 const mk = (tag, cls = '', html = '') => { const e = document.createElement(tag); if (cls) e.className = cls; e.innerHTML = html; return e; };
 export const cols = (list) => (Math.max(...list.map((c) => textW(c, 0.55))) > 9 ? 1 : 2);
 
-// opt: { art 함께하는 포켓몬 그림, sfx, speak(글, 말), hush(), voice() 자동으로 읽을지, from 이어서 할 곳, step(번호), fast 시험용, rng }
+// opt: { art 함께하는 포켓몬 그림, sfx, speak(글, 말), hush(), voice() 자동으로 읽을지, from 이어서 할 곳, step(번호), warm(글들) 읽을 소리 미리 받기, fast 시험용, rng }
 //   → Promise<{ done, at, right: 바로 맞힌 확인 문제 수, total: 확인 문제 수 }>
 export function playLesson(host, L, opt = {}) {
   const steps = L.steps, total = steps.filter((s) => s.ask).length, seen = new Set(), rng = opt.rng || Math.random, sfx = (k) => { try { if (opt.sfx && opt.sfx[k]) opt.sfx[k](); } catch { /* 소리는 없어도 된다 */ } };
@@ -49,7 +49,7 @@ export function playLesson(host, L, opt = {}) {
     }
     next.onclick = () => { if (next.disabled) return; sfx('tap'); if (i >= steps.length) return end({ done: true, at: 0 }); if (i === steps.length - 1) notes(); else show(i + 1); };
     back.onclick = () => { if (i > 0) { sfx('tap'); show(Math.min(i, steps.length) - 1); } }; $('.ls-x').onclick = () => { sfx('tap'); end({ done: false }); }; $('.ls-hear').onclick = () => { sfx('tap'); clearTimeout(timer); opt.speak(speakable(said)); };
-    vo.onclick = () => { if (opt.setVoice) opt.setVoice(!opt.voice()); voice(); quiet(); if (opt.voice()) opt.speak(speakable(said)); }; voice(); show(i);
+    vo.onclick = () => { if (opt.setVoice) opt.setVoice(!opt.voice()); voice(); quiet(); if (opt.voice()) opt.speak(speakable(said)); }; voice(); show(i); if (opt.warm) opt.warm([...steps.flatMap((s) => [s.ask || s.say, s.ok, s.h, s.x]), ...L.note].filter(Boolean).map((t) => speakable(t)));
     root._t = { step: () => i, tool: () => tool, steps, next };      // 시험용
   });
 }

@@ -10,12 +10,12 @@ import { FIND } from './data/items.js';
 import { talk } from './lesson.js';
 import { speakable } from './teach.js';
 import { textW } from './viz.js';
-import { sfx, stopUrl } from './audio.js';
+import { sfx } from './audio.js';
+import { hush } from './voice.js';
 import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id), any = (l) => l[Math.floor(Math.random() * l.length)], sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
 const mix = (l) => { const a = [...l]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
-const hush = () => { try { window.speechSynthesis.cancel(); } catch { /* 소리가 없는 기기 */ } stopUrl(); };
 const CHANCE = 0.2, ROUND = 5, XP = [0, 1, 3], STEP = [-4, -1, 5], SEEN = 60, HUE = ['#257de0', '#f47230', '#00a884', '#a24ce2'];      // XP·STEP: [못 맞힘, 다시 해서 맞힘, 한 번에 맞힘]
 const WHITE = ['fighting', 'poison', 'dragon', 'dark'];      // 짙은 색이라 흰 글씨가 잘 보이는 타입
 const YAY = ['딩동댕! 정답이에요!', '맞았어요! 대단해요!', '정답! 포켓몬 박사님이네요!', '와, 바로 알아봤네요!'];
@@ -138,7 +138,7 @@ export class PokeQuiz {
     b.dataset.cap = q.ui === 'swap' ? 400 : q.ui === 'link' ? 150 : s.small ? (q.ox ? 230 : 140) : q.cells[0] && !q.cells[0].d && !s.grid ? 250 : 186;
     let miss = 0, aided = false, over = false, lids = s.max || 0, sel = null;
     // 말은 짧게: 물음 → 이야기 → (글로 된 보기). 글자를 읽는 것이 문제인 종류는 보기를 읽어 주지 않는다
-    const opts = q.ui === 'pick' && !q.ox && !['cho', 'count9'].includes(q.k) && q.cells.every((c) => c.t || c.ty) ? (q.cols === 1 ? q.cells.map((c, i) => `${i + 1}번, ${c.t}`).join(' ') : `보기는 ${q.cells.map((c) => c.t || typeLabel(c.ty)).join(', ')}.`) : ''; const asked = speakable([q.text, q.sub, ...(q.list || []), opts].filter(Boolean).join(' ').replace('⭕', '동그라미').replace('❌', '엑스')); let spoken = asked;
+    const opts = q.ui === 'pick' && !q.ox && !['cho', 'count9'].includes(q.k) && q.cells.every((c) => c.t || c.ty) ? (q.cols === 1 ? q.cells.map((c, i) => `‖${i + 1}번‖${c.t}`).join('') : `‖보기는‖${q.cells.map((c) => c.t || typeLabel(c.ty)).join('‖')}`) : ''; const asked = speakable([q.text, q.sub, ...(q.list || []), opts].filter(Boolean).join(' ').replace('⭕', '동그라미').replace('❌', '엑스')); let spoken = asked;
     const say = () => this.say(spoken); this.tap('.pq-say', say); if (this.voice()) setTimeout(() => { if (live() && !over) say(); }, 350);
     const note = (cls, title, text, gift = '') => { const n = el('.pq-note'), mon = this.g.study.mon; n.className = `pq-note ${cls}`; n.innerHTML = `${cls === 'tip' && mon ? `<img src="${mon}" alt="">` : ''}<div>${title ? `<b>${title}${gift}</b>` : ''}<p>${talk(text)}</p></div>`; this.fit(); const now = `${title} ${speakable(text)}`.trim(); spoken = over ? now : `${asked} ${now}`; if (this.voice()) setTimeout(() => { if (live()) this.say(now); }, 250); };      // 🔊를 다시 누르면 물음부터, 답한 뒤에는 풀이를
     const badge = (list, kind) => { const v = list.map((x) => badgeOf(kind, +x.dataset.d).v || 0), top = Math.max(...v); list.forEach((x, i) => { const y = badgeOf(kind, +x.dataset.d); if (!y || x.querySelector('.pq-bd')) return; x.insertAdjacentHTML('beforeend', `${y.types || y.t ? `<span class="pq-bd">${y.types ? chips(+x.dataset.d) : `<em>${y.t}</em>`}</span>` : ''}${v[i] ? `<i class="pq-bar" style="width:${Math.max(4, Math.round((v[i] / top) * 100))}%"></i>` : ''}`); }); };

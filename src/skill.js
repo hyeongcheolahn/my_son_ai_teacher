@@ -4,7 +4,7 @@
 import * as C from './creatures.js';
 import { artOf, artUrl } from './data/dex.js';
 import { fresh, kit, nextMoves, rankOf } from './data/moves.js';
-import { speak, speakSupported } from './tts.js';
+import { say } from './voice.js';
 import { sfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -50,7 +50,7 @@ export class Skill {
     const el = $('learn-card'); if (!el) return; const name = c.d.name.replace(' 💎', ''), top = c.atk || c.fin, row = (ic, t, a, b) => `<p>${ic} ${t} ${a && a.name !== b.name ? `<s>${a.name}</s> ➜ ` : ''}<b>${b.name}</b></p>`;
     el.style.setProperty('--c', C.typeColor(c.d.type)); el.innerHTML = `<img src="${artUrl(artOf(c.d))}" alt="" /><div><h3>${C.josa(name, '은', '는')} <b>${top.name}</b>${C.josa(top.name, '을', '를').slice(top.name.length)} 배웠다!</h3>${c.atk ? row('⚔️', '공격', c.more ? null : c.a0, c.atk) : ''}${c.fin ? row('🔥', '필살기', c.f0, c.fin) : ''}</div>`;
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(this.stop); this.stop = setTimeout(() => el.classList.remove('on'), SHOW - 80);
-    sfx.cue('learn'); if (speakSupported() && !sfx.isMuted()) setTimeout(() => speak(`${C.josa(name, '은', '는')} ${C.josa(top.name, '을', '를')} 배웠다!`, 'ko-KR'), 420);
+    sfx.cue('learn'); if (!sfx.isMuted()) setTimeout(() => say(`${C.josa(name, '은', '는')} ${C.josa(top.name, '을', '를')} 배웠다!`, 'ko-KR', `새 기술 ${C.josa(top.name, '을', '를')} 배웠어요!`), 420);
   }
 
   // 변신 단추에 붙일 말: 변신하면 배우는 기술
