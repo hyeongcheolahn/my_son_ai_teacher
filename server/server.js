@@ -1,12 +1,15 @@
 // 수학 포켓 배틀 — NAS용 학습 서버 (의존성 0, Node 18+ 내장 기능만 사용). 이 파일 하나만 있으면 된다.
-// 하는 일: (1) 아이디·비밀번호 로그인 (2) 계정마다 아이들의 기록 보관 → 어느 기기에서 열어도 이어서 하기
+// 하는 일: (1) 아이디·비밀번호 로그인: 처음 만든 계정이 관리자, 다른 사람은 신청하고 관리자가 승인
+//          (2) 계정마다 아이들의 기록 보관 → 어느 기기에서 열어도 이어서 하기
 //          (3) Claude로 약한 유형의 새 문제·오늘의 조언·문제 설명·학습 리포트 (4) 자연스러운 음성
 //
 // 실행:  node server.js
-// 처음 켜면 DATA_DIR 안에 signup-code.txt(가입 코드 8자리)를 만든다. 앱에서 계정을 만들 때 한 번 적는 숫자다.
+// 처음 켜면 DATA_DIR 안에 signup-code.txt(가입 코드 8자리)를 만든다. 첫 계정(관리자)을 만들 때와 관리자가 비밀번호를 잊었을 때 적는 숫자다.
 // 설정(모두 선택). 환경변수나 server.js 옆의 keys.json 에 적는다:
 //   PORT               (기본 8787)
 //   DATA_DIR           (기본 ./data, 저장 파일 위치)
+//   SIGNUP_CODE        (가입 코드를 직접 정하기. 숫자 6자리 이상. 비우면 위의 파일에 저절로 만든다)
+//   AUTO_UPDATE        (off로 적으면 새 판을 스스로 받지 않는다. 기본은 하루에 네 번 새 판이 있는지 보고, 잘 켜지는 것을 확인한 다음 바꾼다)
 //   ANTHROPIC_API_KEY  (AI 선생님용 Claude API 키)
 //   MODEL              (기본 claude-opus-4-8; 저렴하게 하려면 claude-haiku-5-5)
 //   AI_DAY             (한 계정이 하루에 쓸 수 있는 AI 점수, 기본 100. 문제 만들기 8, 조언·리포트 3, 설명 1)
@@ -19,8 +22,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const { Worker, isMainThread, parentPort } = require('worker_threads');
 
-const V = 2;                       // 앱이 '로그인할 수 있는 서버인지' 알아보는 번호
+const V = 3, BUILD = 1;            // V: 앱이 '무엇을 할 수 있는 서버인지' 알아보는 번호(2 로그인, 3 신청과 승인). BUILD: 이 파일을 고칠 때마다 1씩 올린다(NAS에서 도는 서버가 새 판인지 알아보는 번호)
 
 // 키 설정은 두 가지 방법 중 아무거나:
 //  (1) 컨테이너 환경변수, 또는
@@ -39,6 +43,10 @@ const cfg = (k, d) => process.env[k] || KEYS[k] || d; // 환경변수 우선, �
 const PORT = cfg('PORT', 8787);
 const DATA_DIR = cfg('DATA_DIR', path.join(__dirname, 'data'));
 const APP_TOKEN = cfg('APP_TOKEN', '');
+const MY_CODE = String(cfg('SIGNUP_CODE', '')).replace(/\D/g, '');
+const AUTO_UPDATE = !/^(off|no|false|0)$/i.test(String(cfg('AUTO_UPDATE', 'on')).trim());
+const UPDATE_URL = cfg('UPDATE_URL', 'https://raw.githubusercontent.com/hyeongcheolahn/my_son_ai_teacher/main/server/server.js https://hyeongcheolahn.github.io/my_son_ai_teacher/server/server.js');      // 차례로 해 본다
+const UPDATE_HOURS = Number(cfg('UPDATE_HOURS', 6)) || 6;
 const API_KEY = cfg('ANTHROPIC_API_KEY', '');
 const MODEL = cfg('MODEL', 'claude-opus-4-8');
 const AI_DAY = Math.max(0, parseInt(cfg('AI_DAY', '100'), 10) || 0);
@@ -125,39 +133,59 @@ const HOME = /^(::1$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|f[cd]|fe80:
 // 누가 보냈는지(비밀번호를 마구 넣어 보는 것을 막을 때만 쓴다). 역방향 프록시를 거쳤으면 프록시가 적어 준 주소
 function ipOf(req) {
   const ip = String(req.socket.remoteAddress || '').replace(/^::ffff:/, ''); if (!HOME.test(ip)) return ip;
-  return String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop() || ip).trim().slice(0, 60) || ip;
+  return String(String(req.headers['x-forwarded-for'] || '').split(',').pop() || req.headers['x-real-ip'] || ip).trim().slice(0, 60) || ip;      // 맨 뒤의 것만 우리 프록시가 적은 것이다(앞의 것은 보낸 사람이 꾸밀 수 있다)
 }
 
 // ---- 마구 넣어 보기 막기 -------------------------------------------------------
 // 열쇠말마다 틀린 때를 적어 두고, 정한 시간 안에 너무 많이 틀리면 잠깐 막는다. 규칙: [열쇠말, 허용 횟수, 시간]
 const misses = new Map();
-function attempt(rules) {
+function attempt(rules, what = '너무 여러 번 틀렸어요.') {
   const now = Date.now(), old = (k, span) => (misses.get(k) || []).filter((t) => now - t < span); let wait = 0;
   for (const [k, max, span] of rules) { const l = old(k, span); if (l.length >= max) wait = Math.max(wait, l[l.length - max] + span - now); }
-  if (wait > 0) throw new Fail(429, `너무 여러 번 틀렸어요. ${Math.ceil(wait / MIN)}분 뒤에 다시 해 주세요.`, { why: 'wait', wait });
+  if (wait > 0) throw new Fail(429, `${what} ${Math.ceil(wait / MIN)}분 뒤에 다시 해 주세요.`, { why: 'wait', wait });
   if (misses.size > 4000) for (const [k, l] of misses) if (now - l[l.length - 1] > HOUR) misses.delete(k);
   for (const [k, max, span] of rules) misses.set(k, [...old(k, span), now].slice(-max));        // 먼저 틀린 것으로 적는다 → 한꺼번에 여러 개를 보내도 막힌다
   return () => { for (const [k] of rules) { const l = misses.get(k), i = l ? l.indexOf(now) : -1; if (i >= 0) l.splice(i, 1); if (l && !l.length) misses.delete(k); } };       // 맞았으면 부른다
 }
 
 // ---- 계정 -------------------------------------------------------------------
-// accounts.json = { list: [{ uid 폴더 이름, id 아이디, name 적은 그대로, salt, hash, made, keys: [{ h 로그인 열쇠의 해시, dev, at, seen }] }] }
+// accounts.json = { list: [{ uid 폴더 이름, id 아이디, name 적은 그대로, salt, hash, made, own 관리자, note 신청할 때의 한마디, keys: [{ h 로그인 열쇠의 해시, dev, at, seen }] }],
+//                   asks: 승인을 기다리는 신청(계정과 같은 모양 + at). 승인하면 그대로 list로 옮긴다 → 기다리던 기기는 쥐고 있던 열쇠로 바로 로그인된다
+//                   nos:  거절한 신청의 열쇠 [{ h, at }](그 기기에 거절됐다고 알려 주려고 한 달 동안만) }
+// 처음 만든 계정이 관리자다. 가입 코드로 만들면 바로, 코드 없이 신청하면 관리자가 승인한 다음부터 쓸 수 있다.
 // 비밀번호와 로그인 열쇠는 그대로 적지 않고 되돌릴 수 없는 값만 적는다.
-const BOOK = fileFor('accounts.json'), CODE = fileFor('signup-code.txt');
+const BOOK = fileFor('accounts.json'), TWIN = fileFor('accounts.copy.json'), DAILY = fileFor('backup'), CODE = fileFor('signup-code.txt');
+const MONTH = 30 * DAY, MAX_ASKS = 20;
+const goodBook = (b) => !!b && Array.isArray(b.list);
 let book = null;
 function accounts() {
-  if (!book) { const b = needJson(BOOK, { list: [] }); if (!b || !Array.isArray(b.list)) throw new Error('accounts.json을 읽을 수 없어요'); book = b; }
+  if (!book) {
+    let b = null, broken = null; try { b = needJson(BOOK, null); if (b && !goodBook(b)) throw new Error('모양이 이상함'); } catch (e) { b = null; broken = e; }
+    if (!b) {      // 파일이 없어졌거나 깨졌다 → 똑같이 적어 둔 사본으로. 사본도 없으면, 깨진 파일은 건드리지 않고 멈춘다
+      const c = readJson(TWIN, null); if (goodBook(c) && c.list.length) { if (broken) fs.renameSync(BOOK, `${BOOK}.broken-${Date.now()}`); writeJson(BOOK, c, 0o600); b = c; console.log(`[계정] 계정 파일을 ${broken ? '읽을 수 없어서' : '찾을 수 없어서'} 사본으로 되살렸어요(계정 ${c.list.length}개).`); } else if (broken) throw new Error('accounts.json을 읽을 수 없어요');
+    }
+    b = b || { list: [] }; b.asks = Array.isArray(b.asks) ? b.asks : []; b.nos = Array.isArray(b.nos) ? b.nos : []; if (b.list.length && !b.list.some((a) => a.own)) b.list[0].own = true;      // 2판에서 만든 계정들: 가장 먼저 만든 사람이 관리자
+    book = b;
+  }
   return book.list;
 }
-const saveBook = () => writeJson(BOOK, book, 0o600);
+const asks = () => { accounts(); const from = Date.now() - MONTH; if (book.asks.some((a) => a.at < from)) book.asks = book.asks.filter((a) => a.at >= from); return book.asks; };
+// 적을 때마다 똑같은 사본을 하나 더 두고, 그날 처음 바꾸기 전의 것은 backup 폴더에 두 주 동안 남긴다
+function saveBook() {
+  const text = JSON.stringify(book), day = path.join(DAILY, `accounts-${dayOf(Date.now())}.json`);
+  try { if (fs.existsSync(BOOK) && !fs.existsSync(day)) { fs.mkdirSync(DAILY, { recursive: true }); writeFile(day, fs.readFileSync(BOOK), 0o600); for (const f of fs.readdirSync(DAILY).filter((x) => /^accounts-\d{4}-\d\d-\d\d\.json$/.test(x)).sort().slice(0, -14)) fs.unlinkSync(path.join(DAILY, f)); } } catch (e) { console.log('[계정] 하루치 사본을 남기지 못했어요:', e.message); }
+  try { writeFile(BOOK, text, 0o600); } catch (e) { book = null; throw e; }      // 못 적었으면 바꾼 것도 없던 일로(다음에 파일을 다시 읽는다)
+  try { writeFile(TWIN, text, 0o600); } catch { /* 사본은 다음에 */ }
+}
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 const sameText = (a, b) => crypto.timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 const digits = (s) => String(s || '').replace(/\D/g, '');
-// 가입 코드: NAS에 들어갈 수 있는 사람만 아는 숫자. 계정을 만들 때와 비밀번호를 잊었을 때 쓴다. 파일을 고치면 바로 바뀐다
+const codeText = (t) => (t.length === 8 ? `${t.slice(0, 4)}-${t.slice(4)}` : t);
+// 가입 코드: NAS에 들어갈 수 있는 사람만 아는 숫자. 첫 계정(관리자)을 만들 때와 비밀번호를 잊었을 때 쓴다. 설정(SIGNUP_CODE)에 적었으면 그것을, 아니면 파일의 것을 쓴다(파일을 고치면 바로 바뀐다)
 function signupCode() {
   let t = ''; try { t = digits(fs.readFileSync(CODE, 'utf8')); } catch {}
-  if (t.length >= 6) return t;
-  t = String(crypto.randomInt(0, 1e8)).padStart(8, '0'); writeFile(CODE, `${t.slice(0, 4)}-${t.slice(4)}\n`); return t;
+  const want = MY_CODE.length >= 6 ? MY_CODE : t.length >= 6 ? t : String(crypto.randomInt(0, 1e8)).padStart(8, '0');
+  if (want !== t) try { writeFile(CODE, codeText(want) + '\n', 0o600); } catch (e) { if (want !== MY_CODE) throw e; } return want;
 }
 const normId = (s) => String(s || '').normalize('NFC').trim().toLowerCase();
 const goodId = (s) => { const id = normId(s); if (!/^[\p{L}\p{N}_.-]{2,20}$/u.test(id)) throw new Fail(400, '아이디는 2~20자의 글자와 숫자로 정해 주세요.', { why: 'id' }); return id; };
@@ -171,34 +199,82 @@ function hashPw(pw, salt) {
     if (hashing < 2) run(); else if (line.length < 20) line.push(run); else no(new Fail(429, '지금 바빠요. 잠시 뒤에 다시 해 주세요.', { why: 'wait' }));
   });
 }
+const newHash = async (pw) => { const salt = crypto.randomBytes(16).toString('hex'); return { salt, hash: await hashPw(pw, salt) }; };
 function giveKey(a, dev) {
   const token = crypto.randomBytes(32).toString('base64url'), now = Date.now();
   a.keys = [...a.keys.filter((k) => now - k.seen < 400 * DAY).slice(-29), { h: sha(token), dev: String(dev || '').slice(0, 40), at: now, seen: now }]; return token;
 }
+const keyOf = (req) => { const t = req.headers['x-app-token']; return t && String(t).length >= 40 ? sha(t) : ''; };
 function who(req) {
-  const t = req.headers['x-app-token']; if (!t || String(t).length < 40) return null; const h = sha(t);
+  const h = keyOf(req); if (!h) return null;
   for (const a of accounts()) { const k = a.keys.find((x) => x.h === h); if (k) { if (Date.now() - k.seen > DAY) { k.seen = Date.now(); saveBook(); } return { a, k }; } } return null;
 }
 const codeRules = (req) => [['코드|' + ipOf(req), 8, 10 * MIN], ['코드', 40, HOUR]];
 function checkCode(req, b) { const ok = attempt(codeRules(req)); if (!sameText(digits(b.code), signupCode())) throw new Fail(403, '가입 코드가 달라요.', { why: 'code' }); ok(); }
 async function signup(req, b) {
-  checkCode(req, b); const id = goodId(b.id), pw = goodPw(b.pw), taken = () => { if (accounts().some((x) => x.id === id)) throw new Fail(409, '이미 있는 아이디예요. 로그인해 주세요.', { why: 'taken' }); };
-  taken(); const salt = crypto.randomBytes(16).toString('hex'), hash = await hashPw(pw, salt); taken();
-  const first = !accounts().length, a = { uid: 'a' + crypto.randomBytes(6).toString('hex'), id, name: String(b.id).normalize('NFC').trim(), salt, hash, made: Date.now(), keys: [] };
-  const found = first ? adopt(a.uid) : []; accounts().push(a); const token = giveKey(a, b.dev); saveBook();
-  console.log(`[계정] 새 계정: ${a.name}${found.length ? ` · 예전 기록 ${found.length}개를 옮겨 담음` : ''}`); return { token, uid: a.uid, id: a.name, found };
+  const byCode = !!digits(b.code); if (!byCode && !accounts().length) throw new Fail(403, '처음 만드는 계정이 관리자가 돼요. 가입 코드를 적어 주세요.', { why: 'code' });
+  if (byCode) checkCode(req, b); else attempt([['신청|' + ipOf(req), 12, HOUR], ['신청', 60, HOUR]], '신청이 너무 많아요.');      // 신청은 틀린 것이 없어도 센다
+  const id = goodId(b.id), pw = goodPw(b.pw), name = String(b.id).normalize('NFC').trim(), now = Date.now(), made = (own) => ({ uid: 'a' + crypto.randomBytes(6).toString('hex'), id, name, ...own, keys: [] });
+  const taken = () => { if (accounts().some((x) => x.id === id)) throw new Fail(409, '이미 있는 아이디예요. 로그인해 주세요.', { why: 'taken' }); }; taken();
+  if (!byCode) {
+    const mine = asks().find((x) => x.id === id); if (mine) { if (!sameText(await hashPw(pw, mine.salt), mine.hash)) throw new Fail(409, '누가 먼저 신청한 아이디예요. 다른 아이디로 해 주세요.', { why: 'taken' }); const ask = giveKey(mine, b.dev); saveBook(); return { ask, id: mine.name }; }      // 같은 사람이 다시 신청했다 → 기다리던 신청을 이어서
+    const full = () => { if (asks().length >= MAX_ASKS) throw new Fail(429, '승인을 기다리는 신청이 너무 많아요. 관리자에게 알려 주세요.', { why: 'full' }); }; full();
+    const h = await newHash(pw); full(); taken(); if (asks().some((x) => x.id === id)) throw new Fail(409, '누가 먼저 신청한 아이디예요. 다른 아이디로 해 주세요.', { why: 'taken' });
+    const a = made({ ...h, at: now, note: String(b.note || '').normalize('NFC').replace(/[\u0000-\u001f<>]/g, ' ').trim().slice(0, 40) }), ask = giveKey(a, b.dev); book.asks.push(a); saveBook(); console.log(`[신청] ${a.name}${a.note ? ` (${a.note})` : ''} · 관리자의 승인을 기다립니다`); return { ask, id: a.name };
+  }
+  const h = await newHash(pw); taken(); const first = !accounts().length, a = made({ ...h, made: now, ...(first ? { own: true } : {}) }), found = first ? adopt(a.uid) : []; book.asks = asks().filter((x) => x.id !== id); accounts().push(a); const token = giveKey(a, b.dev); saveBook();
+  console.log(`[계정] 새 계정: ${a.name}${first ? '(관리자)' : ''}${found.length ? ` · 예전 기록 ${found.length}개를 옮겨 담음` : ''}`); return { token, uid: a.uid, id: a.name, own: first, found };
 }
 async function login(req, b) {
   const id = normId(b.id).slice(0, 40), ip = ipOf(req), ok = attempt([[`${ip}|${id}`, 8, 10 * MIN], ['id|' + id, 40, HOUR], ['ip|' + ip, 40, HOUR]]);
-  const a = accounts().find((x) => x.id === id), h = await hashPw(plainPw(b.pw), a ? a.salt : 'nobody');
-  if (!a || !sameText(h, a.hash)) throw new Fail(401, '아이디나 비밀번호가 달라요.', { why: 'pw' });
-  ok(); const token = giveKey(a, b.dev); saveBook(); console.log(`[로그인] ${a.name} · ${String(b.dev || '').slice(0, 40)}`); return { token, uid: a.uid, id: a.name };
+  const a = accounts().find((x) => x.id === id) || asks().find((x) => x.id === id), h = await hashPw(plainPw(b.pw), a ? a.salt : 'nobody');
+  if (!a || !sameText(h, a.hash)) throw new Fail(401, '아이디나 비밀번호가 달라요.', { why: 'pw' }); ok();
+  if (asks().includes(a)) { const ask = giveKey(a, b.dev); saveBook(); throw new Fail(403, '아직 승인을 기다리고 있어요. 관리자가 승인하면 로그인할 수 있어요.', { why: 'ask', ask, id: a.name }); }
+  const token = giveKey(a, b.dev); saveBook(); console.log(`[로그인] ${a.name} · ${String(b.dev || '').slice(0, 40)}`); return { token, uid: a.uid, id: a.name, own: !!a.own };
 }
-// 비밀번호를 잊었거나 바꿀 때: 가입 코드로 새로 정한다. 다른 기기의 로그인은 모두 풀린다
+// 비밀번호를 잊었을 때: 가입 코드로 새로 정한다. 다른 기기의 로그인은 모두 풀린다
 async function newPw(req, b) {
   checkCode(req, b); const id = goodId(b.id), pw = goodPw(b.pw), a = accounts().find((x) => x.id === id); if (!a) throw new Fail(404, '그런 아이디가 없어요.', { why: 'id' });
-  const salt = crypto.randomBytes(16).toString('hex'), hash = await hashPw(pw, salt); Object.assign(a, { salt, hash, keys: [] }); const token = giveKey(a, b.dev); saveBook(); return { token, uid: a.uid, id: a.name };
+  Object.assign(a, await newHash(pw), { keys: [] }); const token = giveKey(a, b.dev); saveBook(); return { token, uid: a.uid, id: a.name, own: !!a.own };
 }
+// 신청하고 기다리는 기기가 묻는다
+function waiting(req) {
+  const me = who(req); if (me) return { state: 'ok', uid: me.a.uid, id: me.a.name, own: !!me.a.own }; const h = keyOf(req), a = asks().find((x) => x.keys.some((k) => k.h === h));
+  return a ? { state: 'wait', id: a.name, at: a.at } : { state: book.nos.some((x) => x.h === h) ? 'no' : 'gone' };
+}
+function stopAsk(req) { const h = keyOf(req), n = asks().length; book.asks = book.asks.filter((x) => !x.keys.some((k) => k.h === h)); if (book.asks.length !== n) saveBook(); return { ok: true }; }
+
+// 로그인한 사람이 자기 계정에서 하는 일
+async function provePw(me, pw) { const ok = attempt([['확인|' + me.a.uid, 8, 10 * MIN]]); if (!sameText(await hashPw(plainPw(pw), me.a.salt), me.a.hash)) throw new Fail(403, '비밀번호가 달라요.', { why: 'pw' }); ok(); }
+async function changePw(me, b) { const pw = goodPw(b.pw); await provePw(me, b.old); Object.assign(me.a, await newHash(pw)); me.a.keys = me.a.keys.filter((k) => k === me.k); saveBook(); return { ok: true }; }      // 다른 기기는 새 비밀번호로 다시 로그인해야 한다
+const devices = (me) => ({ list: me.a.keys.map((k) => ({ k: k.h.slice(0, 16), dev: k.dev, at: k.at, seen: k.seen, me: k === me.k })).sort((x, y) => y.me - x.me || y.seen - x.seen) });
+function dropKeys(me, b) { const n = me.a.keys.length; me.a.keys = me.a.keys.filter((k) => k === me.k || !(b.out === 'rest' || k.h.slice(0, 16) === b.out)); if (me.a.keys.length !== n) saveBook(); return devices(me); }
+
+// ---- 관리자 ------------------------------------------------------------------
+// 아이가 쓰는 기기에도 관리자로 로그인되어 있을 수 있다 → 비밀번호를 한 번 더 확인해야 들어간다(15분 동안 안 쓰면 다시 확인)
+const PASS = 15 * MIN, passes = new Map();
+const needOwn = (me) => { if (!me.a.own) throw new Fail(403, '관리자만 할 수 있어요.', { why: 'own' }); };
+async function openAdmin(me, b) { needOwn(me); await provePw(me, b.pw); const now = Date.now(), pass = crypto.randomBytes(24).toString('base64url'); for (const [k, p] of passes) if (p.until < now) passes.delete(k); passes.set(sha(pass), { h: me.k.h, until: now + PASS }); return { pass, ...board() }; }
+function needPass(me, b) { needOwn(me); const p = passes.get(sha(b.pass || '')), now = Date.now(); if (!p || p.h !== me.k.h || p.until < now) throw new Fail(403, '관리자 확인을 다시 해 주세요.', { why: 'pass' }); p.until = now + PASS; }
+// 신청과 계정의 목록
+function board() {
+  const kids = (uid) => { try { return getList(uid).list.map((p) => { const h = headOf(uid, p.id); return { name: p.name, avatar: p.avatar, ...(h ? { right: h.right, mons: h.mons, at: h.at } : {}) }; }); } catch { return []; } };
+  return { now: Date.now(), build: BUILD, auto: AUTO_UPDATE, asks: asks().map((a) => ({ uid: a.uid, id: a.name, note: a.note || '', dev: (a.keys[0] || {}).dev || '', at: a.at })), list: accounts().map((a) => ({ uid: a.uid, id: a.name, own: !!a.own, note: a.note || '', made: a.made, seen: a.keys.reduce((m, k) => Math.max(m, k.seen), 0), devs: a.keys.length, kids: kids(a.uid) })) };
+}
+const needAsk = (b) => { const a = asks().find((x) => x.uid === b.uid); if (!a) throw new Fail(404, '그 신청이 없어요. 취소했거나 이미 처리했을 수 있어요.', { why: 'none' }); return a; };
+const needOther = (b) => { const a = accounts().find((x) => x.uid === b.uid); if (!a) throw new Fail(404, '그 계정이 없어요.', { why: 'none' }); if (a.own) throw new Fail(400, '관리자 계정은 여기서 바꿀 수 없어요.', { why: 'own' }); return a; };
+const ADMIN = {
+  list: () => {},
+  yes(b) { const a = needAsk(b); book.asks = book.asks.filter((x) => x !== a); const { at, ...rest } = a; if (accounts().some((x) => x.id === a.id)) { saveBook(); throw new Fail(409, '그 사이 같은 아이디의 계정이 생겼어요.', { why: 'taken' }); } accounts().push({ ...rest, made: Date.now() }); saveBook(); console.log(`[계정] 승인: ${a.name}`); },
+  no(b) { const a = needAsk(b), now = Date.now(); book.asks = book.asks.filter((x) => x !== a); book.nos = [...book.nos.filter((x) => now - x.at < MONTH), ...a.keys.map((k) => ({ h: k.h, at: now }))].slice(-100); saveBook(); console.log(`[계정] 거절: ${a.name}`); },
+  async pw(b) { const a = needOther(b), h = await newHash(goodPw(b.pw)); Object.assign(a, h, { keys: [] }); saveBook(); console.log(`[계정] 관리자가 새 비밀번호를 정함: ${a.name}`); },
+  out(b) { const a = needOther(b); a.keys = []; saveBook(); },
+  // 지운 계정의 기록은 없애지 않고 gone 폴더로 옮겨 둔다
+  del(b) {
+    const a = needOther(b), to = path.join(DATA_DIR, 'gone', `${dayOf(Date.now())}-${a.uid}`); fs.mkdirSync(path.dirname(to), { recursive: true }); if (fs.existsSync(dirOf(a.uid))) fs.renameSync(dirOf(a.uid), to); else fs.mkdirSync(to, { recursive: true }); writeJson(path.join(to, 'account.json'), { ...a, keys: [] }, 0o600);
+    book.list = accounts().filter((x) => x !== a); saveBook(); for (const k of heads.keys()) if (k.startsWith(a.uid + '/')) heads.delete(k); console.log(`[계정] 지움: ${a.name} · 기록은 ${to}에 남겨 둠`);
+  },
+};
 
 // ---- 기록 보관 ----------------------------------------------------------------
 // u/<uid>/profiles.json        = { list: [{ id, name, avatar, at }], gone: { 지운 프로필: 때 } }
@@ -270,7 +346,9 @@ function putList(uid, b) {
   }
   setList(uid, p); return p;
 }
-function overview({ a }) { const p = getList(a.uid); return { now: Date.now(), uid: a.uid, id: a.name, ...p, saves: Object.fromEntries(p.list.map((x) => [x.id, headOf(a.uid, x.id)])) }; }
+// 관리자에게는 기다리는 신청이 몇 개인지 함께 알려 준다(기록을 맞추는 김에 → 따로 물어볼 일이 없다)
+const bell = ({ a }) => (a.own ? { own: true, asks: asks().length } : {});
+function overview(me) { const { a } = me, p = getList(a.uid); return { now: Date.now(), v: V, uid: a.uid, id: a.name, ...bell(me), ...p, saves: Object.fromEntries(p.list.map((x) => [x.id, headOf(a.uid, x.id)])) }; }
 
 // 예전 방식(공용 토큰)으로 NAS에 저장해 둔 기록을 첫 계정에 옮겨 담는다. 예전 파일은 그대로 둔다
 function adopt(uid) {
@@ -283,17 +361,18 @@ function adopt(uid) {
   if (out.length) setList(uid, p); return out;
 }
 
-// 예전 방식으로 연결한 기기인지. 토큰을 정하지 않은 서버는, 계정을 만든 다음부터 로그인한 사람만 쓸 수 있다
-const legacy = (req) => (APP_TOKEN ? sameText(req.headers['x-app-token'] || '', APP_TOKEN) : !accounts().length);
+// 예전 방식(공용 토큰)으로 연결한 기기인지. 토큰을 정하지 않은 서버는 로그인한 사람만 쓸 수 있다(인터넷에 열린 주소에서 아이의 기록이 보이지 않게)
+const legacy = (req) => !!APP_TOKEN && sameText(req.headers['x-app-token'] || '', APP_TOKEN);
 
 // ---- 서버 주소를 브라우저로 열었을 때 --------------------------------------------
 function page(res) {
-  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" });
-  res.end(`<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>학습 서버</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1b2a4a,#0d1530);font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;color:#1b2a4a}
+  let first = false; try { first = !accounts().length; } catch { /* 계정 파일이 깨짐 */ }
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'" });
+  res.end(`<!DOCTYPE html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>학습 서버</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1b2a4a,#0d1530);font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif;color:#1b2a4a;word-break:keep-all}
 div{background:#fff;border-radius:20px;padding:30px 26px;width:min(86vw,380px);text-align:center;line-height:1.6;box-sizing:border-box}h1{font-size:21px;margin:0 0 8px}p{margin:8px 0;font-size:15px;color:#556}a{display:block;margin-top:18px;padding:15px;border-radius:14px;background:#3b6cff;color:#fff;font-weight:800;text-decoration:none;font-size:17px}b{color:#c0263e}</style>
-<div><h1>✅ 학습 서버가 켜져 있어요</h1><p id="t">아래 단추를 누르면 이 NAS 주소가 게임에 저절로 들어가요. 아이디와 비밀번호만 넣으면 돼요.</p><a id="go" href="#">🎮 게임 열기</a></div>
-<script>var s=location.protocol==='https:';document.getElementById('go').href=${JSON.stringify(APP_URL).replace(/</g, '\\u003c')}+(s?'#nas='+encodeURIComponent(location.origin):'');if(!s)document.getElementById('t').innerHTML='서버는 잘 켜져 있어요. 그런데 <b>https</b>로 시작하는 주소가 아니라서 게임이 연결할 수 없어요. 설치 안내서의 https 부분을 봐 주세요.'</script></html>`);
+<div><h1>✅ 학습 서버가 켜져 있어요</h1><p id="t">${first ? '이제 관리자 계정을 만들 차례예요. 아래 단추를 누르고, 설치할 때 정한 가입 코드와 쓰고 싶은 아이디·비밀번호를 넣어 주세요.' : '아래 단추를 누르면 이 NAS 주소가 게임에 저절로 들어가요. 로그인하거나 회원가입을 신청해 주세요.'}</p><a id="go" href="#">🎮 게임 열기</a></div>
+<script>var s=location.protocol==='https:';document.getElementById('go').href=${JSON.stringify(APP_URL).replace(/</g, '\\u003c')}+(s?'#nas='+encodeURIComponent(location.origin):'');if(!s)document.getElementById('t').innerHTML='서버는 잘 켜져 있어요. 그런데 <b>https</b>로 시작하는 주소가 아니라서 게임이 연결할 수 없어요. 설치 안내서의 주소 만들기 부분을 봐 주세요.'</script></html>`);
 }
 
 // ---- Claude 호출 공통 -------------------------------------------------------
@@ -500,24 +579,34 @@ async function slow(res, work) {
 async function route(req, res) {
   const url = new URL(req.url, 'http://x'), p = url.pathname, m = req.method, q = (k) => url.searchParams.get(k) || '';
   if (p === '/' && m === 'GET') return page(res);
-  if (p === '/api/health') { let first = false; try { first = !accounts().length; } catch { /* 계정 파일이 깨짐 */ } return send(res, 200, { ok: true, v: V, first, explain: !!API_KEY, ai: API_KEY ? 2 : 0, tts: !!TTS_KEY }); }
+  if (p === '/api/health') { let first = false; try { first = !accounts().length; } catch { /* 계정 파일이 깨짐 */ } return send(res, 200, { ok: true, v: V, build: BUILD, first, explain: !!API_KEY, ai: API_KEY ? 2 : 0, tts: !!TTS_KEY }); }
 
   // 계정
   if (p === '/api/signup' && m === 'POST') return send(res, 200, await signup(req, await body(req, 2e4)));
   if (p === '/api/login' && m === 'POST') return send(res, 200, await login(req, await body(req, 2e4)));
   if (p === '/api/newpw' && m === 'POST') return send(res, 200, await newPw(req, await body(req, 2e4)));
+  if (p === '/api/wait' && m === 'GET') return send(res, 200, waiting(req));
+  if (p === '/api/wait/stop' && m === 'POST') return send(res, 200, stopAsk(req));
 
-  // 내 기록(로그인한 사람만)
   const me = who(req);
+  // 관리자
+  if (p.startsWith('/api/admin/') && m === 'POST') {
+    if (!me) throw new Fail(401, '다시 로그인해 주세요.', { why: 'login' }); const b = await body(req, 2e4), op = p.slice(11); if (op === 'open') return send(res, 200, await openAdmin(me, b)); needPass(me, b);
+    if (op === 'update') return send(res, 200, await askKeeper()); if (!Object.hasOwn(ADMIN, op)) throw new Fail(404, 'not found'); await ADMIN[op](b); return send(res, 200, board());
+  }
+
+  // 내 계정과 기록(로그인한 사람만)
   if (p === '/api/logout' && m === 'POST') { if (me) { me.a.keys = me.a.keys.filter((k) => k !== me.k); saveBook(); } return send(res, 200, { ok: true }); }
   if (p === '/api/my' || p.startsWith('/api/my/')) {
     if (!me) throw new Fail(401, '다시 로그인해 주세요.', { why: 'login' }); const uid = me.a.uid;
     if (p === '/api/my' && m === 'GET') return send(res, 200, overview(me));
     if (p === '/api/my/profiles' && m === 'PUT') { putList(uid, await body(req)); return send(res, 200, overview(me)); }
+    if (p === '/api/my/pw' && m === 'POST') return send(res, 200, await changePw(me, await body(req, 2e4)));
+    if (p === '/api/my/keys') return send(res, 200, m === 'POST' ? dropKeys(me, await body(req, 2e4)) : devices(me));
     const pid = needPid(q('id'));
-    if (p === '/api/my/head' && m === 'GET') return send(res, 200, ask(uid, pid, q('no').slice(0, 40)));
+    if (p === '/api/my/head' && m === 'GET') return send(res, 200, { ...ask(uid, pid, q('no').slice(0, 40)), ...bell(me) });
     if (p === '/api/my/save' && m === 'GET') return send(res, 200, q('old') ? getOld(uid, pid, q('old')) : getSave(uid, pid) || { rev: 0, data: null });
-    if (p === '/api/my/save' && m === 'PUT') { const b = await body(req); return send(res, 200, putSave(uid, pid, b, me.k.dev)); }
+    if (p === '/api/my/save' && m === 'PUT') { const b = await body(req); if (!who(req)) throw new Fail(401, '다시 로그인해 주세요.', { why: 'login' }); return send(res, 200, { ...putSave(uid, pid, b, me.k.dev), ...bell(me) }); }
     if (p === '/api/my/old' && m === 'GET') return send(res, 200, { list: oldList(uid, pid) });
     throw new Fail(404, 'not found');
   }
@@ -574,7 +663,9 @@ async function route(req, res) {
 
   throw new Fail(404, 'not found');
 }
+let doing = 0;                     // 지금 하고 있는 일의 수(새 판으로 바꿀 때 하던 일을 마치고 끈다)
 const server = http.createServer(async (req, res) => {
+  doing++; res.on('close', () => { doing--; });
   if (req.method === 'OPTIONS') { cors(res); res.writeHead(204); return res.end(); }
   try { await route(req, res); }
   catch (e) {
@@ -600,11 +691,63 @@ function scheduleWeekly() {
   setTimeout(tick, 30 * 1000); // 시작 30초 뒤 1회 점검
 }
 
-server.listen(PORT, () => {
-  console.log(`[학습서버] 버전 ${V}, 포트 ${PORT}, 데이터 ${DATA_DIR}, 모델 ${MODEL}`);
-  console.log(`  AI 선생님: ${API_KEY ? 'ON' : 'OFF(키 없음)'} · 음성(ElevenLabs): ${TTS_KEY ? 'ON' : 'OFF(키 없음)'}`);
-  console.log(`  주간 리포트: ${API_KEY ? `ON(${WEEKLY_DAYS}일 주기)` : 'OFF(키 없음)'} · 발송: ${WEEKLY_WEBHOOK ? '웹훅 설정됨' : '미설정(서버 저장만)'}`);
-  let n = -1; try { n = accounts().length; } catch (e) { console.log('  ⚠️ 계정 파일(accounts.json)을 읽을 수 없어요:', e.message); }
-  const c = signupCode(); console.log(`  계정 ${n < 0 ? '?' : n}개 · 가입 코드: ${c.slice(0, 4)}-${c.slice(4)} (${CODE})`);
-  scheduleWeekly();
-});
+// ---- 켜기 -------------------------------------------------------------------
+// 이 파일은 두 겹으로 돈다. 안쪽(일꾼 스레드)이 서버이고, 바깥(지킴이)은 서버가 멈추면 다시 켜고, 새 판이 나오면 바꿔 준다.
+const TRIAL = !!process.env.STUDY_TRIAL;      // 새 판을 바꾸기 전에 따로 한 번 켜 보는 중
+function serve() {
+  server.on('error', (e) => { console.log(e.code === 'EADDRINUSE' ? `  ⚠️ 포트 ${PORT}을 다른 프로그램이 쓰고 있어요. 전에 켜 둔 학습 서버가 있으면 꺼 주세요.` : `  ⚠️ 서버를 켤 수 없어요: ${e.message}`); setTimeout(() => process.exit(1), 50); });
+  server.listen(Number(PORT), () => {
+    console.log(`[학습서버] ${V}판(${BUILD}), 포트 ${server.address().port}, 데이터 ${DATA_DIR}, 모델 ${MODEL}`);
+    console.log(`  AI 선생님: ${API_KEY ? 'ON' : 'OFF(키 없음)'} · 음성(ElevenLabs): ${TTS_KEY ? 'ON' : 'OFF(키 없음)'}`);
+    console.log(`  주간 리포트: ${API_KEY ? `ON(${WEEKLY_DAYS}일 주기)` : 'OFF(키 없음)'} · 발송: ${WEEKLY_WEBHOOK ? '웹훅 설정됨' : '미설정(서버 저장만)'}`);
+    let l = null; try { l = accounts(); } catch (e) { console.log('  ⚠️ 계정 파일(accounts.json)을 읽을 수 없어요:', e.message); }
+    const boss = l && l.find((a) => a.own); console.log(`  계정 ${l ? l.length : '?'}개${boss ? `(관리자 ${boss.name})` : ''}${l && asks().length ? ` · 승인을 기다리는 신청 ${asks().length}개` : ''} · 가입 코드: ${codeText(signupCode())} (${CODE})`);
+    parentPort.postMessage({ ready: true, port: server.address().port }); if (!TRIAL) scheduleWeekly();
+  });
+  const calls = new Map(); askKeeper = () => new Promise((ok) => { const n = Math.random(); calls.set(n, ok); parentPort.postMessage({ update: n }); });
+  parentPort.on('message', (m) => {
+    if (m.update) { const ok = calls.get(m.update); calls.delete(m.update); if (ok) ok(m.r); }
+    if (m.stop) { const from = Date.now(), t = setInterval(() => { if (doing > 0 && Date.now() - from < m.stop) return; clearInterval(t); process.exit(0); }, 100); }
+  });
+}
+let askKeeper = async () => ({ state: 'fail', why: '' });
+
+// 새 판: GitHub에서 이 파일을 받아 BUILD가 더 크면, 계정 파일의 사본을 들려 따로 한 번 켜 보고, 잘 켜질 때만 바꾼다(쓰던 것은 server.old.js). 바꾼 다음 켜지지 않으면 되돌린다
+const buildOf = (text) => Number((/^const V = \d+, BUILD = (\d+);/m.exec(text) || [])[1]) || 0;
+function keeper() {
+  const { fork } = require('child_process'), os = require('os'), NEXT = path.join(__dirname, 'server.next.js'), OLD = path.join(__dirname, 'server.old.js'), say = (t) => console.log('[지킴이] ' + t);
+  let inner = null, falls = 0, leaving = false, current = BUILD, before = BUILD, swapped = 0, bad = 0, looking = null;      // current 지금 판, before 바꾸기 전의 판, swapped 막 바꿔서 켜지는지 보는 판, bad 켜지지 않은 판
+  function run() {
+    const w = inner = new Worker(__filename), born = Date.now(); let ready = false; const slow = swapped ? setTimeout(() => { if (!ready) w.terminate(); }, 30e3) : 0;
+    w.on('message', (m) => { if (m.ready) { ready = true; swapped = 0; clearTimeout(slow); if (process.send) process.send(m); } if (m.update) look().then((r) => w.postMessage({ update: m.update, r })); });
+    w.on('error', (e) => say(`서버에 문제가 생겼어요: ${(e && e.message) || e}`));
+    w.on('exit', () => {
+      clearTimeout(slow); if (inner !== w || leaving) return; inner = null;
+      if (swapped && !ready) { say(`새 판(${swapped})이 켜지지 않아서 쓰던 판으로 되돌려요.`); bad = swapped; swapped = 0; current = before; try { fs.copyFileSync(OLD, __filename); } catch (e) { say(e.message); } return run(); }
+      if (Date.now() - born > MIN) falls = 0; const ms = Math.min(30e3, 500 * 2 ** falls++); say(`서버가 멈춰서 ${ms / 1000}초 뒤에 다시 켜요.`); setTimeout(run, ms);
+    });
+  }
+  const stop = (ms) => new Promise((ok) => { const w = inner; inner = null; if (!w) return ok(); const t = setTimeout(() => w.terminate(), ms + 1500); w.on('exit', () => { clearTimeout(t); ok(); }); w.postMessage({ stop: ms }); });
+  // 새 파일을 다른 포트와 임시 폴더로 켜 본다
+  async function trial(build) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'study-')); let p = null;
+    try {
+      let n = 0; try { fs.copyFileSync(path.join(DATA_DIR, 'accounts.json'), path.join(dir, 'accounts.json')); n = JSON.parse(fs.readFileSync(path.join(dir, 'accounts.json'), 'utf8')).list.length; } catch { /* 아직 계정이 없다 */ }
+      p = fork(NEXT, [], { env: { ...process.env, PORT: '0', DATA_DIR: dir, AUTO_UPDATE: 'off', STUDY_TRIAL: '1' }, execArgv: [], stdio: 'ignore' });
+      const port = await new Promise((ok, no) => { setTimeout(() => no(new Error('켜지지 않음')), 30e3); p.on('message', (m) => { if (m && m.ready) ok(m.port); }); p.on('error', no); p.on('exit', () => no(new Error('켜자마자 꺼짐'))); });
+      const h = await (await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(10e3) })).json(); if (!h.ok || h.build !== build || h.first !== !n) throw new Error('대답이 이상함');
+    } finally { if (p) p.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+  async function find() {
+    let text = ''; for (const u of UPDATE_URL.split(/[\s,]+/).filter(Boolean)) { try { const r = await fetch(u, { signal: AbortSignal.timeout(30e3), cache: 'no-store' }), x = r.ok ? await r.text() : ''; if (buildOf(x)) { text = x; break; } } catch { /* 다음 주소로 */ } }
+    const build = buildOf(text); if (!build) return { state: 'fail', build: current, why: '새 판이 있는지 볼 수 없었어요. NAS의 인터넷 연결을 확인해 주세요.' }; if (build <= current) return { state: 'same', build: current }; if (build === bad) return { state: 'fail', build: current, why: '새 판이 이 NAS에서 켜지지 않아서 쓰던 판을 그대로 쓰고 있어요.' };
+    try { writeFile(NEXT, text); await trial(build); fs.copyFileSync(__filename, OLD); } catch (e) { say(`새 판(${build})을 쓸 수 없어요: ${e.message}`); if (e.code !== 'EACCES' && e.code !== 'EROFS') bad = build; try { fs.unlinkSync(NEXT); } catch {} return { state: 'fail', build: current, why: '새 판이 이 NAS에서 켜지지 않아서 쓰던 판을 그대로 쓰고 있어요.' }; }
+    setTimeout(async () => { await stop(2 * MIN); if (leaving) return; fs.renameSync(NEXT, __filename); say(`새 판(${build})으로 바꿨어요. 쓰던 것은 server.old.js에 있어요.`); before = current; swapped = current = build; run(); }, 800); return { state: 'new', build };      // 대답을 먼저 보내고 바꾼다
+  }
+  // 보는 동안 또 부르면 같은 대답을 나눠 준다. 새 판으로 바꾸는 중이면 3분 동안은 또 보지 않는다
+  function look() { if (!looking) looking = find().catch((e) => ({ state: 'fail', build: current, why: e.message })).then((r) => { if (r.state === 'new') setTimeout(() => { looking = null; }, 3 * MIN); else looking = null; return r; }); return looking; }
+  if (AUTO_UPDATE && !TRIAL) { const every = UPDATE_HOURS * HOUR; setTimeout(look, Math.min(MIN, every)); setInterval(look, every); }
+  for (const s of ['SIGTERM', 'SIGINT']) process.on(s, async () => { if (leaving) process.exit(0); leaving = true; await stop(3000); process.exit(0); });
+  if (TRIAL) process.on('disconnect', () => process.exit(0)); run();
+}
+if (isMainThread) keeper(); else serve();

@@ -11,27 +11,42 @@ import * as storage from './storage.js';
 
 const SOON = 400, LATER = 1500;      // 문제에 답한 뒤 / 새 문제가 나온 뒤 올리기까지(ms). 그 사이에 또 저장하면 한 번에 올린다
 const IDLE = 3 * 60e3;               // 이만큼 안 만지다가 누르면 다른 기기에서 놀았는지 먼저 본다
-const META = 'cloud-meta::', BASE = 'cloud-base::', GONE = 'cloud_gone', OLD_URL = 'cloud_url';
+const META = 'cloud-meta::', BASE = 'cloud-base::', GONE = 'cloud_gone', OLD_URL = 'cloud_url', WAIT = 'cloud_wait';
+const HOME_NAS = '';                 // 우리 집 NAS 주소를 적어 두면 어느 기기에서도 주소를 묻지 않는다. 이 파일은 누구나 볼 수 있으므로 비워 둔다
 
 const read = (k, d = null) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } };
 const write = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v)); return true; } catch { return false; } };
 const rest = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- 서버와 말하기 -------------------------------------------------------------
-export class Fail extends Error { constructor(code, msg, body) { super(msg || ''); this.code = code; this.body = body || {}; } }      // code 0: 닿지 않음, -1: 예전 서버, -2: 학습 서버가 아님, -3: 이 기기에 저장할 수 없음, -4: 아직 계정이 하나도 없음
+export class Fail extends Error { constructor(code, msg, body) { super(msg || ''); this.code = code; this.body = body || {}; } }      // code 0: 닿지 않음, -1: 예전 서버, -2: 학습 서버가 아니라 다른 프로그램, -3: 이 기기에 저장할 수 없음, -4: 아직 계정이 하나도 없음
 async function zip(text) { try { return await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); } catch { return null; } }      // 압축을 못 하는 기기는 그대로 보낸다
 async function call(method, path, body, { url = storage.syncUrl(), token = storage.syncToken(), wait = 12000, last = false } = {}) {
   let data, type = 'application/json'; if (body !== undefined) { data = JSON.stringify(body); if (data.length > 3000) { const z = await zip(data); if (z) { data = z; type = 'application/gzip'; } } }
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), wait), size = data ? data.byteLength || data.length * 3 : 0;
   try {
     const r = await fetch(url + path, { method, body: data, signal: ctl.signal, cache: 'no-store', headers: { ...(data ? { 'content-type': type } : {}), ...(token ? { 'x-app-token': token } : {}) }, ...(last && size < 60000 ? { keepalive: true } : {}) });      // last: 창이 닫혀도 끝까지 보낸다
-    const j = await r.json().catch(() => null); if (r.ok && j && typeof j === 'object') return j; throw new Fail(r.ok ? -2 : r.status, j && j.error, j);
+    const j = await r.json().catch(() => null); if (r.ok && j && typeof j === 'object') { if (typeof j.asks === 'number' && (j.asks !== now.asks || !now.own)) change({ own: true, asks: j.asks }); return j; } throw new Fail(r.ok ? -2 : r.status, j && j.error, j);      // asks: 관리자에게는 서버가 가입 신청 수를 함께 알려 준다
   } catch (e) { throw e instanceof Fail ? e : new Fail(0); } finally { clearTimeout(timer); }
 }
 // 사람이 적은 주소를 다듬는다: https:// 붙이기, 뒤의 /나 /api/... 떼기
 export function cleanUrl(text) {
   let t = String(text || '').trim().replace(/\s+/g, ''); if (!t) return ''; if (!/^https?:\/\//i.test(t)) t = 'https://' + t.replace(/^\/+/, '');
   try { const u = new URL(t); return (u.origin + u.pathname).replace(/\/api(\/.*)?$/, '').replace(/\/(index\.html)?$/, '').replace(/\/+$/, ''); } catch { return ''; }
+}
+// 사람이 적은 것(주소 전체, mynas.synology.me, mynas처럼 이름만)으로 학습 서버가 있을 만한 주소들. 학습 서버는 보통 'study.'를 앞에 붙인 주소에 있다
+export function places(text) {
+  const url = cleanUrl(text); if (!url) return []; const u = new URL(url), h = u.hostname; if (u.port || u.pathname.length > 1 || /^study\./.test(h) || /^[\d.]+$|^\[|^localhost$/.test(h)) return [url];
+  const full = h.includes('.') ? h : h + '.synology.me'; return [`https://study.${full}`, `https://${full}`, `https://${full}:8443`];
+}
+// 그 주소에 무엇이 있는지. n 3: 학습 서버, 2: 로그인을 모르는 예전 학습 서버, 1: 다른 프로그램(가계부 같은), 0: 닿지 않음
+async function knock(url) {
+  try { const h = await call('GET', '/api/health', undefined, { url, token: '', wait: 8000 }); return { url, h, n: h.v >= 2 ? 3 : h.ok ? 2 : 1 }; } catch (e) { if (e.code) return { url, n: 1 }; }
+  const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 5000); try { await fetch(url + '/', { mode: 'no-cors', cache: 'no-store', credentials: 'omit', signal: ctl.signal }); return { url, n: 1 }; } catch { return { url, n: 0 }; } finally { clearTimeout(t); }      // 내용은 볼 수 없지만, 대답이 오는지는 알 수 있다
+}
+/** 학습 서버를 찾는다 → { url, h 서버가 알려 준 것 }. 못 찾으면 Fail(0 닿지 않음 / -1 예전 서버 / -2 다른 프로그램)에 url(가장 가까이 간 주소)과 tried(해 본 주소들)를 달아 던진다 */
+export function find(text) {
+  const l = places(text); return new Promise((ok, no) => { let left = l.length, best = { n: -1, url: l[0] }; if (!left) return no(new Fail(0)); for (const u of l) knock(u).then((r) => { if (r.n === 3) ok(r); if (r.n > best.n) best = r; if (!--left) no(Object.assign(new Fail(best.n === 2 ? -1 : best.n === 1 ? -2 : 0), { url: best.url, tried: l })); }); });
 }
 export function device() {
   const u = navigator.userAgent || ''; if (/iPad/.test(u) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return '아이패드'; if (/iPhone|iPod/.test(u)) return '아이폰';
@@ -40,12 +55,12 @@ export function device() {
 
 // ---- 지금 상태(화면이 보여 준다) ---------------------------------------------------
 const subs = new Set(); let tell = 0;
-export const now = { ok: null, code: 0, at: 0, news: false, mixed: false, ready: false };      // ok 마지막 연락이 됐는지, news 다른 기기에서 한 기록이 있다(누르면 연다), mixed 시작하면서 두 기록을 합쳤다, ready 시작할 때 맞추기가 끝났다
+export const now = { ok: null, code: 0, at: 0, news: false, mixed: false, ready: false, own: false, asks: 0, joined: '', denied: '' };      // ok 마지막 연락이 됐는지, news 다른 기기에서 한 기록이 있다(누르면 연다), mixed 시작하면서 두 기록을 합쳤다, ready 시작할 때 맞추기가 끝났다, own 관리자인지, asks 승인을 기다리는 가입 신청 수, joined 방금 승인된 내 아이디, denied 방금 거절된 내 아이디
 export function watchState(fn) { subs.add(fn); return () => subs.delete(fn); }
 function change(p) { Object.assign(now, p); clearTimeout(tell); tell = setTimeout(() => subs.forEach((f) => { try { f(now); } catch (e) { console.error(e); } }), 0); }
 export const me = () => storage.account();
 export const live = () => { const a = me(); return !!a && !a.out && storage.syncOn(); };
-export const lastUrl = () => storage.syncUrl() || localStorage.getItem(OLD_URL) || '';
+export const lastUrl = () => storage.syncUrl() || localStorage.getItem(OLD_URL) || HOME_NAS;
 
 let tries = 0, again = 0;
 function good() { tries = 0; clearTimeout(again); change({ ok: true, code: 0, at: Date.now() }); }
@@ -141,7 +156,7 @@ async function names(v) {
     if (p.id !== running && (p.acct ? v.gone[p.id] && !dirty(p.id) : v.list.length && blank(p.id))) drop.add(p.id); else out.push({ ...p, at: Date.now() + skew });      // 지운 것이어도 이 기기에 못 올린 기록이 있으면 되살린다. 방금 만든 빈 프로필은 올리지 않는다
   }
   if (out.length || Object.keys(gone).length) { v = await call('PUT', '/api/my/profiles', { list: out, gone }); const left = read(GONE, {}); for (const k of Object.keys(gone)) delete left[k]; write(GONE, Object.keys(left).length ? left : null); }
-  if (!me() || me().uid !== acct) return { list: [], saves: {} };
+  const a = me(); if (!a || a.uid !== acct) return { list: [], saves: {} }; if (a.v !== v.v || !!a.own !== !!v.own) write('cloud_me', { ...a, v: v.v, own: !!v.own }); if (!v.own && now.own) change({ own: false, asks: 0 });
   storage.editProfiles((l) => { const old = new Map(l.map((p) => [p.id, p])), ids = new Set(v.list.map((p) => p.id)); return [...v.list.map((p) => ({ ...old.get(p.id), id: p.id, name: p.name, avatar: p.avatar, at: p.at, acct, far: v.saves[p.id] ? 1 : 0 })), ...l.filter((p) => !ids.has(p.id) && !drop.has(p.id))]; });
   for (const id of drop) forget(id); return v;
 }
@@ -214,19 +229,48 @@ export async function join(from, to) {
 export const removed = async () => Object.entries((await call('GET', '/api/my')).gone || {}).map(([id, g]) => ({ id, ...g })).filter((g) => g.name).sort((a, b) => b.at - a.at);
 
 // ---- 로그인·로그아웃 ---------------------------------------------------------------
-/** kind: login 로그인 / signup 계정 만들기 / newpw 비밀번호 새로 정하기(둘 다 가입 코드가 있어야 한다) */
-export async function enter(kind, url, { id, pw, code }) {
-  const h = await call('GET', '/api/health', undefined, { url, token: '', wait: 10000 }); if (!(h.v >= 2)) throw new Fail(h.ok ? -1 : -2); if (h.first && kind !== 'signup') throw new Fail(-4);
-  const r = await call('POST', '/api/' + kind, { id, pw, dev: device(), ...(code ? { code } : {}) }, { url, token: '', wait: 20000 }); if (!r.token || !r.uid) throw new Fail(-2);
-  if (!write('sync_url', url) || !write('sync_token', r.token) || !write('cloud_me', { id: r.id, uid: r.uid })) throw new Fail(-3); write(OLD_URL, url); if (h.first) claim(); change({ ok: true, code: 0, at: Date.now(), news: false, ready: false }); return r;
+/** kind: login 로그인 / signup 회원가입(code가 있으면 바로, 없으면 신청하고 승인 기다리기) / newpw 가입 코드로 비밀번호 새로 정하기. h: find가 알려 준 서버 상태(없으면 물어본다). 신청만 했으면 { wait: true } */
+export async function enter(kind, url, { id, pw, code, note, h }) {
+  if (!h) h = await call('GET', '/api/health', undefined, { url, token: '', wait: 10000 }); if (!(h.v >= 2)) throw new Fail(h.ok ? -1 : -2); if (h.first && kind !== 'signup') throw new Fail(-4);
+  let r; try { r = await call('POST', '/api/' + kind, { id, pw, dev: device(), ...(code ? { code } : {}), ...(note ? { note } : {}) }, { url, token: '', wait: 20000 }); } catch (e) { if (!(e.body && e.body.why === 'ask' && e.body.ask)) throw e; r = e.body; }      // 아직 승인 전인 아이디로 로그인했다 → 이어서 기다린다
+  if (r.ask) { if (!write(WAIT, { url, id: r.id, key: r.ask, at: Date.now() })) throw new Fail(-3); write(OLD_URL, url); ended = ''; watchWait(); change({ denied: '' }); return { wait: true, id: r.id }; }
+  if (!r.token || !r.uid) throw new Fail(-2); become(url, r, h.v); if (h.first) claim(); return r;
 }
+// 이제부터 이 계정이다
+function become(url, r, v) {
+  if (!write('sync_url', url) || !write('sync_token', r.token) || !write('cloud_me', { id: r.id, uid: r.uid, own: !!r.own, v })) throw new Fail(-3); write(OLD_URL, url); write(WAIT, null); watchWait();
+  change({ ok: true, code: 0, at: Date.now(), news: false, ready: false, own: !!r.own, asks: 0, denied: '' });
+}
+
+// ---- 가입 신청하고 승인 기다리기 --------------------------------------------------------
+export const pending = () => { const w = read(WAIT); return w && w.url && w.key && !me() ? w : null; };
+let asked = null, bell = 0, ended = '';      // ended: 마지막 신청이 어떻게 끝났는지(no·gone). 여러 화면이 물어보므로 먼저 물은 쪽만 알지 않게 적어 둔다
+/** 승인됐는지 물어본다 → ok 승인됨(이 기기는 이제 로그인된 것이다) / wait 아직 / no 거절 / gone 신청이 없어짐 / '' 닿지 않음 */
+export function checkWait() {
+  const w = pending(); if (!w) return Promise.resolve(me() ? 'ok' : ended || 'gone'); return asked || (asked = (async () => {
+    let r; try { r = await call('GET', '/api/wait', undefined, { url: w.url, token: w.key, wait: 8000 }); } catch { return ''; } if (!pending()) return me() ? 'ok' : ended || 'gone';
+    if (r.state === 'ok') { become(w.url, { token: w.key, uid: r.uid, id: r.id, own: r.own }, 3); change({ joined: r.id }); } else if (r.state === 'no' || r.state === 'gone') { ended = r.state; write(WAIT, null); watchWait(); change(ended === 'no' ? { denied: w.id } : {}); } return r.state || '';
+  })().finally(() => { asked = null; }));
+}
+// 신청을 취소한다. alone: NAS에 닿지 않아도 이 기기에서는 잊는다
+export async function stopWait(alone = false) { const w = pending(); if (!w) return; try { await call('POST', '/api/wait/stop', {}, { url: w.url, token: w.key }); } catch (e) { if (!alone) throw e; } write(WAIT, null); watchWait(); change({}); }
+// 기다리는 동안 가끔 물어본다. 놀고 있을 때 승인되면 그때부터 NAS에도 저장한다
+function watchWait() { clearInterval(bell); bell = pending() ? setInterval(() => { if (!document.hidden) checkWait().then((s) => { if (s === 'ok') sync(); }); }, 20000) : 0; }
+
+// ---- 내 계정, 관리자 -------------------------------------------------------------
+export const old2 = () => { const a = me(); return !!a && !(a.v >= 3); };      // 2판 서버: 신청·승인, 기기 목록, 지금 비밀번호로 바꾸기가 없다
+export const keys = (out) => (out ? call('POST', '/api/my/keys', { out }) : call('GET', '/api/my/keys'));
+export const changePw = (old, pw) => call('POST', '/api/my/pw', { old, pw }, { wait: 20000 });
+/** op: open { pw } → { pass, … } / list yes no pw out del update. 어느 것이든 지금의 목록 { asks, list, build, auto }가 돌아온다(update만 { state, build, why }) */
+export const admin = async (op, b) => { const r = await call('POST', '/api/admin/' + op, b, { wait: op === 'update' ? 75000 : 20000 }); if (Array.isArray(r.asks)) change({ own: true, asks: r.asks.length }); return r; };
+
 // 이 기기에 남아 있는, 다른 계정으로 놀던 친구들을 지금 계정으로 가져온다(다음에 맞출 때 올라간다). NAS의 자료가 사라져 계정을 처음부터 다시 만들었으면 저절로 한다
 export const others = () => { const a = me(); return a ? storage.allProfiles().filter((p) => p.acct && p.acct !== a.uid && storage.readSave(p.id)) : []; };
 export function claim() { const ids = new Set(others().map((p) => p.id)); if (ids.size) storage.editProfiles((l) => l.map((p) => (ids.has(p.id) ? { id: p.id, name: p.name, avatar: p.avatar } : p))); return ids.size; }
 // erase: 이 기기에서 이 계정의 기록도 지운다(남의 기기에서 놀았을 때). 아직 못 올린 것이 있으면 지우지 않고 알린다
 export async function logout(erase = false) {
   const a = me(); if (!a) return; const mine = storage.listProfiles().filter((p) => p.acct === a.uid); if (live()) await Promise.all(mine.map((p) => up(p.id))); if (erase && mine.some((p) => dirty(p.id))) throw new Fail(0);
-  if (live()) try { await call('POST', '/api/logout', {}); } catch { /* 서버에 닿지 않아도 이 기기에서는 나간다 */ } storage.shut(); running = null; clearTimeout(again); const url = storage.syncUrl(); for (const k of ['cloud_me', 'sync_token', 'sync_url', GONE]) write(k, null); write(OLD_URL, url);
+  if (live()) try { await call('POST', '/api/logout', {}); } catch { /* 서버에 닿지 않아도 이 기기에서는 나간다 */ } storage.shut(); running = null; clearTimeout(again); const url = storage.syncUrl(); for (const k of ['cloud_me', 'sync_token', 'sync_url', GONE]) write(k, null); write(OLD_URL, url); change({ own: false, asks: 0 });
   if (erase) for (const p of mine) { storage.deleteProfile(p.id); forget(p.id); }
 }
 
@@ -235,6 +279,7 @@ storage.link({
   gone: (id) => { const a = me(); if (!a) return; write(GONE, { ...read(GONE, {}), [id]: Date.now() + skew }); forget(id); if (live()) sync(); },
 });
 if (typeof document !== 'undefined') {
+  watchWait();
   document.addEventListener('visibilitychange', () => { if (!live()) return; if (document.hidden) { if (running && dirty(running)) flush(true); } else { touched = Date.now(); if (running) look(); else if (now.ready) sync(); } });
   window.addEventListener('pagehide', () => { if (running && live() && dirty(running)) flush(true); });
   window.addEventListener('online', resume);

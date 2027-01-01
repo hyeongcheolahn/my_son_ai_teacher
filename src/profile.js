@@ -3,7 +3,7 @@
 // NAS에 로그인한 기기에서는 다른 기기에서 만든 친구도 함께 보인다(맞추는 일은 cloud.js, 로그인 창은 account.js).
 import * as storage from './storage.js';
 import * as cloud from './cloud.js';
-import { countOf, countText, linkView, openLogin, pickLine } from './account.js';
+import { adminView, countOf, countText, linkView, openLogin, pickLine } from './account.js';
 import { sfx } from './audio.js';
 
 export const AVATARS = ['🦊', '🐱', '🐶', '🐰', '🐻', '🐼', '🐯', '🦁', '🐸', '🐵', '🦄', '🐲', '🐧', '🐢', '🦖', '🐙'];
@@ -33,9 +33,9 @@ function injectStyles() {
     #profile-overlay .pf-card .ct{margin-top:3px;font-size:12px;line-height:1.35;color:#667;word-break:keep-all;}
     #profile-overlay .pf-card.wait{opacity:.6;pointer-events:none;} #profile-overlay .pf-card.wait .ct{color:#2f57d8;font-weight:700;}
     #profile-overlay .pf-note{margin:0 0 14px;padding:11px 12px;border-radius:14px;background:#fff6d6;color:#6b4b00;font-size:14px;line-height:1.5;word-break:keep-all;}
-    #profile-overlay .pf-cloud{margin:4px 0 2px;padding:10px 12px;border-radius:14px;background:#eef3ff;color:#33466f;font-size:13.5px;line-height:1.5;word-break:keep-all;}
+    #profile-overlay .pf-at{margin-top:12px;} #profile-overlay .pf-cloud{margin:4px 0 2px;padding:10px 12px;border-radius:14px;background:#eef3ff;color:#33466f;font-size:13.5px;line-height:1.5;word-break:keep-all;}
     #profile-overlay .pf-cloud.bad{background:#fff0e4;color:#7a3c00;} #profile-overlay .pf-cloud button{display:block;margin:7px auto 0;padding:8px 18px;border:none;border-radius:999px;background:#3b6cff;color:#fff;font-size:14px;font-weight:700;cursor:pointer;} #profile-overlay .pf-cloud button[data-cloud=link]{background:#fff;color:#2f57d8;box-shadow:0 1px 4px rgba(20,40,90,.18);}
-    #profile-overlay .pf-login{width:100%;margin:4px 0 2px;padding:13px 10px;border:none;border-radius:14px;background:#eaf0ff;color:#2f57d8;font-size:15px;font-weight:700;cursor:pointer;word-break:keep-all;}
+    #profile-overlay .pf-cloud .pf-two{display:flex;gap:8px;margin-top:8px;} #profile-overlay .pf-cloud .pf-two button{flex:1;margin:0;padding:11px 6px;border-radius:12px;font-size:15px;} #profile-overlay .pf-cloud button.soft{background:#fff;color:#2f57d8;box-shadow:0 1px 4px rgba(20,40,90,.18);}
     #profile-overlay .pf-ic{font-size:46px;line-height:1.2;}
     #profile-overlay .pf-del{position:absolute;top:4px;right:6px;width:24px;height:24px;
       border:none;border-radius:50%;background:#ffd6dd;color:#c0263e;font-size:14px;
@@ -69,25 +69,28 @@ export function chooseProfile(link = '') {
   return new Promise((resolve) => {
     let view = '', going = '', note = '';      // view: 지금 보이는 화면(select 고르기 / create 만들기 / wait 기다리기), going: 고른 친구, note: 알려 줄 말
     try { if (sessionStorage.getItem('cloud_open')) note = '☁️ 다른 기기에서 한 기록을 가져왔어요. 친구를 고르면 이어서 할 수 있어요!'; sessionStorage.removeItem('cloud_open'); } catch {}
-    const off = cloud.watchState(() => { if (!going && view !== 'create') renderSelect(); });      // 다른 기기의 기록이 도착하면 다시 그린다. 이름을 적는 중에는 그대로 둔다
+    const off = cloud.watchState(() => { if (going) return; if (view !== 'create') renderSelect(); else { const at = overlay.querySelector('.pf-at'); if (at) { at.innerHTML = cloudBox(); wire(at); } } });      // 다른 기기의 기록이 도착하면 다시 그린다. 이름을 적는 중에는 아래의 로그인 줄만 바꾼다
     // 고른 친구로 시작한다. 다른 기기에서 한 기록을 아직 받는 중이면 잠깐 기다린다
     const finish = async (id) => {
       if (going) return; going = id; const card = overlay.querySelector(`.pf-card[data-id="${id}"]`), slow = setTimeout(() => { if (card) { card.classList.add('wait'); const ct = card.querySelector('.ct'); if (ct) ct.textContent = '☁️ 기록을 가져오는 중…'; } }, 250);
       const ok = await cloud.ready(id); clearTimeout(slow); going = '';
       if (!ok) { note = '⚠️ NAS에 연결되지 않아서 이 친구의 기록을 아직 가져오지 못했어요. 잠시 뒤에 다시 눌러 주세요.'; renderSelect(); return; }      // 빈 기록으로 시작하지 않는다
-      off(); storage.setActiveProfile(id);
+      off(); cloud.now.joined = ''; storage.setActiveProfile(id);
       overlay.remove();
       resolve();
     };
-    const login = (url) => openLogin({ url, onDone: (ok) => { if (ok) { note = ''; renderSelect(); } } });
-    // NAS 로그인 줄: 로그인하기 / 지금 상태 / 다시 해 보기
-    const cloudBox = () => { const [cls, text, act] = pickLine(); return act === 'login' && !text ? '<button class="pf-login" data-cloud="login">☁️ 다른 기기에서 하던 것 이어 하기</button>' : `<div class="pf-cloud ${cls}">${text}${act ? `<button data-cloud="${act}">${{ login: '다시 로그인', again: '다시 해 보기', link: '📱 다른 기기 연결하기' }[act]}</button>` : ''}</div>`; };
-    const wire = () => overlay.querySelectorAll('[data-cloud]').forEach((b) => { b.addEventListener('click', () => { sfx.tap(); if (b.dataset.cloud === 'login') login(); else if (b.dataset.cloud === 'link') linkView(); else { b.disabled = true; b.textContent = '연결해 보는 중…'; cloud.start(15000).then(() => { if (view !== 'create') renderSelect(); }); } }); });
+    const login = (url, kind) => openLogin({ url, kind, onDone: (ok) => { if (ok) { note = ''; renderSelect(); } else if (view === 'select') renderSelect(); else if (view === 'create' && cloud.pending()) renderSelect(); } });
+    // NAS 로그인 줄: 로그인·회원가입 / 지금 상태 / 다시 해 보기 / 가입 신청 보기
+    const WORD = { login: '다시 로그인', again: '다시 해 보기', link: '📱 다른 기기 연결하기', wait: '신청 보기', admin: '👑 계정 관리' };
+    const cloudBox = () => { const [cls, text, act] = pickLine(); return `<div class="pf-cloud ${cls}">${view === 'create' && cloud.now.joined ? joined() : text}${act === 'join' ? '<div class="pf-two"><button data-cloud="login">로그인</button><button class="soft" data-cloud="signup">회원가입</button></div>' : act && view !== 'create' || act === 'wait' ? `<button data-cloud="${act}">${WORD[act]}</button>` : ''}</div>`; };
+    const joined = () => `🎉 <b>${escapeHtml(cloud.now.joined)}</b> 아이디의 가입이 승인됐어요! 이제 어느 기기에서든 이어서 할 수 있어요.`;
+    const acts = { login: () => login(), signup: () => login('', 'signup'), wait: () => login(), link: linkView, admin: () => adminView(), again: (b) => { b.disabled = true; b.textContent = '연결해 보는 중…'; cloud.start(15000).then(() => { if (view !== 'create') renderSelect(); }); } };
+    const wire = (at = overlay) => at.querySelectorAll('[data-cloud]').forEach((b) => { b.addEventListener('click', () => { sfx.tap(); acts[b.dataset.cloud](b); }); });
 
     function renderSelect() {
       const profiles = storage.listProfiles();
       if (profiles.length === 0) { if (cloud.live() && !(cloud.now.ready && cloud.now.ok)) renderWait(); else renderCreate(true); return; }
-      view = 'select'; if (cloud.now.mixed) note = '☁️ 두 기기에서 따로 놀던 기록을 하나로 합쳤어요. 포켓몬은 모두 그대로 있어요!';
+      view = 'select'; if (cloud.now.joined) { note = joined(); cloud.now.joined = ''; } if (cloud.now.mixed) note = '☁️ 두 기기에서 따로 놀던 기록을 하나로 합쳤어요. 포켓몬은 모두 그대로 있어요!';
       const cards = profiles.map((p) => { const n = countOf(p.id); return `
         <div class="pf-card" data-id="${escapeHtml(p.id)}">
           <button class="pf-del" data-del="${escapeHtml(p.id)}" title="삭제">✕</button>
@@ -155,7 +158,7 @@ export function chooseProfile(link = '') {
           <p class="sub" style="margin-bottom:8px">캐릭터를 골라줘</p>
           <div class="av-grid">${avCells}</div>
           <button class="big-btn" id="pf-start" disabled>시작! 🚀</button>
-          ${first && !cloud.me() ? '<button class="pf-login" data-cloud="login" style="margin-top:12px">☁️ 다른 기기에서 하던 것 이어 하기</button>' : ''}
+          ${first ? `<div class="pf-at">${cloudBox()}</div>` : ''}
           ${first ? '' : '<button class="link" id="pf-back">← 뒤로</button>'}
           ${first ? '<a class="link" href="recover.html" style="display:inline-block">🛟 예전 진행도가 사라졌나요? 백업 불러오기</a>' : ''}
         </div>`;

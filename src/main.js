@@ -7,7 +7,7 @@ import * as cloud from './cloud.js';
 import * as storage from './storage.js';
 
 // 브라우저가 쥐고 있던 옛 index.html에 새 파일들이 섞이면 화면이 깨질 수 있다 → 번호가 다르면 한 번만 새로 받아 다시 연다(index.html의 data-v와 함께 올린다)
-const V = '34'; let again = false;
+const V = '35'; let again = false;
 try { if (document.documentElement.dataset.v !== V && sessionStorage.getItem('page') !== V) { sessionStorage.setItem('page', V); again = true; } } catch { /* 저장소를 못 쓰면 그대로 연다 */ }
 if (again) fetch(location.pathname, { cache: 'reload' }).catch(() => {}).then(() => location.reload());
 
@@ -33,7 +33,7 @@ window.addEventListener('DOMContentLoaded', () => {
   requireUnlock(link).then(async (used) => {
     storage.migrateLegacy();      // 예전 단일 세이브 → 기본 프로필로 이전(최초 1회)
     if (cloud.me()) cloud.start().catch(() => {});      // 로그인한 기기: 다른 기기에서 한 기록을 가져온다(친구를 고르는 동안 뒤에서)
-    else try { await storage.pullAll(); } catch {}      // 예전 방식(공용 토큰)으로 연결한 기기. 실패해도 오프라인 진행
+    else { if (cloud.pending()) cloud.checkWait().then((s) => { if (s === 'ok') cloud.start().catch(() => {}); }); try { await storage.pullAll(); } catch {} }      // 가입을 신청해 둔 기기: 그 사이 승인됐는지. 예전 방식(공용 토큰)으로 연결한 기기: 기록 받기(실패해도 오프라인 진행)
     storage.testSync().catch(() => {}); // 서버 기능(AI·음성) 사용 가능 여부 확인(캐시)
     chooseProfile(used ? '' : link).then(() => {  // 이름 + 캐릭터 선택/생성
       // 사파리 창으로 쓰면 한동안 안 썼을 때 저장 데이터가 지워질 수 있어 설치 안내를 띄운다. NAS에 로그인했으면 지워져도 돌아오므로 필요 없다
