@@ -1,11 +1,14 @@
-// 포켓몬 돌보기: 쓰다듬고 열매를 주면 하트가 늘고, 하트가 3개부터는 배틀에서 쓰러질 공격을 가끔 버틴다. 숫자와 그림은 data/care.js.
+// 포켓몬 돌보기와 키우기. 돌보기: 쓰다듬고 열매를 주면 하트가 늘고, 하트가 3개부터는 배틀에서 쓰러질 공격을 가끔 버틴다. 숫자와 그림은 data/care.js.
+//  - 키우기: 공부해서 받은 경험사탕을 골라 준 포켓몬에게 먹인다 → 레벨이 오르고, 새 기술을 배우고, 진화한다. 공부방에서도 가방에서도 언제든 열 수 있다.
 //  - 저장: owned[].heart 친밀도 0~100 / owned[].care { d 날짜, p 그날 쓰다듬은 횟수, e 그날 먹은 열매 } / state.pets 지금까지 쓰다듬은 횟수 / state.careDay 놀고 싶어 한다고 알린 날
 //  - 배틀마다 한 번 버틴 것은 foe.endured에 적힌다(keep.js가 배틀과 함께 저장).
 import * as C from './creatures.js';
 import { artOf, artUrl } from './data/dex.js';
 import { BERRIES, EAT, EATS, ENDURE_FROM, HEARTS, HELLO, LEFT, LIKE, PET, PETS, PURR, TICKS, TITLES, TOP, WON, enduring, heartOf, heartsOf, likes, row, timeOf, yardUrl } from './data/care.js';
 import { countOf, itemById, takeItem } from './data/items.js';
-import { itemImg } from './data/itemart.js';
+import { itemArt, itemImg } from './data/itemart.js';
+import { fresh } from './data/moves.js';
+import { TOP_LV } from './merge.js';
 import { dayKey } from './analytics.js';
 import { sfx } from './audio.js';
 import * as storage from './storage.js';
@@ -18,9 +21,10 @@ const FRIENDS = 40;                  // 아래에 늘어놓는 친구 수
 export class Care {
   constructor(game) {
     this.g = game;
-    this.uid = null; this.after = null; this.joy = 0; this.done = 0; this.fights = 0; this.seen = null; this.at = null; this.t0 = 0; this.busy = false;
+    this.uid = null; this.after = null; this.back = null; this.tab = 'care'; this.joy = 0; this.done = 0; this.fights = 0; this.seen = null; this.at = null; this.t0 = 0; this.busy = false;
     const on = (id, fn) => { const el = $(id); if (el) el.onclick = fn; };
     on('care-btn', (e) => { e.stopPropagation(); sfx.tap(); this.open(); }); on('lead-care', () => { sfx.tap(); this.open(this.g.swap.leadUid); }); on('care-go', () => { sfx.tap(); this.close(); }); on('care-x', () => { sfx.tap(); this.close(); });
+    const tabs = $('care-tabs'); if (tabs) tabs.querySelectorAll('button').forEach((b) => { b.onclick = () => { if (b.dataset.t === this.tab || this.busy) return; sfx.tap(); this.tab = b.dataset.t; this.draw(); this.greet(false); }; });
     const y = $('care-yard'); if (y) {
       y.addEventListener('pointerdown', (e) => { this.at = { x: e.clientX, y: e.clientY, d: 0 }; try { y.setPointerCapture(e.pointerId); } catch { /* 오래된 브라우저 */ } this.rub(e.clientX, e.clientY); });
       y.addEventListener('pointermove', (e) => { const a = this.at; if (!a) return; a.d += Math.hypot(e.clientX - a.x, e.clientY - a.y); a.x = e.clientX; a.y = e.clientY; this.lean(e.clientX); if (a.d >= STEP) { a.d = 0; this.rub(e.clientX, e.clientY); } });
@@ -50,38 +54,75 @@ export class Care {
   chip() { const el = $('care-btn'), o = this.g.activeOwned(); if (!el) return; el.classList.toggle('hidden', !o); if (!o) return; const n = heartsOf(o); el.textContent = `💗 ${n}`; el.classList.toggle('new', !this.state.pets); el.setAttribute('aria-label', `포켓몬 돌보기. 하트 ${n}개`); }
 
   // ---- 창 ---------------------------------------------------------------------
-  // then: 배틀 사이에 저절로 열렸을 때 닫으면 이어서 할 일
-  open(uid = null, then = null) {
+  // then: 배틀 사이에 저절로 열렸을 때 닫으면 이어서 할 일. tab: 'care' 돌보기 | 'grow' 키우기. back(마지막에 보던 포켓몬): 공부방에서 열었을 때 닫으면 할 일
+  open(uid = null, then = null, { tab = 'care', back = null } = {}) {
     const g = this.g, o = this.state.owned.find((x) => x.uid === uid) || g.activeOwned(); if (!o) { if (then) then(); return; }
-    this.uid = o.uid; this.after = then; this.joy = 0; this.done = 0; this.busy = false; this.t0 = performance.now(); const h = new Date().getHours(), t = timeOf(h), y = $('care-yard');
+    this.uid = o.uid; this.tab = tab; this.back = back; this.after = then; this.joy = 0; this.done = 0; this.busy = false; this.t0 = performance.now(); const h = new Date().getHours(), t = timeOf(h), y = $('care-yard');
     y.className = t; y.style.backgroundImage = `url("${yardUrl(t)}")`; $('care-modal').classList.remove('hidden'); const b = $('care-modal').querySelector('.modal-box'); if (b) b.scrollTop = 0; this.draw(); this.greet(!!then);
   }
   greet(want) {
     const o = this.o, d = this.g.displayDef(o), n = heartsOf(o), night = $('care-yard').className === 'night'; $('care-fx').innerHTML = ''; this.pose('hop');
+    if (this.tab === 'grow') { this.say(countOf(this.state, 'expcandy') || countOf(this.state, 'rarecandy') ? `${d.name}에게 사탕을 줄까요?` : '공부를 하나 하면 경험사탕을 받아요!'); return; }
     this.say(want ? `${C.josa(d.name, '이', '가')} 놀고 싶대요! 쓰다듬어 줄까요? 👆` : this.tired(o) ? '오늘은 실컷 놀았어요. 내일 또 놀아요!' : night ? '하암… 조금 졸린가 봐요.' : HELLO[n]);
   }
   tired(o) { const c = this.today(o); return c.p >= PETS && c.e >= EATS; }
   say(text) { const el = $('care-say'); el.textContent = text; el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
-  pose(name) { const el = $('care-mon'); el.classList.remove('hop', 'pet', 'eat', 'joy'); void el.offsetWidth; if (name) el.classList.add(name); }
+  pose(name) { const el = $('care-mon'); el.classList.remove('hop', 'pet', 'eat', 'joy', 'evo'); void el.offsetWidth; if (name) el.classList.add(name); }
   lean(x) { const b = $('care-body'); if (x == null) { b.style.transform = ''; return; } const r = $('care-yard').getBoundingClientRect(), k = Math.max(-1, Math.min(1, ((x - r.left) / Math.max(1, r.width)) * 2 - 1)); b.style.transform = `translateX(${(k * 12).toFixed(1)}px) rotate(${(k * 5).toFixed(1)}deg)`; }
   draw() {
     const g = this.g, s = this.state, o = this.o, d = g.displayDef(o), n = heartsOf(o), c = this.today(o), v = heartOf(o), from = n ? HEARTS[n - 1] : 0, to = HEARTS[n] || TOP, best = n >= 5;
-    const mon = $('care-mon'), src = artUrl(artOf(d)); if (mon.getAttribute('src') !== src) { mon.src = src; mon.alt = d.name; }
-    $('care-info').innerHTML = `<h2>${d.name} <small>Lv.${o.lv}</small></h2><p class="care-hearts">${row(n)}<b>${TITLES[n]}</b></p><div class="care-bar"><i style="width:${best ? 100 : Math.max(3, ((v - from) / (to - from)) * 100)}%"></i><em>${best ? '하트가 가득해요!' : `다음 하트까지 ${to - v}`}</em></div>
+    const mon = $('care-mon'), src = artUrl(artOf(d)), grow = this.tab === 'grow'; if (mon.getAttribute('src') !== src) { mon.src = src; mon.alt = d.name; }
+    $('care-modal').classList.toggle('grow', grow); $('care-tabs').querySelectorAll('button').forEach((b) => { const on = b.dataset.t === this.tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    if (grow) this.drawGrow(o, d); else $('care-info').innerHTML = `<h2>${d.name} <small>Lv.${o.lv}</small></h2><p class="care-hearts">${row(n)}<b>${TITLES[n]}</b></p><div class="care-bar"><i style="width:${best ? 100 : Math.max(3, ((v - from) / (to - from)) * 100)}%"></i><em>${best ? '하트가 가득해요!' : `다음 하트까지 ${to - v}`}</em></div>
       <p class="care-tip">🛡️ ${n >= ENDURE_FROM ? `배틀에서 쓰러질 때 <b>${Math.round(enduring(o) * 100)}%</b>로 버텨요!` : `하트가 <b>${ENDURE_FROM}개</b>가 되면 배틀에서 가끔 쓰러지지 않고 버텨요!`}</p>`;
     $('care-pets').innerHTML = `쓰다듬기 <b>${'●'.repeat(Math.min(PETS, c.p))}${'○'.repeat(Math.max(0, PETS - c.p))}</b><span><i style="width:${(this.joy / TICKS) * 100}%"></i></span>`;
     $('care-food').innerHTML = `<h3>열매 주기 <small>${c.e >= EATS ? '배가 불러요. 내일 또 주세요!' : `오늘 ${EATS - c.e}개 더 먹을 수 있어요`}</small></h3><div>${BERRIES.map((id) => { const k = countOf(s, id); return `<button data-id="${id}" class="${k && c.e < EATS ? '' : 'off'}">${itemImg(id)}<span>${itemById(id).name}</span><b>×${k}</b></button>`; }).join('')}</div>`;
     $('care-food').querySelectorAll('button').forEach((b) => { b.onclick = () => this.feed(b.dataset.id, b); });
-    const lead = g.swap.leadUid, all = s.owned.map((x) => ({ x, d: g.displayDef(x) })).filter((y) => y.d).sort((a, b) => (b.x.uid === lead) - (a.x.uid === lead) || heartOf(b.x) - heartOf(a.x) || b.x.lv - a.x.lv).slice(0, FRIENDS);
-    const box = $('care-row'), left = box.scrollLeft; box.classList.toggle('hidden', all.length < 2); box.innerHTML = all.map(({ x, d: e }) => `<button data-uid="${x.uid}" class="${x.uid === o.uid ? 'on' : ''}"><img src="${artUrl(artOf(e))}" alt="${e.name}" />${heartsOf(x) ? `<i>💗${heartsOf(x)}</i>` : ''}</button>`).join(''); box.scrollLeft = left;
-    box.querySelectorAll('button').forEach((b) => { b.onclick = () => { if (+b.dataset.uid === this.uid) return; sfx.tap(); this.uid = +b.dataset.uid; this.joy = 0; this.draw(); this.greet(false); }; });
+    const lead = g.swap.leadUid, all = s.owned.map((x) => ({ x, d: g.displayDef(x) })).filter((y) => y.d).sort((a, b) => (b.x.uid === lead) - (a.x.uid === lead) || (grow ? 0 : heartOf(b.x) - heartOf(a.x)) || b.x.lv - a.x.lv).slice(0, FRIENDS), pick = all.findIndex((y) => y.x === o); if (pick < 0) all.unshift({ x: o, d });
+    const box = $('care-row'), left = box.scrollLeft; box.classList.toggle('hidden', all.length < 2); box.innerHTML = all.map(({ x, d: e }) => `<button data-uid="${x.uid}" class="${x.uid === o.uid ? 'on' : ''}"><img src="${artUrl(artOf(e))}" alt="${e.name}" />${grow ? `<i>Lv.${x.lv}</i>` : heartsOf(x) ? `<i>💗${heartsOf(x)}</i>` : ''}</button>`).join(''); box.scrollLeft = left;
+    box.querySelectorAll('button').forEach((b) => { b.onclick = () => { if (+b.dataset.uid === this.uid || this.busy) return; sfx.tap(); this.uid = +b.dataset.uid; this.joy = 0; this.draw(); this.greet(false); }; });
     const go = $('care-go'); go.textContent = this.after ? (this.done ? '좋아, 배틀하러 가자! ▶' : '다음에 놀자 ▶') : '닫기'; go.className = this.after && this.done ? 'big-action' : 'close-btn'; $('care-x').classList.toggle('hidden', !!this.after);
   }
   close() {
-    const g = this.g, f = this.after; this.after = null; this.at = null; $('care-modal').classList.add('hidden'); if (g.qStart) g.qStart += performance.now() - this.t0;      // 돌보는 데 쓴 시간은 문제 푼 시간에서 뺀다
-    if (!$('party-modal').classList.contains('hidden')) g.renderParty(); if (f) f();
+    const g = this.g, f = this.after, back = this.back; this.after = this.back = null; this.at = null; $('care-modal').classList.add('hidden'); if (g.qStart) g.qStart += performance.now() - this.t0;      // 돌보는 데 쓴 시간은 문제 푼 시간에서 뺀다
+    if (!$('party-modal').classList.contains('hidden')) g.renderParty(); if (f) f(); else if (back) back(this.uid); else g.study.refresh();
   }
-  stop() { this.after = null; this.at = null; }       // 다른 지방으로 갔다(창은 게임이 닫는다)
+  stop() { this.after = this.back = null; this.at = null; }       // 다른 지방으로 갔다(창은 게임이 닫는다)
+
+  // ---- 키우기 ------------------------------------------------------------------
+  drawGrow(o, d) {
+    const g = this.g, s = this.state, need = g.xpNeeded(o.lv), xp = o.xp || 0, top = o.lv >= TOP_LV, n = countOf(s, 'expcandy'), m = countOf(s, 'rarecandy'), one = itemById('expcandy').xp, k = top ? 0 : Math.max(1, Math.ceil((need - xp) / one)), t = g.transformFor(o), soon = g.skill.soon(o);
+    $('care-info').innerHTML = `<h2>${d.name} <small>Lv.${o.lv}</small></h2><div class="care-bar cg-xp"><i style="width:${top ? 100 : (xp / need) * 100}%"></i><em>${top ? '최고 레벨이에요!' : `다음 레벨까지 ${need - xp}`}</em></div>`;
+    $('care-grow').innerHTML = `<div class="cg-row">${[['expcandy', 1, '사탕 하나 주기', `×${n}`, n && !top], ...(top ? [] : [['expcandy', k, '⬆️ 레벨 업!', `사탕 ${k}개`, n >= k]]), ...(m ? [['rarecandy', 1, '한 레벨 쑥!', `×${m}`, !top]] : [])].map(([id, c, w, b, ok], i) => `<button data-id="${id}" data-n="${c}" class="${ok ? '' : 'off'}${i === 1 && ok ? ' up' : ''}">${itemImg(id)}<span>${w}</span><b>${b}</b></button>`).join('')}</div>
+      ${t && t.kind === 'evolve' ? `<button class="cg-evo">${t.icon} ${t.label}!</button>` : ''}<p class="care-tip">${t && t.kind !== 'evolve' ? `${t.icon} ${C.josa(t.label, '을', '를')} 할 수 있어요! 배틀에서 단추를 눌러요` : soon ? `🔒 ${soon}` : '🌟 배울 수 있는 기술을 모두 배웠어요!'}</p>`;
+    $('care-grow').querySelectorAll('.cg-row button').forEach((b) => { b.onclick = () => this.candy(b.dataset.id, +b.dataset.n, b); }); const e = $('care-grow').querySelector('.cg-evo'); if (e) e.onclick = () => this.evolve();
+  }
+  // 사탕 n개를 먹인다. 저장부터 하고, 사탕이 날아가 먹고 자라는 모습은 그다음에 보여 준다
+  candy(id, n, btn) {
+    const g = this.g, s = this.state, o = this.o, have = countOf(s, id); if (!o || this.busy) return; if (o.lv >= TOP_LV) { sfx.tap(); this.say('최고 레벨이에요! 다른 친구에게 나눠 줄까요?'); return; }
+    if (have < n) { sfx.tap(); this.say(have ? `사탕이 ${n - have}개 모자라요. 공부하면 또 받아요!` : '사탕이 없어요. 공부를 하나 하면 받아요!'); return; }
+    const uid = o.uid, lv = o.lv, was = g.skill.kit(o), can = g.transformFor(o); for (let i = 0; i < n; i++) takeItem(s, id); if (id === 'rarecandy') { if (++o.lv >= TOP_LV) o.xp = 0; } else g.grow(o, n * itemById(id).xp);
+    const up = o.lv > lv; this.done++; if (up) g.skill.turn[uid] = null; g.bag.badge(); storage.save(s); this.busy = true; sfx.cue('eat'); this.pose('eat');
+    const y = $('care-yard').getBoundingClientRect(), r = btn.getBoundingClientRect(), fx = $('care-fx'); for (let i = 0; i < Math.min(n, 4); i++) { const f = document.createElement('img'); f.className = 'care-bite'; f.src = itemArt(id); f.style.setProperty('--fx', `${r.left + r.width / 2 - y.left - y.width / 2}px`); f.style.setProperty('--fy', `${r.top - y.top - y.height * 0.55}px`); f.style.animationDelay = `${i * 0.13}s, ${0.42 + i * 0.13}s`; f.style.marginLeft = `${-29 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 20}px`; fx.appendChild(f); setTimeout(() => f.remove(), 1500); }
+    btn.closest('.cg-row').classList.add('off'); setTimeout(() => {
+      this.busy = false; if (uid === s.activeUid) { g.refreshAllyName(o); g.setAllyXp(); g.refreshTransformBtn(); } if (!this.isOpen || this.uid !== uid) return; if (!up) { this.pose('joy'); sfx.cue('happy'); this.say('냠냠! 경험치가 올랐어요!'); this.draw(); return; }
+      const now = g.skill.kit(o), m = fresh(now.fin, was.fin)[0] || fresh(now.atk, was.atk)[0], t = g.transformFor(o); this.cheer(`레벨 ${o.lv}${C.josa(`Lv.${o.lv}`, '이', '가').slice(`Lv.${o.lv}`.length)} 됐어요!`, [m && `새 기술 ${C.josa(m.name, '을', '를')} 배웠어요!`, t && !can && (t.kind === 'evolve' ? '이제 진화할 수 있어요!' : `${C.josa(t.label, '을', '를')} 할 수 있어요!`)]); if (Math.random() < 0.45) g._grantSticker(1); g._award({});
+    }, 1250);
+  }
+  // 진화한다. 하얗게 빛나다가 새 모습이 된다
+  evolve() {
+    const g = this.g, s = this.state, o = this.o, t = o && g.transformFor(o), uid = this.uid; if (!t || t.kind !== 'evolve' || this.busy) return; if (g.boss.on) { this.say('보스 배틀이 끝나면 진화해요!'); return; }
+    const from = g.displayDef(o), was = g.skill.kit(o), next = C.evolveDef(o.subject, o.speciesId); o.speciesId = next.id; s.dexSeen[next.id] = true; if (o.shiny) g.markShiny(next.id); g.skill.turn[uid] = null; storage.save(s);
+    this.busy = true; this.done++; this.say(`오잉? ${from.name}의 모습이…!`); this.pose('evo'); sfx.cue('learn'); $('care-grow').firstElementChild.classList.add('off');
+    setTimeout(() => {
+      this.busy = false; if (uid === s.activeUid) { const hp = g.allyHP; g.setActiveAlly(hp > 0 ? hp : 100); } if (this.isOpen && this.uid === uid) { const now = g.skill.kit(o), m = fresh(now.fin, was.fin)[0] || fresh(now.atk, was.atk)[0]; this.cheer(`축하해요! ${C.josa(next.name, '으로', '로')} 진화했어요!`, [m && `새 기술 ${C.josa(m.name, '을', '를')} 배웠어요!`]); } g._award({ evolved: true });
+    }, 2100);
+  }
+  // 자랐다! 반짝이고, 소식을 말풍선에 차례로 띄우고(more: 이어서 알릴 것) 읽어 준다
+  cheer(text, more = []) {
+    const r = $('care-yard').getBoundingClientRect(), uid = this.uid, rest = more.filter(Boolean); this.draw(); this.pose('joy'); this.say(text); rest.forEach((t, i) => setTimeout(() => { if (this.isOpen && this.uid === uid && !this.busy && this.tab === 'grow') this.say(t); }, 2400 * (i + 1))); sfx.fanfare(); for (let i = 0; i < 14; i++) setTimeout(() => { if (this.isOpen) this.puff(r.left + r.width * (0.2 + Math.random() * 0.6), r.top + r.height * (0.3 + Math.random() * 0.45), any(['✨', '⭐', '🎉', '🌟'])); }, i * 60);
+    if (this.g.study.voice()) setTimeout(() => { if (this.isOpen) this.g.speakTeach([text, ...rest].join(' '), [text.replace(/(축하해요! ).+ 진화했어요!/, '$1포켓몬이 진화했어요!'), ...rest].join(' ')); }, 700);
+  }
 
   // ---- 쓰다듬기 ----------------------------------------------------------------
   rub(x, y) {

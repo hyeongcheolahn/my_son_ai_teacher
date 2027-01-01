@@ -230,7 +230,7 @@ export class BattleScene {
   // 곁에 있던 포켓몬 key가 앞으로 뛰어나오고, 앞에 있던 포켓몬은 그 자리로 물러난다(쓰러졌으면 쉬러 간다)
   front(key) {
     const c = this.mates && this.mates.find((x) => x.key === key), a = this.ally; if (!c) return; this._endEvolve(); setCharged(this, false); this.mates = this.mates.filter((x) => x !== c); this.ally = c; const back = c.spot; c.fitT = 1; this._move(c, 0);
-    if (a && a.b.alpha > 0.02) { a.b.scale = 1; this.mates.push(a); this._move(a, back); } else if (a) a.dispose(); this.stage.padColor(1, col(c.def.type)); this.fx.after(0.4, () => { if (this.ally === c) { this.stage.padPulse(1, 1); this.say('land'); } }); this._headroom();
+    if (a && !a.down && a.b.alpha > 0.02) { a.b.scale = 1; this.mates.push(a); this._move(a, back); } else if (a) a.dispose(); this.stage.padColor(1, col(c.def.type)); this.fx.after(0.4, () => { if (this.ally === c) { this.stage.padPulse(1, 1); this.say('land'); } }); this._headroom();
   }
   // 새 자리로 깡충 뛴다. 뛰는 도중에 공격이 시작되면 _settle이 바로 제자리에 세운다
   _move(c, spot) { const p = c.home.clone(), q = SPOTS[spot]; c.spot = spot; c.pad.copy(q); if (c.going) c.going.dead = true; this._busy(0.8); c.going = this.fx.tween(0.42, (k) => { c.home.lerpVectors(p, q, ease.inOut(k)); }, () => { c.going = null; }); c.pose(0.42, (m, k) => { const h = Math.sin(k * Math.PI); m.y += h * 0.5; m.sy *= 1 + 0.07 * h; m.sx *= 1 - 0.05 * h; }); }

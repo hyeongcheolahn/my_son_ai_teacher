@@ -31,7 +31,7 @@ function injectStyles() {
     #profile-overlay .pf-card .nm{margin-top:8px;font-size:15px;font-weight:700;
       white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
     #profile-overlay .pf-card .ct{margin-top:3px;font-size:12px;line-height:1.35;color:#667;word-break:keep-all;}
-    #profile-overlay .pf-card.wait{opacity:.6;pointer-events:none;} #profile-overlay .pf-card.wait .ct{color:#3b6cff;font-weight:700;}
+    #profile-overlay .pf-card.wait{opacity:.6;pointer-events:none;} #profile-overlay .pf-card.wait .ct{color:#2f57d8;font-weight:700;}
     #profile-overlay .pf-note{margin:0 0 14px;padding:11px 12px;border-radius:14px;background:#fff6d6;color:#6b4b00;font-size:14px;line-height:1.5;word-break:keep-all;}
     #profile-overlay .pf-cloud{margin:4px 0 2px;padding:10px 12px;border-radius:14px;background:#eef3ff;color:#33466f;font-size:13.5px;line-height:1.5;word-break:keep-all;}
     #profile-overlay .pf-cloud.bad{background:#fff0e4;color:#7a3c00;} #profile-overlay .pf-cloud button{display:block;margin:7px auto 0;padding:8px 18px;border:none;border-radius:999px;background:#3b6cff;color:#fff;font-size:14px;font-weight:700;cursor:pointer;} #profile-overlay .pf-cloud button[data-cloud=link]{background:#fff;color:#2f57d8;box-shadow:0 1px 4px rgba(20,40,90,.18);}
@@ -40,7 +40,7 @@ function injectStyles() {
     #profile-overlay .pf-del{position:absolute;top:4px;right:6px;width:24px;height:24px;
       border:none;border-radius:50%;background:#ffd6dd;color:#c0263e;font-size:14px;
       line-height:24px;cursor:pointer;padding:0;}
-    #profile-overlay .pf-add{background:#eaf7ee;border:2px dashed #9ad6ad;color:#2a8a52;}
+    #profile-overlay .pf-add{background:#eaf7ee;border:2px dashed #9ad6ad;color:#1f7341;}
     #profile-overlay .pf-add .av{font-size:34px;}
     #profile-overlay .big-btn{width:100%;padding:15px;font-size:17px;font-weight:800;
       color:#fff;background:#3b6cff;border:none;border-radius:14px;cursor:pointer;margin-top:6px;}
@@ -53,7 +53,7 @@ function injectStyles() {
     #profile-overlay .av-cell{font-size:30px;padding:10px 0;border:2px solid #e2e9f5;
       background:#f7f9fd;border-radius:14px;cursor:pointer;}
     #profile-overlay .av-cell.sel{border-color:#3b6cff;background:#e7eeff;transform:scale(1.05);}
-    #profile-overlay .link{background:none;border:none;color:#3b6cff;font-size:14px;
+    #profile-overlay .link{background:none;border:none;color:#2f57d8;font-size:14px;
       cursor:pointer;margin-top:12px;text-decoration:underline;}
   `;
   document.head.appendChild(style);
@@ -108,7 +108,7 @@ export function chooseProfile(link = '') {
             </div>
           </div>
           ${cloudBox()}
-          <a class="link" href="recover.html" style="display:inline-block">🛟 백업·복구 도구</a>
+          <a class="link" href="recover.html" style="display:inline-block">💾 백업 파일 만들기 · 불러오기</a>
         </div>`;
       wire();
       overlay.querySelectorAll('.pf-card[data-id]').forEach((el) => {

@@ -35,7 +35,26 @@ export function playUrl(url) {
 }
 export function stopUrl() { try { if (ttsEl) ttsEl.pause(); } catch {} }
 
+// 사람 목소리 한 줄: 준비된 토막(48kHz 소리)부터 차례로 이어 들려준다. push(소리, 뒤에 쉴 초) · close(다 읽었을 때 할 일) · stop()
+// 소리 장치가 잠들어 있으면 잠깐 깨워 보고, 안 되면 null(다른 목소리로 읽는다. 나중에 깨어나 지난 말을 읽는 일이 없게)
+let line = null;
+export async function voiceLine() {
+  const a = ac(); if (!a) return null; if (a.state !== 'running') await Promise.race([Promise.resolve(a.resume()).catch(() => {}), new Promise((ok) => setTimeout(ok, 500))]); if (a.state !== 'running') return null;
+  if (line) line.stop(); const out = a.createGain(), on = new Set(); out.connect(a.destination); let at = 0, then = null, over = false;
+  const end = () => { if (over || !then || on.size) return; over = true; if (line === me) line = null; out.disconnect(); then(); };
+  const me = {
+    push(pcm, gap = 0) {
+      if (over || !pcm.length) return; const b = a.createBuffer(1, pcm.length, 48000), s = a.createBufferSource(); b.getChannelData(0).set(pcm); s.buffer = b; s.connect(out);
+      const t = Math.max(a.currentTime + 0.03, at); at = t + b.duration + gap; on.add(s); s.onended = () => { on.delete(s); end(); }; s.start(t);
+    },
+    close(fn) { then = fn || (() => {}); end(); },
+    stop() { if (over) return; over = true; if (line === me) line = null; const t = a.currentTime; out.gain.setValueAtTime(1, t); out.gain.linearRampToValueAtTime(0, t + 0.03); for (const s of on) { s.onended = null; try { s.stop(t + 0.04); } catch { /* 이미 끝난 토막 */ } } on.clear(); setTimeout(() => out.disconnect(), 200); },
+  };
+  return (line = me);
+}
+
 function unlockAudio() {
+  try { const w = navigator.audioSession; if (w && w.type !== 'playback') w.type = 'playback'; } catch { /* 새 아이폰(16.4부터)에 있는 정식 방법: 무음 스위치가 켜져 있어도 목소리가 들리게 */ }
   ac();
   if (!silentEl) {
     silentEl = new Audio(SILENT_WAV);
@@ -235,10 +254,11 @@ const amb = new Ambience();
 // 지금 목소리로 읽어 주는 중인지. (브라우저가 '읽는 중' 표시를 끄지 않고 멈추는 일이 있어 1분이 넘으면 믿지 않는다)
 let talkAt = 0;
 const talking = () => {
-  let v = false; try { v = !!(ttsEl && ttsEl.src && !ttsEl.paused && !ttsEl.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); } catch {}
+  let v = !!line; try { v = v || !!(ttsEl && ttsEl.src && !ttsEl.paused && !ttsEl.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); } catch {}
   if (!v) talkAt = 0; else if (!talkAt) talkAt = Date.now();
   return v && Date.now() - talkAt < 60000;
 };
+export const talkingNow = () => talking();
 let ambTimer = 0;
 const ambTick = () => { if (!ctx || ctx.state !== 'running' || hidden()) return; try { amb.tick(ctx, !muted && !ambOff, talking()); } catch (e) { clearInterval(ambTimer); console.error('배경 소리를 끕니다:', e); } };
 

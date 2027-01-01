@@ -1,10 +1,10 @@
 // 자동 생성: 어떤 포켓몬이 기술 표(moves.js의 LIST)에서 몇 번째 기술을 배우는지.
 // 다섯 자리 = 1단계·2단계·3단계·필살기·두 번째 기술('-'는 배우지 않음). 공개된 기술 목록에서 그 포켓몬이 실제로 배울 수 있는 것만 골랐다.
-// 알에서 태어나는 가족(data/eggs.js)은 손으로 더했다.
+// 알에서 태어나는 가족(data/eggs.js)과 환상의 포켓몬(data/rare.js)은 손으로 더했다. 환상의 포켓몬은 3단계부터 쓰므로 1단계 칸('-')은 비어 있어도 된다.
 export const LEARN = {
   '0000-': 'wobbuffet',
-  '00000': 'ekans arbok diglett dugtrio mankey primeape growlithe arcanine geodude graveler golem ponyta rapidash cubone marowak rhyhorn rhydon magikarp gyarados onix lapras aerodactyl zacian fletchinder litleo pyroar binacle barbaracle tyrunt amaura phantump trevenant xerneas togepi togetic remoraid octillery trapinch vibrava flygon clamperl huntail volbeat torkoal cleffa clefairy clefable togekiss electivire',
-  '00001': 'sandshrew sandslash vulpix ninetales abra kadabra alakazam machop machoke machamp magnemite magneton mrmime electabuzz magmar zygarde mewtwo flabebe floette florges pancham pangoro noibat hawlucha carbink mareep flaaffy ampharos slugma magcargo phanpy donphan gligar magby sudowoodo lugia ralts kirlia gardevoir makuhita hariyama numel camerupt bagon shelgon salamence magmortar bonsly mimejr',
+  '00000': 'ekans arbok diglett dugtrio mankey primeape growlithe arcanine geodude graveler golem ponyta rapidash cubone marowak rhyhorn rhydon magikarp gyarados onix lapras aerodactyl zacian fletchinder litleo pyroar binacle barbaracle tyrunt amaura phantump trevenant xerneas togepi togetic remoraid octillery trapinch vibrava flygon clamperl huntail volbeat torkoal cleffa clefairy clefable togekiss electivire mew manaphy phione',
+  '00001': 'sandshrew sandslash vulpix ninetales abra kadabra alakazam machop machoke machamp magnemite magneton mrmime electabuzz magmar zygarde mewtwo flabebe floette florges pancham pangoro noibat hawlucha carbink mareep flaaffy ampharos slugma magcargo phanpy donphan gligar magby sudowoodo lugia ralts kirlia gardevoir makuhita hariyama numel camerupt bagon shelgon salamence magmortar bonsly mimejr marshadow',
   '00002': 'seel dewgong aron lairon aggron meditite medicham riolu lucario',
   '00003': 'hitmontop tyrogue',
   '00004': 'krabby kingler zamazenta corsola',
@@ -48,13 +48,13 @@ export const LEARN = {
   '02201': 'porygon',
   '02302': 'surskit masquerain',
   '1000-': 'honedge doublade aegislash pineco',
-  '10000': 'bellsprout weepinbell victreebel grimer muk voltorb electrode staryu starmie rayquaza skrelp yanma elekid taillow swellow carvanha sharpedo lileep cradily anorith armaldo luvdisc',
+  '10000': 'bellsprout weepinbell victreebel grimer muk voltorb electrode staryu starmie rayquaza skrelp yanma elekid taillow swellow carvanha sharpedo lileep cradily anorith armaldo luvdisc deoxys',
   '10001': 'spritzee aromatisse sylveon',
-  '10003': 'forretress',
+  '10003': 'forretress magearna',
   '10010': 'chespin quilladin chesnaught',
   '10111': 'spearow fearow',
   '10200': 'swablu',
-  '10201': 'corphish crawdaunt',
+  '10201': 'corphish crawdaunt darkrai',
   '1100-': 'dragalge',
   '11000': 'koffing weezing natu xatu gulpin swalot altaria sableye',
   '11002': 'spheal sealeo walrein',
@@ -62,7 +62,7 @@ export const LEARN = {
   '11013': 'chikorita bayleef meganium',
   '11110': 'totodile croconaw feraligatr swinub piloswine',
   '11113': 'smoochum jynx',
-  '11120': 'minun',
+  '11120': 'minun zeraora',
   '12001': 'aurorus',
   '12002': 'gastly haunter gengar',
   '12003': 'pumpkaboo gourgeist',
@@ -98,4 +98,10 @@ export const LEARN = {
   '32013': 'skitty delcatty',
   '32130': 'whismur loudred exploud',
   '42122': 'azurill',
+  '-0000': 'celebi diancie volcanion',
+  '-0002': 'shaymin',
+  '-0014': 'jirachi',
+  '00203': 'zarude',
+  '01001': 'hoopa',
+  '10002': 'melmetal',
 };

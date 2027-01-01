@@ -45,15 +45,16 @@ const same = (m) => m.k + (m.t || m.s || '');
 const accuracy = (log) => { const l = (log || []).slice(-40); return l.length < 10 ? 0.75 : l.filter((e) => e.correct).length / l.length; };
 
 // 오늘의 미션 세 개를 새로 뽑는다. mine: 지금 함께 다니는 포켓몬의 타입
-export function newMissions(state, mine, rnd = Math.random) {
+// fights: 하루에 할 수 있는 배틀 수(plan.js). 적으면 배틀에서 하는 미션도 가볍게
+export function newMissions(state, mine, fights = 9, rnd = Math.random) {
   const sub = state.currentSubject, any = (l) => l[Math.floor(rnd() * l.length)], old = goodMission(state.mission), past = old ? old.list.map(same) : [], acc = accuracy(state.log);
   const others = C.SUBJECTS.map((s) => s.key).filter((k) => k !== sub && k !== 'random' && (state.log || []).some((e) => e.subject === k));      // 해 본 적이 있는 다른 과목만
   const all = typesOf(sub).filter((t) => !past.includes('type' + t)), kind = all.filter((t) => C.effectiveness(mine, t) >= 1 && C.effectiveness(t, mine) <= 1);      // 내 포켓몬이 힘든 타입은 되도록 피한다
   const wild = wildOf(sub), unseen = wild.filter((w) => !(state.dexCaught || {})[w.id]).length / Math.max(1, wild.length), berry = ITEMS.some((x) => x.kind === 'berry' && countOf(state, x.id) > 0);
   const slots = [
     [[3, { k: 'right', need: any([10, 12, 15]) }], [2, { k: 'combo', need: acc >= 0.8 ? 5 : acc >= 0.65 ? 4 : 3 }], (state.review || []).length >= 3 && [2, { k: 'review', need: 3 }], others.length && [2, { k: 'subject', s: any(others), need: 5 }]],
-    [[6, { k: 'type', t: any(kind.length ? kind : all), need: 2 }], [2, { k: 'catch', need: 3 }], unseen >= 0.5 && [2, { k: 'new', need: unseen >= 0.75 ? 2 : 1 }]],
-    [[3, { k: 'power', need: (state.powerWins || 0) >= 3 ? 2 : 1 }], [3, { k: 'super', need: 3 }], [2, { k: 'win', need: 4 }], [2, { k: 'care', need: 1 }], berry && [2, { k: 'berry', need: 1 }]],
+    [[6, { k: 'type', t: any(kind.length ? kind : all), need: fights <= 5 ? 1 : 2 }], [2, { k: 'catch', need: fights <= 3 ? 1 : fights <= 5 ? 2 : 3 }], unseen >= 0.5 && [2, { k: 'new', need: unseen >= 0.75 && fights > 5 ? 2 : 1 }]],
+    [[3, { k: 'power', need: (state.powerWins || 0) >= 3 ? 2 : 1 }], [3, { k: 'super', need: 3 }], [2, { k: 'win', need: fights <= 3 ? 2 : fights <= 5 ? 3 : 4 }], [2, { k: 'care', need: 1 }], berry && [2, { k: 'berry', need: 1 }]],
   ];
   return slots.map((slot, i) => {
     const ok = slot.filter((x) => x && (x[1].k !== 'type' || x[1].t)), other = ok.filter((x) => !past.includes(same(x[1]))), pool = other.length ? other : ok;      // 어제와 다른 것으로

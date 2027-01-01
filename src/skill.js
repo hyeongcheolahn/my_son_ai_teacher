@@ -4,7 +4,7 @@
 import * as C from './creatures.js';
 import { artOf, artUrl } from './data/dex.js';
 import { fresh, kit, nextMoves, rankOf } from './data/moves.js';
-import { speak, speakSupported } from './tts.js';
+import { say } from './voice.js';
 import { sfx } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -50,7 +50,7 @@ export class Skill {
     const el = $('learn-card'); if (!el) return; const name = c.d.name.replace(' 💎', ''), top = c.atk || c.fin, row = (ic, t, a, b) => `<p>${ic} ${t} ${a && a.name !== b.name ? `<s>${a.name}</s> ➜ ` : ''}<b>${b.name}</b></p>`;
     el.style.setProperty('--c', C.typeColor(c.d.type)); el.innerHTML = `<img src="${artUrl(artOf(c.d))}" alt="" /><div><h3>${C.josa(name, '은', '는')} <b>${top.name}</b>${C.josa(top.name, '을', '를').slice(top.name.length)} 배웠다!</h3>${c.atk ? row('⚔️', '공격', c.more ? null : c.a0, c.atk) : ''}${c.fin ? row('🔥', '필살기', c.f0, c.fin) : ''}</div>`;
     el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(this.stop); this.stop = setTimeout(() => el.classList.remove('on'), SHOW - 80);
-    sfx.cue('learn'); if (speakSupported() && !sfx.isMuted()) setTimeout(() => speak(`${C.josa(name, '은', '는')} ${C.josa(top.name, '을', '를')} 배웠다!`, 'ko-KR'), 420);
+    sfx.cue('learn'); if (!sfx.isMuted()) setTimeout(() => say(`${C.josa(name, '은', '는')} ${C.josa(top.name, '을', '를')} 배웠다!`, 'ko-KR', `새 기술 ${C.josa(top.name, '을', '를')} 배웠어요!`), 420);
   }
 
   // 변신 단추에 붙일 말: 변신하면 배우는 기술
@@ -58,10 +58,15 @@ export class Skill {
 
   // ---- 다음에 배울 기술 -------------------------------------------------------------
   next(o) { const d = o && this.base(o); return d ? nextMoves(o, d, d.evolvesToId ? C.evolveDef(o.subject, o.speciesId) : null) : null; }
+  // 다음에 배울 기술 한 줄(HTML). 모두 배웠으면 ''
+  soon(o) {
+    const n = this.next(o), one = (ic, x) => (x ? `<span>${ic} <b>${x.name}</b></span> ` : ''); if (!n) return '';
+    return `${n.to ? (o.lv >= n.lv ? `<em>${C.josa(n.to.name, '으로', '로')} 진화하면</em>` : `Lv.${n.lv}에 ${C.josa(n.to.name, '으로', '로')} 진화하면`) : /^Lv/.test(n.when) ? n.when : o.lv >= n.lv ? `<em>${n.when}</em>` : `Lv.${n.lv}에 ${n.when}`} ${one('⚔️', n.atk)}${one('🔥', n.fin)}`;
+  }
   // 가방의 포켓몬 탭 맨 위: 대표 포켓몬의 기술과 다음에 배울 기술
   panel(o) {
-    const g = this.g, d = g.displayDef(o), k = this.kit(o), n = this.next(o), m = (x) => `<b>${x.name}</b>`, one = (ic, x) => (x ? `<span>${ic} ${m(x)}</span> ` : ''); if (!d) return '';
-    const lock = n ? `<p class="mon-lock">🔒 ${n.to ? (o.lv >= n.lv ? `<em>${C.josa(n.to.name, '으로', '로')} 진화하면</em>` : `Lv.${n.lv}에 ${C.josa(n.to.name, '으로', '로')} 진화하면`) : /^Lv/.test(n.when) ? n.when : o.lv >= n.lv ? `<em>${n.when}</em>` : `Lv.${n.lv}에 ${n.when}`} ${one('⚔️', n.atk)}${one('🔥', n.fin)}</p>` : '<p class="mon-lock">🌟 배울 수 있는 기술을 모두 배웠어요!</p>';
+    const g = this.g, d = g.displayDef(o), k = this.kit(o), n = this.soon(o), m = (x) => `<b>${x.name}</b>`; if (!d) return '';
+    const lock = n ? `<p class="mon-lock">🔒 ${n}</p>` : '<p class="mon-lock">🌟 배울 수 있는 기술을 모두 배웠어요!</p>';
     return `<img src="${artUrl(artOf(d))}" alt="" /><div><h3>${d.name} <small>Lv.${o.lv}</small></h3><p>⚔️ 공격 ${k.atk.map(m).join(' · ')}</p><p>🔥 필살기 ${k.fin.map(m).join(' · ')}</p>${lock}</div>`;
   }
 }

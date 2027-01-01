@@ -8,8 +8,10 @@ import { addItem, itemById } from './data/items.js';
 import { itemImg } from './data/itemart.js';
 import { BOX, BOX_LUCK, KINDS, LURE, LURE_WEAK, START, boxUrl, goodMission, homesOf, newMissions, textOf, wildOf } from './data/missions.js';
 import { dayKey } from './analytics.js';
+import { fights } from './plan.js';
 import { rarityColor, rarityLabel } from './stickers.js';
 import { sfx } from './audio.js';
+import { hush } from './voice.js';
 import * as storage from './storage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +36,7 @@ export class Mission {
   // 오늘 미션이 아직 없으면 만든다
   fresh() {
     const s = this.state, today = dayKey(), m = this.now, d = this.g.activeDef(); if ((s.totalCorrect || 0) < START || this.ready || (m && m.day === today)) return false;
-    s.mission = { day: today, list: newMissions(s, (d && d.type) || 'normal') }; storage.save(s); this.news = null; this.chip(); return true;
+    s.mission = { day: today, list: newMissions(s, (d && d.type) || 'normal', fights(s).max) }; storage.save(s); this.news = null; this.chip(); return true;
   }
   // 게임을 시작할 때. busy: 이어 할 배틀이 있다(상자는 그 배틀이 끝난 다음에)
   gift(done, busy) {
@@ -101,7 +103,7 @@ export class Mission {
     const t = { review: '위쪽 📝 단추를 눌러요', power: '💥 단추를 누르고 어려운 문제를 맞혀요', super: '상대가 약한 타입으로 공격해요. 🔄 교체도 좋아요', berry: '볼을 던지기 전에 🎒 가방에서 줘요', care: '🎒 가방의 포켓몬 → 💗 돌보기' }[x.k]; return t ? `<small>${t}</small>` : '';
   }
   up(box) { const m = $('mission-modal'), b = m.querySelector('.modal-box'); m.classList.toggle('box', !!box); m.classList.remove('hidden'); if (b) b.scrollTop = 0; }
-  close() { const f = this.after; this.after = null; try { window.speechSynthesis.cancel(); } catch { /* 소리 없는 기기 */ } $('mission-modal').classList.add('hidden'); if (f) f(); }
+  close() { const f = this.after; this.after = null; hush(); $('mission-modal').classList.add('hidden'); if (f) f(); }
   stop() { this.after = null; }        // 다른 지방으로 갔다(창은 게임이 닫는다)
 
   // ---- 선물 상자 -----------------------------------------------------------------

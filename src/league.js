@@ -94,7 +94,7 @@ export class League {
     const say = `${o.type ? `${typeLabel(o.type)} 타입에는 ${strong.map(typeLabel).join(', ')} 타입이 강해.` : '챔피언은 여러 타입을 써.'} 누구를 내보낼까?`;
     this.show(`<button class="lg-back" aria-label="리그로 돌아가기">‹</button><div class="lg-who">${badgeImg(s, o)}<div><small>${o.title}</small><h2>${esc(o.name)}</h2><p>“${LINES[o.type]}”</p></div></div>
       <div class="lg-foes${o.team.length > 3 ? ' four' : ''}">${o.team.map((d) => `<div>${pic(d)}<b>${d.name}</b><span>Lv.${d.lv} ${chip(d.type)}</span></div>`).join('')}</div>
-      <p class="lg-info">📚 ${lo === hi ? `${lo + 1}단계` : `${lo + 1}~${hi + 1}단계`} 생각하는 문제 · ⏳ 기회 <b>${o.turns}번</b></p>
+      <p class="lg-info">📚 ${lo === hi ? `${lo + 1}단계` : `${lo + 1}~${hi + 1}단계`} 생각하는 문제 · ⏳ 기회 <b>${o.turns}번</b>${this.g.study.leftText()}</p>
       <h3>누구를 내보낼까? <button class="lg-say" aria-label="읽어 주기">🔊</button></h3>${strong.length ? `<p class="lg-strong">${strong.map(chip).join('')} 타입이 강해요!</p>` : '<p class="lg-strong">여러 타입이 나와요. 대결 중에도 🔄 교체할 수 있어요!</p>'}
       <div class="lg-mine">${list.map((x) => `<button class="lg-pick${x === sel ? ' on' : ''}" data-u="${x.o.uid}">${pic(x.d, 'lg-mini')}<b>${x.d.name}${x === me ? ' ⭐' : ''}</b><span>Lv.${x.o.lv} ${chip(x.d.type)}</span>${tag(x.m)}</button>`).join('')}${!more && mine.length > list.length ? `<button class="lg-pick lg-more">모두 보기<br>${mine.length}마리</button>` : ''}</div>
       <div class="lg-foot"><p><b>${sel.d.name}</b>: 정답 ${n}번쯤에 한 마리!</p><button class="big-action lg-go">⚔️ 도전!</button></div>`, {
@@ -123,7 +123,7 @@ export class League {
 
   // ---- 대결 -------------------------------------------------------------------
   start(o, uid) {
-    const g = this.g, was = this.state.activeUid; if (!g.study.pay()) { this.close(); g.study.noTicket(); return; } this.resume = null; g.hideAllModals(); const moved = g.swap.home() != null; this.state.activeUid = uid; if (moved || uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
+    const g = this.g, was = this.state.activeUid; if (!g.study.pay()) { this.close(); g.study.noFight(); return; } this.resume = null; g.hideAllModals(); const moved = g.swap.home() != null; this.state.activeUid = uid; if (moved || uid !== was) g.setActiveAlly(); else { g.allyHP = 100; g.setAllyHP(); }   // 대결은 가득 찬 체력으로 시작
     const m = this.match = { o, k: 0, right: 0, wrong: 0, mine: new Set([uid]), again: o.i < peek(this.state, this.subject).n };       // mine: 이 대결에서 싸운 내 포켓몬
     g.locked = true; g.bag.closeCatch(); $('transform-btn').classList.add('hidden'); g.enemy = this.foe(0, null); storage.save(this.state); g.hud.show('battle'); g.refreshTop();
     const ms = this.versus(o); setTimeout(() => { if (this.match === m) this.sendOut(); }, ms);
@@ -166,7 +166,7 @@ export class League {
     const g = this.g, s = this.subject, r = record(this.state, s), champ = o.kind === 'champ', gym = o.kind === 'gym', nx = r.n < STEPS ? opponent(s, r.n, r.round) : null, hall = r.hall[r.hall.length - 1];
     const title = !first ? `${josa(o.name, '을', '를')} 또 이겼다!` : champ ? `${regionOf(s)} 챔피언이 됐다!` : gym ? `${josa(o.badge, '을', '를')} 얻었다!` : `사천왕 ${josa(o.name, '을', '를')} 이겼다!`;
     const more = !first ? '' : champ ? '명예의 전당에 이름을 올렸어요!' : r.n === GYMS ? '배지 8개를 모두 모았어요! 이제 사천왕이에요!' : r.n === GYMS + ELITE ? '사천왕을 모두 이겼어요! 이제 챔피언이에요!' : gym ? `모은 배지 ${r.n} / ${GYMS}` : `사천왕 ${r.n - GYMS} / ${ELITE}`;
-    if (!sfx.isMuted()) g.speakTeach(`축하해! ${title} ${more}`);
+    if (!sfx.isMuted()) g.speakTeach(`축하해! ${title} ${!first || champ || r.n === GYMS || r.n === GYMS + ELITE ? more : gym ? `배지를 ${r.n}개 모았어요!` : `사천왕을 ${r.n - GYMS}명 이겼어요!`}`);
     this.show(`<div class="lg-prize"><i></i>${badgeImg(s, o)}</div><h2>${esc(title)}</h2>${more ? `<p class="lg-more-txt">${more}</p>` : ''}
       ${first && champ && hall ? `<div class="lg-fame big">${hall.team.map(fame).join('')}</div>` : ''}
       <p class="modal-sub">맞힌 문제 ${m.right}개${m.wrong ? ` · 틀린 문제 ${m.wrong}개` : ' · 하나도 안 틀렸어요!'}</p>

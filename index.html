@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ko" data-v="30">
+<html lang="ko" data-v="34">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
@@ -22,6 +22,24 @@
     }
   }
   </script>
+  <!-- 앱 파일을 여섯 단계로 나눠 차례차례 받지 않고 한꺼번에 받는다. import 지도 뒤에 있어야 한다. 새 파일이 여기 없어도 앱은 똑같이 움직인다(조금 늦게 받을 뿐) -->
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" crossorigin>
+  <link rel="modulepreload" href="src/game.js"><link rel="modulepreload" href="src/gate.js"><link rel="modulepreload" href="src/profile.js"><link rel="modulepreload" href="src/exit.js"><link rel="modulepreload" href="src/account.js"><link rel="modulepreload" href="src/cloud.js"><link rel="modulepreload" href="src/storage.js"><link rel="modulepreload" href="src/scene.js">
+  <link rel="modulepreload" href="src/mathengine.js"><link rel="modulepreload" href="src/stages.js"><link rel="modulepreload" href="src/creatures.js"><link rel="modulepreload" href="src/merge.js"><link rel="modulepreload" href="src/data/items.js"><link rel="modulepreload" href="src/bag.js"><link rel="modulepreload" href="src/swap.js"><link rel="modulepreload" href="src/league.js">
+  <link rel="modulepreload" href="src/keep.js"><link rel="modulepreload" href="src/skill.js"><link rel="modulepreload" href="src/data/moves.js"><link rel="modulepreload" href="src/egg.js"><link rel="modulepreload" href="src/mission.js"><link rel="modulepreload" href="src/care.js"><link rel="modulepreload" href="src/data/care.js"><link rel="modulepreload" href="src/boss.js">
+  <link rel="modulepreload" href="src/alpha.js"><link rel="modulepreload" href="src/study.js"><link rel="modulepreload" href="src/plan.js"><link rel="modulepreload" href="src/table.js"><link rel="modulepreload" href="src/pquiz.js"><link rel="modulepreload" href="src/ai.js"><link rel="modulepreload" href="src/qcard.js"><link rel="modulepreload" href="src/viz.js">
+  <link rel="modulepreload" href="src/trace.js"><link rel="modulepreload" href="src/data/boss.js"><link rel="modulepreload" href="src/power.js"><link rel="modulepreload" href="src/data/dex.js"><link rel="modulepreload" href="src/data/shiny.js"><link rel="modulepreload" href="src/audio.js"><link rel="modulepreload" href="src/motion.js"><link rel="modulepreload" href="src/bankq.js">
+  <link rel="modulepreload" href="src/unitkit.js"><link rel="modulepreload" href="src/tts.js"><link rel="modulepreload" href="src/voice.js"><link rel="modulepreload" href="src/analytics.js"><link rel="modulepreload" href="src/teach.js"><link rel="modulepreload" href="src/achievements.js"><link rel="modulepreload" href="src/stickers.js"><link rel="modulepreload" href="src/minigames.js">
+  <link rel="modulepreload" href="src/hud.js"><link rel="modulepreload" href="src/qr.js"><link rel="modulepreload" href="src/mastery.js"><link rel="modulepreload" href="src/gfx/common.js"><link rel="modulepreload" href="src/gfx/stage.js"><link rel="modulepreload" href="src/gfx/fx.js"><link rel="modulepreload" href="src/gfx/creature.js"><link rel="modulepreload" href="src/gfx/post.js">
+  <link rel="modulepreload" href="src/gfx/film.js"><link rel="modulepreload" href="src/gfx/smear.js"><link rel="modulepreload" href="src/gfx/idle.js"><link rel="modulepreload" href="src/gfx/moves.js"><link rel="modulepreload" href="src/gfx/moves2.js"><link rel="modulepreload" href="src/gfx/impact.js"><link rel="modulepreload" href="src/gfx/itemfx.js">
+  <link rel="modulepreload" href="src/gfx/eggfx.js"><link rel="modulepreload" href="src/gfx/powerfx.js"><link rel="modulepreload" href="src/gfx/bossfx.js"><link rel="modulepreload" href="src/engine.js"><link rel="modulepreload" href="src/course.js"><link rel="modulepreload" href="src/voiceview.js"><link rel="modulepreload" href="src/tableview.js"><link rel="modulepreload" href="src/advice.js">
+  <link rel="modulepreload" href="src/lesson.js"><link rel="modulepreload" href="src/data/league.js"><link rel="modulepreload" href="src/data/regions.js"><link rel="modulepreload" href="src/data/wild_extra.js"><link rel="modulepreload" href="src/data/unova.js"><link rel="modulepreload" href="src/data/eggs.js"><link rel="modulepreload" href="src/data/rare.js">
+  <link rel="modulepreload" href="src/data/itemart.js"><link rel="modulepreload" href="src/data/balls.js"><link rel="modulepreload" href="src/data/badgeart.js"><link rel="modulepreload" href="src/data/learn.js"><link rel="modulepreload" href="src/data/eggart.js"><link rel="modulepreload" href="src/data/missions.js"><link rel="modulepreload" href="src/data/alphas.js">
+  <link rel="modulepreload" href="src/pokequiz.js"><link rel="modulepreload" href="src/hands.js"><link rel="modulepreload" href="src/data/strokes.js"><link rel="modulepreload" href="src/synth.js"><link rel="modulepreload" href="src/ambience.js"><link rel="modulepreload" href="src/mathq.js"><link rel="modulepreload" href="src/data/science.js"><link rel="modulepreload" href="src/data/english.js">
+  <link rel="modulepreload" href="src/data/hanja.js"><link rel="modulepreload" href="src/data/korean.js"><link rel="modulepreload" href="src/aloud.js"><link rel="modulepreload" href="src/gfx/particles.js"><link rel="modulepreload" href="src/gfx/nature.js"><link rel="modulepreload" href="src/gfx/fallback.js"><link rel="modulepreload" href="src/askq.js">
+  <link rel="modulepreload" href="src/shapes.js"><link rel="modulepreload" href="src/data/kinds.js"><link rel="modulepreload" href="src/data/course/math0.js"><link rel="modulepreload" href="src/data/course/math1.js"><link rel="modulepreload" href="src/data/course/math2.js"><link rel="modulepreload" href="src/data/course/math3.js"><link rel="modulepreload" href="src/data/course/math4.js">
+  <link rel="modulepreload" href="src/data/course/math5.js"><link rel="modulepreload" href="src/data/course/korean1.js"><link rel="modulepreload" href="src/data/course/korean2.js"><link rel="modulepreload" href="src/data/course/english1.js"><link rel="modulepreload" href="src/data/course/hanja1.js"><link rel="modulepreload" href="src/data/course/science1.js">
+  <link rel="modulepreload" href="src/data/course/science2.js"><link rel="modulepreload" href="src/data/course/coding1.js"><link rel="modulepreload" href="src/data/pokefacts.js"><link rel="modulepreload" href="src/code.js"><link rel="modulepreload" href="src/data/stories.js"><link rel="modulepreload" href="src/data/asks.js">
 </head>
 <body>
   <div id="app" class="cine">
@@ -38,7 +56,7 @@
         </span>
       </button>
       <div class="stage-info">
-        <button id="exit-btn" class="region-chip" title="저장하고 나가기" aria-label="저장하고 나가기">🚪<span id="exit-label"> 저장·나가기</span></button>
+        <button id="exit-btn" class="region-chip" title="저장하고 나가기" aria-label="저장·나가기">🚪<span id="exit-label"> 저장·나가기</span></button>
         <div class="stage-mid">
           <button id="region-btn" class="region-chip">📚 공부방</button>
           <button id="league-btn" class="region-chip league hidden">🏆 리그</button>
@@ -206,7 +224,7 @@
     <!-- 우두머리 도전장: 단원을 다 익히면 나타난다 -->
     <div id="alpha-modal" class="modal hidden">
       <div class="modal-box"><div id="alpha-stage"><img id="alpha-art" alt="" /><b>🔥 우두머리 도전!</b><button id="alpha-say" class="lg-say" aria-label="읽어 주기">🔊</button></div><div id="alpha-body"></div>
-        <div class="bs-foot"><button id="alpha-later">나중에</button><button id="alpha-go" class="big-action">🔥 도전!</button></div></div>
+        <div class="bs-foot"><button id="alpha-later">나중에</button><button id="alpha-go" class="big-action">🔥 도전하러 가기</button></div></div>
     </div>
 
     <!-- 배틀이 끝나면: 한 번 더 싸울지, 공부하러 갈지 -->
@@ -252,7 +270,9 @@
       <button id="care-x" class="modal-x" aria-label="닫기">✕</button>
       <div class="modal-box">
         <div id="care-yard"><div id="care-body"><img id="care-mon" alt="" draggable="false" /></div><div id="care-fx"></div><div id="care-say" role="status"></div></div>
+        <div id="care-tabs"><button data-t="grow">🍬 키우기</button><button data-t="care">💗 돌보기</button></div>
         <div id="care-info"></div>
+        <div id="care-grow"></div>
         <div id="care-pets"></div>
         <div id="care-food"></div>
         <div id="care-row"></div>
@@ -286,6 +306,7 @@
         <button id="motion-toggle" class="report-btn nav-full">🎬 배틀 움직임: 크게</button>
 
         <div id="account-box" class="acct-panel"></div>
+        <a class="report-btn nav-full bk-btn" href="recover.html">💾 백업 파일 만들기<small>불러오기 · 사라진 진행도 찾기도 여기서 해요</small></a>
 
         <div class="report-box">
           <div class="report-btns">
@@ -297,8 +318,7 @@
         </div>
 
         <button id="reset-btn" class="reset-btn">진행도 초기화</button>
-        <div class="recover-link"><a href="recover.html">🛟 백업·복구 도구 (백업 받기 / 사라진 진행도 찾기)</a></div>
-        <div class="app-ver">버전 2026-12-31 · v30 (배우고 익히고 도전하는 공부방·그림으로 보고 손으로 해 보는 수업·초등 1학년부터 중학교 과정까지·실력에 맞춰 바뀌는 문제와 복습·도전권과 우두머리 배틀·코딩 과목과 하나지방·서른네 가지 포켓몬 퀴즈·AI 선생님·부모용 능숙도 지도·NAS 로그인으로 어느 기기에서든 이어 하기·영화처럼 찍는 배틀)</div>
+        <div class="app-ver">버전 2027-01-01 · v34 (사람처럼 읽어 주는 목소리·요일별·날짜별 시간표·배우고 익히고 도전하는 공부방·그림으로 보고 손으로 해 보는 수업·초등 1학년부터 중학교 과정까지·실력에 맞춰 바뀌는 문제와 복습·하루 배틀과 경험사탕·키운 포켓몬으로 보는 우두머리 시험·선물 상자와 환상의 포켓몬·코딩 과목과 하나지방·서른네 가지 포켓몬 퀴즈·AI 선생님·부모용 능숙도 지도·NAS 로그인으로 어느 기기에서든 이어 하기·영화처럼 찍는 배틀)</div>
         <button class="close-btn" data-close="parent-modal">닫기</button>
       </div>
     </div>

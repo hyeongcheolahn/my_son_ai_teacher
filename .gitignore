@@ -11,3 +11,6 @@
 server/data/
 server/keys.json
 keys.json
+# 목소리 만들 때 받는 것과 만드는 중인 것
+tools/voice/out/
+tools/voice/__pycache__/

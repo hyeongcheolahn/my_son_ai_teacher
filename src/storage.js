@@ -23,7 +23,7 @@ const DEFAULT = () => ({
   achievements: {},            // { achId: 달성시각(ms) } — 업적(배지)
   stickers: {},                // { stickerId: 개수 } — 스티커 앨범
   // items / itemsFound / bagSeen(가방)은 여기 두지 않는다 → 없으면 '처음 받은 가방'으로 보고 시작 선물을 준다(data/items.js)
-  // study(공부방: 도전권·오늘의 공부·도장)도 여기 두지 않는다 → 없으면 study.js가 처음 도전권을 준다
+  // study(공부방: 하루 배틀·오늘의 공부·도장)도 여기 두지 않는다 → 없으면 plan.js의 room이 만든다
   // egg / eggRest / hatched(포켓몬 알)도 여기 두지 않는다 → hatched가 없으면 '아직 알을 받은 적이 없다'(egg.js)
   streak: 0,                   // 연속 학습 일수
   lastPlayDay: null,           // 마지막으로 논 날(YYYY-MM-DD)

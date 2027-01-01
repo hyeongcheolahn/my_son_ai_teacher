@@ -4,6 +4,7 @@ import { REGIONS } from './data/regions.js';
 import { EXTRA_WILD, RIVALS } from './data/wild_extra.js';
 import { UNOVA } from './data/unova.js';
 import { EGG_DEFS } from './data/eggs.js';
+import { RARE_DEFS } from './data/rare.js';
 
 export const SUBJECTS = [
   { key: 'math', short: '수학', label: '수학 (+도형·시계)', region: '관동', emoji: '➕', hue: '#257de0' },
@@ -169,7 +170,7 @@ function toDef(item, subject, opts = {}) {
 export function getRegion(subject) { return REGIONS[subject]; }
 
 export function getCreatureDef(subject, id) {
-  if (subject === 'egg') { const e = EGG_DEFS.get(id); return e ? toDef(e, 'egg') : null; }      // 알에서 태어난 포켓몬
+  if (subject === 'egg' || subject === 'rare') { const e = (subject === 'egg' ? EGG_DEFS : RARE_DEFS).get(id); return e ? toDef(e, subject) : null; }      // 알에서 태어난 포켓몬, 환상의 포켓몬
   const r = REGIONS[subject];
   if (!r) return null;
   if (r.legendary.id === id) return toDef(r.legendary, subject, { legendary: true });
@@ -182,7 +183,7 @@ export function findDefAnywhere(id) {
     const d = getCreatureDef(sub, id);
     if (d) return d;
   }
-  return getCreatureDef('egg', id);
+  return getCreatureDef('egg', id) || getCreatureDef('rare', id);
 }
 
 // 포켓몬 리그에서만 나오는 포켓몬

@@ -3,7 +3,7 @@
 //   mine   이 기기의 기록 / theirs  NAS의 기록
 // 원칙: 한쪽만 바뀐 칸은 바뀐 쪽을 쓰고, 둘 다 바뀐 칸은 두 기기에서 한 일을 모두 남긴다(맞힌 문제 +3과 +5 → +8).
 //       base를 모르면 더할 수 없다(같은 것을 두 번 셀 수 있다) → 큰 쪽을 남긴다. 포켓몬은 어떤 경우에도 사라지지 않는다.
-import { bar, FIRST_QUIZ, FIRST_TICKETS, ready } from './mastery.js';
+import { bar, FIRST_QUIZ, FIRST_SET, FIRST_TICKETS, ready } from './mastery.js';
 const own = (o, k) => (o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
 const obj = (o) => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
 const arr = (l) => (Array.isArray(l) ? l : []);
@@ -11,6 +11,7 @@ const num = (v) => (Number.isFinite(v) ? v : 0);
 const keysOf = (...l) => [...new Set(l.flatMap((o) => Object.keys(obj(o))))];
 const UNIQUE = 1e12;                 // 이보다 큰 번호는 만들 때부터 겹치지 않는다(newUid)
 const LOG = 1000, REVIEW = 40, SEEN = 60;
+export const TOP_LV = 100;           // 포켓몬의 가장 높은 레벨
 
 // 내용이 같은지(칸의 순서는 보지 않는다. undefined인 칸은 없는 것과 같다)
 export function eq(a, b) {
@@ -51,7 +52,7 @@ export function merge(base, mine, theirs, opt = {}) {
   const total = (o) => { let n = num(o.xp); for (let l = 1; l < o.lv; l++) n += need(l); return n; };
   function mon(b, a, t) {
     const y = total(a), z = total(t), grown = (o) => root(o.subject, o.speciesId) !== o.speciesId, hi = y !== z ? (y > z ? a : t) : grown(a) !== grown(t) ? (grown(a) ? a : t) : pick(a, t), look = (o) => [o.speciesId, o.form, o.tera], [speciesId, form, tera] = b ? three(look(b), look(a), look(t), () => look(hi)) : look(hi), out = { ...(hi === a ? t : a), ...hi, speciesId, form, tera, shiny: a.shiny || t.shiny };
-    let n = b ? Math.max(y, z, y + z - total(b)) : Math.max(y, z), lv = 1; while (n >= need(lv)) n -= need(lv++); out.lv = lv; out.xp = n;
+    const top = Math.max(TOP_LV, num(a.lv), num(t.lv)); let n = b ? Math.max(y, z, y + z - total(b)) : Math.max(y, z), lv = 1; while (lv < top && n >= need(lv)) n -= need(lv++); out.lv = lv; out.xp = lv === TOP_LV ? 0 : n;
     if (a.heart || t.heart) out.heart = Math.min(100, b ? add(b.heart, a.heart, t.heart) : Math.max(num(a.heart), num(t.heart)));
     if (a.care && t.care) out.care = a.care.d === t.care.d ? { d: a.care.d, p: Math.max(num(a.care.p), num(t.care.p)), e: Math.max(num(a.care.e), num(t.care.e)) } : later(a.care, t.care, 'd');
     for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k]; return out;
@@ -80,13 +81,14 @@ export function merge(base, mine, theirs, opt = {}) {
     }
     x.current = cur; if (a.seen || t.seen) x.seen = [...arr(pick(t, a).seen), ...arr(pick(a, t).seen)].filter((v, i, l) => l.lastIndexOf(v) === i).slice(-SEEN); return x;
   };
-  // 공부방(study.js): 도전권은 더하고, 도장·수업은 모두 남기고, 오늘의 공부는 같은 차림이면 해낸 것을 합친다
+  // 공부방(study.js): 연 배틀과 한 배틀, 날마다 한 공부는 더하고, 도장·수업은 모두 남기고, 오늘의 공부는 같은 차림이면 해낸 것을 합친다. 설정은 칸마다(그날만 바꾼 시간표는 날마다) 바꾼 쪽을 쓴다
   const room = (b, a, t) => {
-    if (!a || !t) return a || t; const plan = (o) => [own(o, 'day'), own(o, 'plan')], did = (o) => arr(o.plan).filter((x) => x.ok).length, id = (x) => [x.k, x.s, x.u, JSON.stringify(x.f)].join('|');
-    const R = { tickets: (x, y, z) => add(x ?? FIRST_TICKETS, y, z), quiz: (x, y, z) => add(x ?? FIRST_QUIZ, y, z), stamps: (x, y, z) => each(known ? x : {}, y, z, yes), min: counts, lessons: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => ({ ...over(q, r), n: add(own(p, 'n'), q.n, r.n), s: Math.max(num(q.s), num(r.s)) })), place: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => pick(q, r)) };
+    if (!a || !t) return a || t; const plan = (o) => [own(o, 'day'), own(o, 'plan'), own(o, 'sig')], did = (o) => arr(o.plan).filter((x) => x.ok).length, id = (x) => [x.k, x.s, x.u, JSON.stringify(x.f)].join('|');
+    const last = (x, y, z) => (y > z ? y : z), set = (x, y, z) => { const p = known ? x : FIRST_SET, o = each(p, y, z, (q, u, v) => pick(u, v)); if (y.dates && z.dates) o.dates = each(own(p, 'dates'), y.dates, z.dates, (q, u, v) => pick(u, v)); return o; };      // 언제 갈라졌는지 모르면 처음 값에서 달라진 쪽
+    const R = { tickets: (x, y, z) => add(x ?? FIRST_TICKETS, y, z), quiz: (x, y, z) => add(x ?? FIRST_QUIZ, y, z), open: counts, used: counts, rare: (x, y, z) => (y.w !== z.w ? later(y, z, 'w') : !y.id || !z.id ? { w: y.w } : { ...pick(y, z), on: Math.min(num(y.on), num(z.on)), miss: Math.max(num(y.miss), num(z.miss)) }), boss: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => Math.min(num(q), num(r)) || pick(q, r)), stamps: (x, y, z) => each(known ? x : {}, y, z, yes), min: counts, lessons: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => ({ ...over(q, r), n: add(own(p, 'n'), q.n, r.n), s: Math.max(num(q.s), num(r.s)) })), place: (x, y, z) => each(known ? x : {}, y, z, (p, q, r) => pick(q, r)), did: (x, y, z) => each(known ? x : {}, y, z, counts), from: last, gift: last, set };
     const x = {}; for (const k of keysOf(t, a)) { const [p, q, r] = [own(b, k), own(a, k), own(t, k)], v = q === undefined || r === undefined ? (known && p !== undefined ? three(p, q, r, () => q ?? r) : q ?? r) : three(known ? p : NaN, q, r, () => (own(R, k) ? R[k](p, q, r) : pick(q, r))); if (v !== undefined) x[k] = v; }
-    const [day, list] = three(known ? plan(b) : NaN, plan(a), plan(t), () => { if (a.day !== t.day) return plan(later(a, t, 'day')); const la = arr(a.plan), lt = arr(t.plan); return la.length === lt.length && la.every((y, i) => id(y) === id(lt[i])) ? [a.day, la.map((y, i) => (y.ok || lt[i].ok ? { ...y, ok: 1 } : y))] : plan(did(a) === did(t) ? pick(a, t) : did(a) > did(t) ? a : t); });
-    if (day !== undefined) x.day = day; else delete x.day; if (list !== undefined) x.plan = list; else delete x.plan; return x;
+    const [day, list, sig] = three(known ? plan(b) : NaN, plan(a), plan(t), () => { if (a.day !== t.day) return plan(later(a, t, 'day')); const la = arr(a.plan), lt = arr(t.plan); return la.length === lt.length && la.every((y, i) => id(y) === id(lt[i])) ? [a.day, la.map((y, i) => (y.ok || lt[i].ok ? { ...y, ok: 1 } : y)), a.sig] : plan(did(a) === did(t) ? pick(a, t) : did(a) > did(t) ? a : t); });
+    if (day !== undefined) x.day = day; else delete x.day; if (list !== undefined) x.plan = list; else delete x.plan; if (sig !== undefined) x.sig = sig; else delete x.sig; return x;
   };
 
   // ---- 리그·보스·알·미션 ----

@@ -55,7 +55,7 @@ const H = {
   share(c, total, plates) {
     const e = c.o.emoji || '🍓', q = Math.floor(total / plates), n = Array(plates).fill(0), pile = c.add('div', 'hd-pile'), g = c.add('div', 'hd-plates'), ps = [], left = () => total - n.reduce((a, b) => a + b, 0); g.style.setProperty('--k', plates > 4 ? Math.ceil(plates / 2) : plates);
     const draw = () => { pile.innerHTML = left() ? e.repeat(left()) : '<small>다 나누었어</small>'; ps.forEach((p, i) => { p.innerHTML = `<span>${e.repeat(n[i])}</span><b>${n[i]}</b>`; }); };
-    for (let i = 0; i < plates; i++) ps.push(c.btn(g, 'hd-plate', '', () => { if (!left()) return c.bad('남은 게 없어. 다시 하려면 ↺를 눌러.'); n[i]++; c.tap(); draw(); }, `${i + 1}번 접시`)); const re = c.btn(c.root, 'hd-re', '↺ 처음부터', () => { n.fill(0); draw(); });
+    for (let i = 0; i < plates; i++) ps.push(c.btn(g, 'hd-plate', '', () => { if (!left()) return c.bad('남은 게 없어. 다시 하려면 ↺ *처음부터* 단추를 눌러!'); n[i]++; c.tap(); draw(); }, `${i + 1}번 접시`)); const re = c.btn(c.root, 'hd-re', '↺ 처음부터', () => { n.fill(0); draw(); });
     const go = c.check(() => (n.some((x) => x !== n[0]) ? '접시마다 개수가 달라. 똑같이 나눠 볼까?' : left() >= plates ? '아직 하나씩 더 나눌 수 있어!' : true)); draw();
     return () => { const i = n.findIndex((x) => x < q); return n.some((x) => x > q) ? re : i >= 0 ? ps[n.indexOf(Math.min(...n))] : go; };
   },
