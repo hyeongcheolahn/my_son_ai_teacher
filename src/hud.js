@@ -109,6 +109,15 @@ export class BattleHud {
     }, wait);
   }
 
+  // ---- 아이템을 썼다 ----------------------------------------------------------
+  // 가방(🎒) 밑에 남은 개수를 말풍선으로 잠깐 보여 준다. 잇달아 쓰면 그 자리에서 내용만 바뀐다
+  spent(img, name, left) {
+    const a = this.app.getBoundingClientRect(), b = $('party-btn').getBoundingClientRect(), f = $('enemy-panel').getBoundingClientRect(), W = this.app.clientWidth, x = b.width ? b.left + b.width / 2 - a.left : W / 2, y = (b.width ? b.bottom - a.top : this.top.offsetHeight) + 9; let el = $('spent');
+    if (!el) { el = document.createElement('div'); el.id = 'spent'; el.setAttribute('role', 'status'); this.app.appendChild(el); } el.innerHTML = `${img}<span>${name}<b>${left}개 남음</b></span>`;
+    const w = el.offsetWidth, end = f.width && f.top - a.top < y + el.offsetHeight ? f.left - a.left - 6 : W - 8, at = Math.max(8, Math.min(end - w, x - w / 2)); el.style.left = at + 'px'; el.style.top = y + 'px'; el.style.setProperty('--tip', Math.round(Math.min(w - 20, x - at)) + 'px');      // 상대의 이름표는 가리지 않는다
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on'); clearTimeout(this._spentT); this._spentT = setTimeout(() => el.classList.remove('on'), 2000);
+  }
+
   // ---- 필살기 컷인 -----------------------------------------------------------
   // 출전 포켓몬이 바뀔 때 그림을 미리 받아 둔다(필살기 순간에 빈 띠가 나오지 않게).
   setAlly(def) {

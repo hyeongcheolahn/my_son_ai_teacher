@@ -85,14 +85,16 @@ export class Bag {
     else if (id === 'pinap') { f.pinap = true; g.scene.useItem('lucky'); say('파인열매! 이기면 아이템을 하나 더 찾아요!', '#ffe14d', 1700); }
     else if (id === 'xattack') { f.boost = BOOST; g.scene.useItem('power'); say('플러스파워! 이번 배틀 공격이 세졌다!', '#ffb14a', 1700); }
     if (x.kind === 'berry') g.mission.hit('berry');
-    storage.save(this.state); this.refresh(); if (this.catching) this.drawDock();
+    storage.save(this.state); this.refresh(); if (this.catching) this.drawDock(); this.spent(id);
     return true;
   }
+  // 방금 쓴 것이 몇 개 남았는지 가방 단추 밑에 잠깐 보여 준다
+  spent(id) { this.g.hud.spent(itemImg(id, ''), itemById(id).name, countOf(this.state, id)); }
   heal(hp, big = false) { const g = this.g, before = g.allyHP; g.allyHP = Math.min(100, before + hp); g.hud.heal(g.allyHP / 100, g.allyHP - before); g.scene.useItem('heal', big); }
   // 내 포켓몬이 쓰러지는 순간: 기력의조각이 있으면 저절로 써서 버틴다(쓰러지지 않은 것으로 친다)
   revive() {
     if (!takeItem(this.state, 'revive')) return false;
-    const g = this.g; g.allyHP = 100; g.hud.heal(1, 100); g.scene.useItem('revive'); g.showMessage('기력의조각! 쓰러지지 않고 버텼다!', '#ffe27a', 1700); storage.save(this.state); return true;
+    const g = this.g; g.allyHP = 100; g.hud.heal(1, 100); g.scene.useItem('revive'); g.showMessage('기력의조각! 쓰러지지 않고 버텼다!', '#ffe27a', 1700); storage.save(this.state); this.spent('revive'); return true;
   }
 
   // ---- 포획: 볼 고르기 ---------------------------------------------------------
@@ -125,7 +127,7 @@ export class Bag {
     row.scrollLeft = at;
     row.querySelectorAll('.ball').forEach((b) => { b.onclick = () => { sfx.tap(); this.ball = b.dataset.id; this.pick(); }; }); this.pick();
     const rz = $('razz-btn'), n = countOf(this.state, 'razz'); rz.classList.toggle('hidden', !n && !f.razz); rz.disabled = !!f.razz;
-    rz.innerHTML = `${itemImg('razz')}<span>${f.razz ? `잘 잡혀요<b>×${RAZZ}</b>` : `열매 주기<b>×${n}</b>`}</span>`;
+    rz.innerHTML = `${itemImg('razz')}<span>${f.razz ? '잘 잡혀요!' : '열매 주기'}<b>${n}개${f.razz ? ' 남음' : ''}</b></span>`;      // 이 자리의 숫자는 언제나 개수다(몇 배 잘 잡히는지는 볼마다 적힌 %로 보인다)
     this.g.hud.layout();
   }
   pick() {
@@ -135,7 +137,7 @@ export class Bag {
   // 고른 볼을 하나 꺼낸다 → { id, name, chance, look }
   takeBall() {
     const id = this.has(this.ball) ? this.ball : defaultBall(this.state), f = this.g.enemy; if (!id) return null;
-    const out = { id, name: itemById(id).name, chance: this.chance(id), look: ballLook(id) }; takeItem(this.state, id); f.thrown = (f.thrown || 0) + 1; f.razz = false; return out;       // 저장은 결과까지 정한 뒤 throwBall에서
+    const out = { id, name: itemById(id).name, chance: this.chance(id), look: ballLook(id) }; takeItem(this.state, id); f.thrown = (f.thrown || 0) + 1; f.razz = false; this.spent(id); return out;       // 저장은 결과까지 정한 뒤 throwBall에서
   }
 
   // ---- 문제 푸는 동안의 작은 도우미 ------------------------------------------------
